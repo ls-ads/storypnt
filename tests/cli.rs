@@ -1,6 +1,11 @@
 //! Runs the built program, so the checks cover what a person would type.
 
+mod common;
+
+use std::path::Path;
 use std::process::{Command, Output};
+
+use common::Folder;
 
 fn storypnt(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_storypnt"))
@@ -9,8 +14,28 @@ fn storypnt(args: &[&str]) -> Output {
         .expect("storypnt should start")
 }
 
+/// Run storypnt from inside `folder`, as someone working there would.
+fn storypnt_in(folder: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_storypnt"))
+        .current_dir(folder)
+        .args(args)
+        .output()
+        .expect("storypnt should start")
+}
+
 fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).replace("\r\n", "\n")
+}
+
+/// A failure prints a single line to standard error, led by the program's
+/// name; standard output stays empty and the exit status is 1. (CLI-001)
+fn assert_one_line_error(output: &Output, expected: &str) {
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty(), "an error belongs on standard error");
+    let error = text(&output.stderr);
+    assert!(error.starts_with("storypnt: "), "unexpected error: {error}");
+    assert_eq!(error.trim_end().lines().count(), 1, "more than one line: {error}");
+    assert!(error.contains(expected), "expected {expected:?} in: {error}");
 }
 
 #[test]
@@ -33,7 +58,14 @@ fn help_prints_the_usage_and_succeeds() {
         assert!(output.status.success(), "{flag} should succeed");
         let usage = text(&output.stdout);
         assert!(usage.starts_with("storypnt — "), "unexpected usage: {usage}");
-        assert!(usage.contains("storypnt --version"));
+        for line in [
+            "storypnt STORY",
+            "storypnt new STORY",
+            "storypnt --help",
+            "storypnt --version",
+        ] {
+            assert!(usage.contains(line), "the usage does not show {line}");
+        }
         assert!(output.stderr.is_empty(), "{flag} should print no error");
     }
 }
@@ -48,7 +80,71 @@ fn no_arguments_prints_the_usage_as_an_error() {
 
 #[test]
 fn arguments_it_cannot_read_are_an_error() {
-    let output = storypnt(&["--nope"]);
-    assert_eq!(output.status.code(), Some(1));
-    assert!(text(&output.stderr).contains("Usage:"));
+    for args in [&["--nope"][..], &["new"], &["new", "--force"], &["one", "two"]] {
+        let output = storypnt(args);
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert!(text(&output.stderr).contains("Usage:"), "{args:?}");
+    }
+}
+
+#[test]
+fn new_makes_one_file_and_says_how_to_open_it() {
+    let folder = Folder::new();
+    let output = storypnt_in(folder.path(), &["new", "mybook"]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert_eq!(
+        text(&output.stdout),
+        "made mybook.storypnt\nopen it with: storypnt mybook.storypnt\n"
+    );
+    assert!(output.stderr.is_empty());
+    assert_eq!(folder.names(), ["mybook.storypnt"]);
+}
+
+#[test]
+fn new_will_not_replace_a_file() {
+    let folder = Folder::new();
+    assert!(storypnt_in(folder.path(), &["new", "mybook.storypnt"]).status.success());
+    let before = std::fs::read(folder.file("mybook.storypnt")).unwrap();
+
+    let again = storypnt_in(folder.path(), &["new", "mybook.storypnt"]);
+    assert_one_line_error(&again, "already exists");
+    assert_eq!(std::fs::read(folder.file("mybook.storypnt")).unwrap(), before);
+}
+
+#[test]
+fn new_in_a_folder_that_is_not_there_fails_and_leaves_nothing() {
+    let folder = Folder::new();
+    let output = storypnt_in(folder.path(), &["new", "nowhere/mybook"]);
+    assert_one_line_error(&output, "cannot create");
+    assert!(folder.names().is_empty());
+}
+
+#[test]
+fn opening_what_is_not_there_is_a_one_line_error() {
+    let folder = Folder::new();
+    let output = storypnt_in(folder.path(), &["mybook.storypnt"]);
+    assert_one_line_error(&output, "there is no story at mybook.storypnt");
+    // Being asked for a story that is not there must not make one.
+    assert!(folder.names().is_empty());
+}
+
+#[test]
+fn opening_what_is_not_a_story_is_a_one_line_error() {
+    let folder = Folder::new();
+    std::fs::write(folder.file("notes.txt"), "Chapter one. It was raining.").unwrap();
+    let output = storypnt_in(folder.path(), &["notes.txt"]);
+    assert_one_line_error(&output, "notes.txt is not a storypnt story");
+    assert_eq!(folder.names(), ["notes.txt"]);
+}
+
+#[test]
+fn a_story_opens_only_on_a_terminal_and_nothing_is_left_beside_it() {
+    // A test has no terminal to give, so this is the furthest the program
+    // itself can be run here: the story is found and read, then storypnt
+    // declines to draw. `tests/app.rs` covers what happens on a screen.
+    let folder = Folder::new();
+    assert!(storypnt_in(folder.path(), &["new", "mybook"]).status.success());
+    let output = storypnt_in(folder.path(), &["mybook.storypnt"]);
+    assert_one_line_error(&output, "needs a terminal");
+    assert_eq!(folder.names(), ["mybook.storypnt"]);
 }

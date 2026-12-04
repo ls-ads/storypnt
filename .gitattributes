@@ -1,0 +1,2 @@
+# A story file is a database: never touch its line endings.
+*.storypnt binary

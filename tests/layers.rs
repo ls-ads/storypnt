@@ -1,0 +1,66 @@
+//! The layering rule from `src/lib.rs`, checked by reading the source.
+//!
+//! A face shows a story and asks `tools` to change it. If a face could reach
+//! the story file itself, a change could be made with no entry in the change
+//! log, and undo would quietly stop being complete.
+
+use std::path::{Path, PathBuf};
+
+fn rust_files(folder: &Path, found: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(folder).expect("the source folder can be listed") {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            rust_files(&path, found);
+        } else if path.extension().is_some_and(|ending| ending == "rs") {
+            found.push(path);
+        }
+    }
+}
+
+fn sources() -> Vec<(String, String)> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    rust_files(&root, &mut files);
+    assert!(files.len() > 5, "the source folder was not found");
+    files
+        .into_iter()
+        .map(|path| {
+            let name = path.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
+            (name, std::fs::read_to_string(&path).unwrap())
+        })
+        .collect()
+}
+
+/// The lines of `source` that are code, not comments or documentation.
+fn code(source: &str) -> impl Iterator<Item = &str> {
+    source.lines().filter(|line| !line.trim_start().starts_with("//"))
+}
+
+#[test]
+fn faces_reach_the_story_only_through_tools() {
+    let faces = |name: &str| name.starts_with("tui/") || name == "cli.rs" || name == "main.rs";
+    let mut checked = 0;
+    for (name, source) in sources().iter().filter(|(name, _)| faces(name)) {
+        checked += 1;
+        for line in code(source) {
+            for below in [
+                "crate::store",
+                "storypnt::store",
+                "crate::history::undo",
+                "crate::history::redo",
+            ] {
+                assert!(!line.contains(below), "{name} reaches past tools: {line}");
+            }
+        }
+    }
+    assert!(checked >= 5, "the faces were not found");
+}
+
+#[test]
+fn only_the_store_speaks_sql() {
+    for (name, source) in sources().iter().filter(|(name, _)| !name.starts_with("store/")) {
+        for line in code(source) {
+            assert!(!line.contains("rusqlite"), "{name} uses the database directly: {line}");
+        }
+    }
+}

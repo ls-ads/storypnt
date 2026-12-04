@@ -4,10 +4,51 @@ storypnt is a story-writing harness: keep your story as data, shape the plot,
 and have any AI model write the draft. In your terminal, beside your editor,
 and for your AI agent.
 
-> **Status: just started.** The design is under way and nothing is usable
-> yet. What follows is the plan, not a list of features.
+> **Status: early.** The first piece works: a story file, and a terminal
+> view where you keep characters and places and tune them. No model writes
+> anything yet. "Where it is going" below is the plan, not a list of
+> features.
 
-## The plan
+## What works now
+
+Build it (see below), then:
+
+```sh
+storypnt new mybook        # makes mybook.storypnt
+storypnt mybook.storypnt   # opens it
+```
+
+It opens on the World view. One pane lists everything in the story, grouped
+by kind; the other is the sheet of whatever the cursor is on.
+
+- **Fields you tune.** A sheet is made of lines of text, choices from a
+  list, and dials from 0 to 10. A dial spells out what its setting means (7
+  on a character's agency reads "makes things happen"), because a number on
+  its own tells nobody much.
+- **Nothing to save.** Every change is written to the file as you make it.
+  Undo goes all the way back to the empty story, and still does after you
+  quit and come back.
+- **One file.** A story is one SQLite file. Copy it to another machine,
+  Linux, macOS or Windows, and carry on. Any program that reads SQLite can
+  read it.
+- **Your terminal's look.** Catppuccin Mocha colours on your terminal's own
+  background. `NO_COLOR` is honoured.
+
+| Key | Does |
+|---|---|
+| `j` `k` | Move. A count goes first: `5j`. |
+| `gg` `G` | First and last row. `12G` goes to row 12. |
+| `Ctrl-d` `Ctrl-u` | Half a page down and up. |
+| `Tab` | The other pane. |
+| `l` `h` | In the list: open and close. On a dial: turn it up and down. |
+| `Enter` | In the list: go to the sheet. On a field: change it. |
+| `a` | Add one of the kind under the cursor. |
+| `dd` | Delete the object under the cursor. |
+| `u` `Ctrl-r` | Undo and redo. |
+| `?` | The keys for the pane you are in. |
+| `q` | Quit. |
+
+## Where it is going
 
 - **Your story as data.** Characters, places, plot arcs, events, world
   events and the techniques you use, such as dramatic irony or
@@ -29,8 +70,8 @@ and for your AI agent.
 - **Books out.** Export to the formats writers hand in and publish:
   manuscript, e-book and print.
 
-It will be one program, driven from the keyboard with vim keys, for Linux,
-macOS and Windows.
+It is one program, driven from the keyboard with vim keys, for Linux, macOS
+and Windows.
 
 storypnt is a sibling of [gridpnt](https://github.com/ls-ads/gridpnt) and
 keeps the same rules: one binary, few dependencies, no telemetry, and your
