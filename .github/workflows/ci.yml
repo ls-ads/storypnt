@@ -34,6 +34,25 @@ jobs:
         run: cargo clippy --all-targets --locked -- -D warnings
       - name: Test
         run: cargo test --locked
+      # tests/tmux.rs types at the program with real keys inside tmux, nested
+      # too. It needs tmux, which these two runners may not have.
+      - name: Install tmux
+        if: runner.os != 'Windows'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+        run: |
+          if ! command -v tmux >/dev/null; then
+            if [ "$RUNNER_OS" = macOS ]; then
+              brew install tmux
+            else
+              sudo apt-get update -q && sudo apt-get install -y -q tmux
+            fi
+          fi
+          tmux -V
+      - name: Test in tmux
+        if: runner.os != 'Windows'
+        run: cargo test --locked --test tmux -- --ignored
       - name: Build release
         env:
           RUSTFLAGS: ${{ matrix.rustflags }}

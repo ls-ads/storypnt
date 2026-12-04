@@ -29,6 +29,13 @@ cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
 ```
 
+On Linux and macOS, CI also runs storypnt inside tmux and types at it with
+real keys. If you have tmux, you can run the same:
+
+```sh
+cargo test --locked --test tmux -- --ignored
+```
+
 ## Licensing
 
 By contributing to storypnt, you agree that your contributions will be licensed
