@@ -1,0 +1,19 @@
+[package]
+name = "storypnt"
+version = "0.1.0"
+edition = "2024"
+description = "A story-writing harness for the terminal. Your story as data; any model drafts it."
+license = "GPL-3.0-only"
+repository = "https://github.com/ls-ads/storypnt"
+homepage = "https://datapnt.com"
+
+[dependencies]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
