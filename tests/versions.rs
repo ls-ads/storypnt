@@ -252,3 +252,48 @@ fn a_scene_goes_stale_when_what_its_brief_reads_changes() {
     assert_eq!(now[0].len(), 1);
     assert!(now[1].is_empty(), "{now:?}");
 }
+
+/// A draft gives the book back as it was: a scene it had no prose for has
+/// none current once the draft is restored. (TEXT-008)
+#[test]
+fn restoring_a_draft_gives_back_the_book_as_it_was() {
+    let folder = Folder::new();
+    let (mut story, _, _) = story_with_mira(&folder);
+    let a = story.add_event_near(None, true, "a").unwrap();
+    let b = story.add_event_near(None, true, "b").unwrap();
+    story.save_prose(&a, "One two three.", AUTHOR, "").unwrap();
+    assert_eq!(story.make_draft("first").unwrap(), 1);
+    story.save_prose(&b, "Four five.", AUTHOR, "").unwrap();
+    story.restore_draft(1).unwrap();
+    assert_eq!(story.prose(&a).unwrap().unwrap().1, "One two three.");
+    assert_eq!(story.prose(&b).unwrap(), None, "draft 1 had no prose for b");
+    // Undo brings the prose back.
+    story.undo().unwrap();
+    assert_eq!(story.prose(&b).unwrap().unwrap().1, "Four five.");
+}
+
+/// Returning to an earlier state leaves the book alone: prose written since
+/// stays current, and the scene that holds it stays. (D-029)
+#[test]
+fn going_back_to_a_state_keeps_the_prose_written_since() {
+    let folder = Folder::new();
+    let (mut story, mira, want) = story_with_mira(&folder);
+    let event = story.add_event_near(None, true, "Mira finds the letter").unwrap();
+    story.make_state_version("the plan").unwrap();
+    story
+        .save_prose(&event, "The letter was in the drawer.", AUTHOR, "")
+        .unwrap();
+    // Prose alone does not make a new state.
+    assert_eq!(story.make_state_version("prose only").unwrap(), None);
+    story.set_text(&mira, &want, Side::Both, "to go home").unwrap();
+    story.go_to_state(1).unwrap();
+    assert_eq!(want_of(&mut story, &mira), "");
+    assert_eq!(
+        story.prose(&event).unwrap().map(|(_, text)| text).as_deref(),
+        Some("The letter was in the drawer.")
+    );
+    // Comparing the two states says nothing of the prose.
+    story.set_text(&mira, &want, Side::Both, "to go home").unwrap();
+    let found = story.compare_states(1, None).unwrap();
+    assert_eq!(found.len(), 1, "{found:?}");
+}

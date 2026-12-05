@@ -151,6 +151,25 @@ pub fn parsed(field: &Field, text: &str, world: &World) -> Result<Option<Value>,
     }
 }
 
+/// The value an impact's change gives its field. A change to a choice or
+/// a reference is kept as what it names, an option's id or objects' ids,
+/// so renaming the option or the object later loses nothing; one typed
+/// before storypnt kept it so is read by its words.
+pub fn change_value(field: &Field, text: &str, world: &World) -> Result<Option<Value>, String> {
+    let kept = match &field.shape {
+        Shape::Choice(options) => options.iter().any(|option| option.id.as_str() == text),
+        Shape::Ref(_) | Shape::Refs(_) => {
+            let ids = crate::model::ref_ids(text);
+            !ids.is_empty() && ids.iter().all(|id| world.contains(id))
+        }
+        _ => false,
+    };
+    if kept {
+        return Ok(Some(Value::Text(text.to_string())));
+    }
+    parsed(field, text, world)
+}
+
 /// The one object of the right kind called `name`.
 fn named(world: &World, field: &Field, target: Option<&Id>, name: &str) -> Result<Id, String> {
     let found: Vec<Id> = world

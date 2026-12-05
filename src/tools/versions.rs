@@ -49,6 +49,7 @@ impl Story {
     pub fn make_state_version(&mut self, label: &str) -> Result<Option<i64>, String> {
         let who = self.who.clone();
         let label = crate::values::one_line(label);
+        let world = self.world()?;
         self.store.transaction(|store| {
             let picture = store.picture()?;
             let versions = store.state_versions()?;
@@ -56,7 +57,10 @@ impl Story {
                 Some(last) => store.state_picture(last.number)?,
                 None => Picture::new(),
             };
-            if !versions.is_empty() && differences(&before, &picture).is_empty() {
+            // Prose written since is the book's, not the state's.
+            if !versions.is_empty()
+                && differences(&state_only(&world, &before), &state_only(&world, &picture)).is_empty()
+            {
                 return Ok(None);
             }
             let head = store.head()?;
@@ -103,6 +107,7 @@ impl Story {
             None => self.store.picture()?,
         };
         let world = self.world()?;
+        let (before, after) = (state_only(&world, &before), state_only(&world, &after));
         let mut found = Vec::new();
         for (slot, value) in differences(&before, &after) {
             found.push(describe(&world, self, &before, &slot, value.as_ref())?);
@@ -128,9 +133,9 @@ impl Story {
     pub fn go_to_state(&mut self, number: i64) -> Result<usize, String> {
         self.state_exists(number)?;
         let target = self.store.state_picture(number)?;
-        self.change(|recorder, _world| {
+        self.change(|recorder, world| {
             let now = recorder.store().picture()?;
-            let found = differences(&now, &target);
+            let found = differences(&state_only(world, &now), &state_only(world, &target));
             let coming_or_going: HashSet<&Id> = found
                 .iter()
                 .filter_map(|(slot, _)| match slot {
@@ -319,47 +324,59 @@ impl Story {
     /// Make a numbered version of the whole book: the current version of
     /// every scene that has one. (D-029, TEXT-008)
     pub fn make_draft(&mut self, label: &str) -> Result<i64, String> {
-        let world = self.world()?;
-        let state_version = self.store.state_versions()?.last().map_or(0, |row| row.number);
-        let versions: HashMap<Id, VersionRow> = self
-            .store
-            .versions()?
-            .into_iter()
-            .map(|row| (row.id.clone(), row))
-            .collect();
-        let mut scenes = Vec::new();
-        let mut words = 0;
-        let mut cost = 0;
-        for scene in world.objects_of_key("scene") {
-            if let Some(current) = world.text(&scene.id, "current").map(Id::new)
-                && let Some(row) = versions.get(&current)
-            {
-                words += row.words;
-                cost += row.cost;
-                scenes.push((scene.id.clone(), current));
-            }
-        }
         let label = crate::values::one_line(label);
-        self.store
-            .transaction(|store| store.insert_draft(&label, state_version, words, cost, &scenes))
+        let cached = self.cache.clone();
+        let (number, read) = self.store.transaction(|store| {
+            // Read with the write lock held, so the draft is the book as the
+            // file has it, whatever another process wrote a moment ago.
+            let (world, read) = super::world_under_lock(store, cached)?;
+            let state_version = store.state_versions()?.last().map_or(0, |row| row.number);
+            let versions: HashMap<Id, VersionRow> =
+                store.versions()?.into_iter().map(|row| (row.id.clone(), row)).collect();
+            let mut scenes = Vec::new();
+            let mut words = 0i64;
+            let mut cost = 0i64;
+            for scene in world.objects_of_key("scene") {
+                if let Some(current) = world.text(&scene.id, "current").map(Id::new)
+                    && let Some(row) = versions.get(&current)
+                {
+                    words = words.saturating_add(row.words);
+                    cost = cost.saturating_add(row.cost);
+                    scenes.push((scene.id.clone(), current));
+                }
+            }
+            let number = store.insert_draft(&label, state_version, words, cost, &scenes)?;
+            Ok((number, read))
+        })?;
+        if let Some(read) = read {
+            self.cache = Some(read);
+        }
+        Ok(number)
     }
 
     pub fn drafts(&self) -> Result<Vec<DraftRow>, String> {
         self.store.drafts()
     }
 
-    /// Make a draft's version of every scene current again, as one change.
-    /// No prose is lost: the versions it replaces stay.
+    /// Make a draft's version of every scene current again, as one change:
+    /// a scene the draft had no prose for has none current. No prose is
+    /// lost: the versions it replaces stay.
     pub fn restore_draft(&mut self, number: i64) -> Result<usize, String> {
         let scenes = self.store.draft_scenes(number)?;
         if !self.store.drafts()?.iter().any(|draft| draft.number == number) {
             return Err(format!("there is no draft {number}"));
         }
+        let held: HashMap<Id, Id> = scenes.into_iter().collect();
         self.change(|recorder, world| {
             let current = built_in_field(world, "scene", "current")?;
             let mut changed = 0;
-            for (scene, version) in &scenes {
+            for (scene, version) in &held {
                 if recorder.set(scene, &current.id, Side::Both, Some(Value::Text(version.0.clone())))? {
+                    changed += 1;
+                }
+            }
+            for scene in world.objects_of_key("scene") {
+                if !held.contains_key(&scene.id) && recorder.set(&scene.id, &current.id, Side::Both, None)? {
                     changed += 1;
                 }
             }
@@ -419,6 +436,34 @@ impl Story {
             .filter(|row| row.scene == *scene)
             .collect())
     }
+}
+
+/// A picture of the state without the book in it: which version of each
+/// scene is current and whether it is final, and the scenes that hold
+/// prose now, belong to the drafts (D-029). Going back to a state leaves
+/// them as they are, and comparing two leaves them out.
+fn state_only(world: &World, picture: &Picture) -> Picture {
+    let scene_kind = world.kind_by_key("scene").map(|kind| kind.id.clone());
+    let book_fields: HashSet<Id> = scene_kind
+        .iter()
+        .flat_map(|kind| world.fields(kind))
+        .filter(|field| field.key == "current" || field.key == "final")
+        .map(|field| field.id.clone())
+        .collect();
+    let holding_prose: HashSet<Id> = world
+        .objects_of_key("scene")
+        .into_iter()
+        .filter(|scene| world.text(&scene.id, "current").is_some())
+        .map(|scene| scene.id.clone())
+        .collect();
+    picture
+        .iter()
+        .filter(|(slot, _)| match slot {
+            Slot::Object(object) | Slot::Held(object, _) => !holding_prose.contains(object),
+            Slot::Value(object, field, _) => !holding_prose.contains(object) && !book_fields.contains(field),
+        })
+        .map(|(slot, value)| (slot.clone(), value.clone()))
+        .collect()
 }
 
 /// One scene of the book, as the Draft view lists it.

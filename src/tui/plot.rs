@@ -27,6 +27,8 @@ const PLOT_KEYS: [&str; 2] = ["magnitude", "tension"];
 const LANE: usize = 5;
 /// How wide the magnitude bar is.
 const BAR: usize = 10;
+/// The fewest columns an event's name keeps before dial columns give way.
+const LEAST_NAME: usize = 10;
 /// Spark characters, lowest to highest.
 const SPARKS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
 
@@ -119,6 +121,8 @@ pub struct PlotPane {
     lanes: Vec<(Id, String)>,
     /// How many lanes fitted when last drawn.
     lanes_shown: usize,
+    /// How many dial columns fitted when last drawn.
+    dials_fit: usize,
     cursor: usize,
     top: usize,
     height: usize,
@@ -222,6 +226,7 @@ impl PlotPane {
             lines: Vec::new(),
             lanes: Vec::new(),
             lanes_shown: usize::MAX,
+            dials_fit: usize::MAX,
             cursor: 0,
             top: 0,
             height: 0,
@@ -479,12 +484,13 @@ impl PlotPane {
             .collect()
     }
 
-    /// The columns `Tab` steps through: the lanes that fit, then the dials.
+    /// The columns `Tab` steps through: the lanes that fit, then the dials
+    /// that fit.
     pub fn columns(&self) -> Vec<Column> {
         let lanes = self.lanes.len().min(self.lanes_shown);
         (0..lanes)
             .map(Column::Lane)
-            .chain(self.dials_shown().map(Column::Dial))
+            .chain(self.dials_shown().take(self.dials_fit).map(Column::Dial))
             .collect()
     }
 
@@ -567,6 +573,24 @@ impl PlotPane {
     pub fn move_impact(&mut self, delta: isize) {
         let last = self.impacts().len().saturating_sub(1);
         self.impact_cursor = self.impact_cursor.saturating_add_signed(delta).min(last);
+    }
+
+    /// Put the impact cursor on line `index`, or the last line if it is past
+    /// the end: `G` asks for the largest number there is.
+    pub fn go_to_impact(&mut self, index: usize) {
+        self.impact_cursor = index.min(self.impacts().len().saturating_sub(1));
+    }
+
+    pub fn impact_cursor(&self) -> usize {
+        self.impact_cursor
+    }
+
+    /// Every impact's line in the impacts pane: what `/` searches there.
+    pub fn impact_lines(&self) -> Vec<String> {
+        self.impacts()
+            .iter()
+            .map(|impact| impact_line(&self.world, impact))
+            .collect()
     }
 
     // ---- moving ----
@@ -735,6 +759,7 @@ impl PlotPane {
         }
         let layout = self.layout(width);
         self.lanes_shown = layout.lanes;
+        self.dials_fit = layout.dials;
         self.height = (area.height as usize).saturating_sub(1);
         if self.cursor < self.top {
             self.top = self.cursor;
@@ -760,7 +785,7 @@ impl PlotPane {
             buf.set_stringn(x, y, text::fit(name, LANE - 1), LANE - 1, heading_style(lit, theme));
             x += LANE as u16;
         }
-        for (at, width) in self.dial_columns() {
+        for (at, width) in self.dial_columns().into_iter().take(layout.dials) {
             let lit = column == Column::Dial(at);
             buf.set_stringn(
                 x,
@@ -816,8 +841,15 @@ impl PlotPane {
         let count = self.lines.iter().filter(|line| matches!(line, Line::Event(_))).count();
         let number = count.max(1).to_string().len().max(2);
         let name_x = number + 2;
-        let dials: usize = self.dial_columns().iter().map(|(_, width)| width).sum();
-        let fixed = name_x + 1 + dials;
+        // On a narrow screen the event's name keeps a few columns, and the
+        // dial columns that would leave it less are not drawn, from the
+        // right, rather than drawn over the border.
+        let mut columns = self.dial_columns();
+        let dials_width = |columns: &[(usize, usize)]| columns.iter().map(|(_, width)| width).sum::<usize>();
+        while !columns.is_empty() && name_x + 1 + dials_width(&columns) + LEAST_NAME > width {
+            columns.pop();
+        }
+        let fixed = name_x + 1 + dials_width(&columns);
         // The name keeps at least 16 columns; lanes take what is left.
         let lanes = self.lanes.len().min(width.saturating_sub(fixed + 16) / LANE);
         let mut name = width.saturating_sub(fixed + lanes * LANE);
@@ -828,6 +860,7 @@ impl PlotPane {
             name_x,
             name,
             lanes,
+            dials: columns.len(),
             techniques,
         }
     }
@@ -892,7 +925,7 @@ impl PlotPane {
             }
             x += LANE as u16;
         }
-        for (at, cell) in self.dial_columns() {
+        for (at, cell) in self.dial_columns().into_iter().take(layout.dials) {
             let lit = here && column == Column::Dial(at);
             match event.held(at) {
                 // Held down by a ceiling: both levels, in the colour of a
@@ -1092,6 +1125,8 @@ struct Layout {
     name_x: usize,
     name: usize,
     lanes: usize,
+    /// How many of the dial columns fit.
+    dials: usize,
     techniques: usize,
 }
 
@@ -1230,7 +1265,7 @@ pub fn impact_line(world: &World, impact: &Id) -> String {
     let words = world.text(impact, "what").unwrap_or("");
     let mut line = match world.impact_field(impact) {
         Some(field) => {
-            let change = world.text(impact, "change").unwrap_or("?");
+            let change = world.change_words(impact).unwrap_or_else(|| "?".to_string());
             let mut moved = format!("{target}  {} {change}", field.label);
             if field.each_way {
                 let side = match world.choice(impact, "direction") {

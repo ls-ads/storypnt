@@ -15,7 +15,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::model::{Id, Shape, Side, Value};
-use crate::values::{parsed, whole_number};
+use crate::values::whole_number;
 use crate::world::World;
 
 /// The gap left between neighbours in an order, so one can be put between
@@ -195,11 +195,13 @@ impl Slot {
 /// told there, where its first event falls. Scenes telling no event come
 /// last.
 pub fn scenes(world: &World, telling: &[Id]) -> Vec<Slot> {
-    let mut told_by: HashMap<Id, Id> = HashMap::new();
+    // More than one scene can tell the same event (from two points of view,
+    // say): each such scene is placed with it.
+    let mut told_by: HashMap<Id, Vec<Id>> = HashMap::new();
     let made = world.objects_of_key("scene");
     for scene in &made {
         for event in world.references(&scene.id, "tells") {
-            told_by.entry(event).or_insert_with(|| scene.id.clone());
+            told_by.entry(event).or_default().push(scene.id.clone());
         }
     }
     let mut slots = Vec::new();
@@ -207,13 +209,15 @@ pub fn scenes(world: &World, telling: &[Id]) -> Vec<Slot> {
     for event in telling {
         let chapter = world.reference(event, "chapter");
         match told_by.get(event) {
-            Some(scene) => {
-                if emitted.insert(scene.clone()) {
-                    slots.push(Slot {
-                        scene: Some(scene.clone()),
-                        events: world.references(scene, "tells"),
-                        chapter,
-                    });
+            Some(scenes) => {
+                for scene in scenes {
+                    if emitted.insert(scene.clone()) {
+                        slots.push(Slot {
+                            scene: Some(scene.clone()),
+                            events: world.references(scene, "tells"),
+                            chapter: chapter.clone(),
+                        });
+                    }
                 }
             }
             None => {
@@ -261,17 +265,17 @@ pub fn impacts_by_event(world: &World) -> HashMap<Id, Vec<(Id, i64)>> {
 /// An object's fortune after each event in telling order: the running sum
 /// of the amounts events give it. (PLOT-006)
 pub fn fortune(by_event: &HashMap<Id, Vec<(Id, i64)>>, telling: &[Id], target: &Id) -> Vec<i64> {
-    let mut sum = 0;
+    // Amounts come from the author's own ranges, which may be wide: the sum
+    // stops at the ends of the number line rather than wrap round.
+    let mut sum: i64 = 0;
     telling
         .iter()
         .map(|event| {
-            sum += by_event
-                .get(event)
-                .into_iter()
-                .flatten()
-                .filter(|(on, _)| on == target)
-                .map(|(_, amount)| amount)
-                .sum::<i64>();
+            for (on, amount) in by_event.get(event).into_iter().flatten() {
+                if on == target {
+                    sum = sum.saturating_add(*amount);
+                }
+            }
             sum
         })
         .collect()
@@ -379,7 +383,7 @@ pub fn standing_ranked(
                     let current = slot.value.as_ref().and_then(Value::number);
                     Some(Value::Number(dial.stepped(current, steps)))
                 }
-                _ => match parsed(field, change, world) {
+                _ => match crate::values::change_value(field, change, world) {
                     Ok(value) => value,
                     Err(_) => continue,
                 },
@@ -389,6 +393,48 @@ pub fn standing_ranked(
         }
     }
     state
+}
+
+/// When something known began to be known.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Since {
+    /// No event is named: it is known from the start.
+    Start,
+    Event(Id),
+    /// The event it was known since is no longer in the story, so nothing
+    /// dates it: it is known at no point, rather than from the start.
+    Gone,
+}
+
+/// When a piece of knowledge began.
+pub fn since(world: &World, knowledge: &Id) -> Since {
+    match world.text(knowledge, "since") {
+        None => Since::Start,
+        Some(_) => world.reference(knowledge, "since").map_or(Since::Gone, Since::Event),
+    }
+}
+
+/// Of `events`, the one the book tells first: where a scene telling them
+/// all sits.
+pub fn first_told(world: &World, events: &[Id]) -> Option<Id> {
+    let rank: HashMap<Id, usize> = chapters(world)
+        .into_iter()
+        .enumerate()
+        .map(|(rank, id)| (id, rank))
+        .collect();
+    let none = rank.len();
+    events
+        .iter()
+        .filter_map(|event| {
+            let found = world.object(event)?;
+            let chapter = world
+                .reference(event, "chapter")
+                .and_then(|chapter| rank.get(&chapter).copied())
+                .unwrap_or(none);
+            Some(((chapter, place(world, event, "telling"), found.position), event))
+        })
+        .min_by_key(|(key, _)| *key)
+        .map(|(_, event)| event.clone())
 }
 
 /// What one character knows at a point in the story.
@@ -419,11 +465,11 @@ pub fn knowing(world: &World, event: &Id, telling: &[Id]) -> Knowing {
     let tell_rank: HashMap<&Id, usize> = telling.iter().enumerate().map(|(rank, id)| (id, rank)).collect();
     let now_time = time_rank.get(event).copied().unwrap_or(usize::MAX);
     let now_told = tell_rank.get(event).copied().unwrap_or(usize::MAX);
-    let known_by_now =
-        |knowledge: &Id, rank: &HashMap<&Id, usize>, now: usize| match world.reference(knowledge, "since") {
-            None => true,
-            Some(since) => rank.get(&since).is_some_and(|at| *at <= now),
-        };
+    let known_by_now = |knowledge: &Id, rank: &HashMap<&Id, usize>, now: usize| match since(world, knowledge) {
+        Since::Start => true,
+        Since::Event(event) => rank.get(&event).is_some_and(|at| *at <= now),
+        Since::Gone => false,
+    };
     let entries: Vec<Id> = world
         .objects_of_key("knowledge")
         .into_iter()

@@ -3,6 +3,12 @@
 //! on this machine could not reach the author's. Inside tmux it needs
 //! `set -g set-clipboard on`. (NAV-006)
 
+/// The most text sent to the clipboard at once, in bytes. Terminals cap
+/// what they take through OSC 52, each at its own size, and drop anything
+/// longer without a word. Past this size storypnt says it will not send,
+/// rather than say it sent what may well be dropped. (NAV-006)
+pub const MOST: usize = 75_000;
+
 /// The escape sequence that asks the terminal to put `text` on the
 /// clipboard.
 pub fn osc52(text: &str) -> String {

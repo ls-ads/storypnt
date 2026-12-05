@@ -18,12 +18,13 @@ mod marks;
 mod plot;
 mod world;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind};
 
 use super::chord::Chord;
+use super::clip;
 use super::draft::DraftPane;
 use super::line::Line;
 use super::overlay::{Overlay, Pick, Picker, next_match};
@@ -32,7 +33,7 @@ use super::text;
 use super::theme::Theme;
 use crate::model::{Id, Kind, Side};
 use crate::tools::{DefinitionTarget, Receipt, Story};
-use crate::world::World;
+use crate::world::{World, thousands};
 
 use world::{Focus, WorldView};
 
@@ -169,6 +170,11 @@ enum Goal {
     SceneVersion {
         scene: Id,
     },
+    /// Whether to keep what an editor saved before it ended with an error.
+    KeepEdited {
+        request: EditRequest,
+        text: String,
+    },
     // ---- anywhere ----
     Search {
         forwards: bool,
@@ -215,8 +221,8 @@ pub struct App {
     answered: bool,
     /// The last search, and which way it went.
     search: Option<(String, bool)>,
-    /// What the main loop is asked to do next.
-    request: Option<Request>,
+    /// What the main loop is asked to do, in order.
+    requests: VecDeque<Request>,
     /// How many changes redo would bring back: the `↶` badge.
     redoable: usize,
     /// The newest state version, for the top line: `state 3+`.
@@ -252,7 +258,7 @@ impl App {
             pending: None,
             answered: false,
             search: None,
-            request: None,
+            requests: VecDeque::new(),
             redoable: 0,
             state_name: None,
             behind: Vec::new(),
@@ -277,7 +283,7 @@ impl App {
 
     /// What the main loop is asked to do, once.
     pub fn take_request(&mut self) -> Option<Request> {
-        self.request.take()
+        self.requests.pop_front()
     }
 
     /// The view on screen.
@@ -290,6 +296,12 @@ impl App {
     /// Read the story again, and everything on screen with it.
     fn reload(&mut self) -> Result<(), String> {
         self.world = self.story.world()?;
+        // What was cut is held only while it is out of the story. Once an
+        // undo, a redo or another program puts any of it back, it is in
+        // place again, and p would move it as well.
+        if self.plot.cut.iter().any(|event| self.world.contains(event)) {
+            self.plot.cut.clear();
+        }
         self.behind = View::ALL.to_vec();
         self.catch_up()?;
         self.redoable = self.story.redoable()?;
@@ -341,14 +353,26 @@ impl App {
 
     /// Read the story again if another process has changed it since it
     /// was last read: an agent working on the same file. (FILE-005)
-    fn notice_outside_changes(&mut self) {
+    ///
+    /// Keys typed so far for a count or a two-key command were meant for
+    /// what was under the cursor then, which may have gone or moved: they
+    /// are dropped, so a `d` before the change and a `d` after it delete
+    /// nothing the author did not see. Gives back the keys dropped.
+    fn notice_outside_changes(&mut self) -> Option<String> {
         match self.story.changed_elsewhere() {
             Ok(true) => {
                 let reloaded = self.reload();
                 self.check(reloaded);
+                let typed = self.typed();
+                self.pending = None;
+                self.count.clear();
+                (!typed.is_empty()).then_some(typed)
             }
-            Ok(false) => {}
-            Err(error) => self.message = Some((error, true)),
+            Ok(false) => None,
+            Err(error) => {
+                self.message = Some((error, true));
+                None
+            }
         }
     }
 
@@ -394,7 +418,18 @@ impl App {
     /// came with it is set aside rather than run as commands. A person does
     /// not type faster than the screen answers, so nothing typed is lost.
     pub fn on_input(&mut self, events: &[Event]) {
-        self.notice_outside_changes();
+        let dropped = self.notice_outside_changes();
+        self.act_on(events);
+        if let Some(typed) = dropped
+            && self.message.is_none()
+        {
+            self.say(format!(
+                "another program changed the story, so the {typed} typed before it was dropped"
+            ));
+        }
+    }
+
+    fn act_on(&mut self, events: &[Event]) {
         for (at, event) in events.iter().enumerate() {
             self.answered = false;
             match event {
@@ -403,7 +438,10 @@ impl App {
                 // A resize needs nothing beyond the redraw that follows.
                 _ => {}
             }
-            if self.quit || self.request.is_some() {
+            // The editor takes the terminal: what came after the key that
+            // opened it was meant for the screen as it was. A copy waits for
+            // nothing, so the keys after it go on.
+            if self.quit || matches!(self.requests.back(), Some(Request::Edit(_))) {
                 return;
             }
             let rest = events[at + 1..].iter().filter(|event| is_input(event)).count();
@@ -424,7 +462,10 @@ impl App {
         self.pending = None;
         self.overlay = None;
         match &mut self.prompt {
-            Some(prompt) => prompt.line.insert(&text::one_line(pasted)),
+            Some(prompt) => {
+                prompt.line.insert(&text::one_line(pasted));
+                self.search_as_typed();
+            }
             None => self.say("a paste goes only into a prompt: press a, or Enter on a field, first"),
         }
     }
@@ -614,17 +655,29 @@ impl App {
             }
             _ => {
                 let Some(prompt) = &mut self.prompt else { return };
-                let changed = prompt.line.on_key(key);
-                // A search moves as it is typed. (NAV-003)
-                if changed && let Goal::Search { forwards, origin } = prompt.goal {
-                    let pattern = prompt.line.text().to_string();
-                    let (lines, _) = self.search_lines();
-                    match next_match(&lines, origin, &pattern, forwards) {
-                        Some(at) => self.search_go(at),
-                        None => self.search_go(origin),
-                    }
+                if prompt.line.on_key(key) {
+                    self.search_as_typed();
                 }
             }
+        }
+    }
+
+    /// A search moves to the first match as it is typed or pasted, and back
+    /// to where it started while nothing matches. (NAV-003)
+    fn search_as_typed(&mut self) {
+        let Some(Prompt {
+            goal: Goal::Search { forwards, origin },
+            line,
+            ..
+        }) = &self.prompt
+        else {
+            return;
+        };
+        let (forwards, origin, pattern) = (*forwards, *origin, line.text().to_string());
+        let (lines, _) = self.search_lines();
+        match next_match(&lines, origin, &pattern, forwards) {
+            Some(at) => self.search_go(at),
+            None => self.search_go(origin),
         }
     }
 
@@ -683,8 +736,9 @@ impl App {
                     self.search_go(origin);
                 } else {
                     let (lines, _) = self.search_lines();
-                    if next_match(&lines, origin, &typed, forwards).is_none() {
-                        self.message = Some((format!("not found: {typed}"), true));
+                    match next_match(&lines, origin, &typed, forwards) {
+                        Some(at) => self.search_go(at),
+                        None => self.message = Some((format!("not found: {typed}"), true)),
                     }
                     self.search = Some((typed, forwards));
                 }
@@ -806,6 +860,10 @@ impl App {
                     self.add_impact(&event, &Id::new(target));
                 }
             }
+            Goal::KeepEdited { request, text } => match picked.value {
+                Some(_) => self.edited(request, Ok(text)),
+                None => self.say("left what the editor saved: nothing was changed"),
+            },
             Goal::ImpactField { impact } => self.set_impact_field(&impact, picked.value),
             Goal::ImpactDirection { impact } => self.set_impact_direction(&impact, picked.value),
             _ => {}
@@ -870,6 +928,7 @@ impl App {
     fn go_to(&mut self, index: usize) {
         match self.view {
             View::World => self.world_go_to(index),
+            View::Plot if self.plot.on_impacts => self.plot.go_to_impact(index),
             View::Plot => self.plot.go_to(index),
             View::Draft => {
                 if self.draft.reading {
@@ -928,12 +987,26 @@ impl App {
             self.say(format!("{what} is empty: nothing to copy"));
             return;
         }
-        self.request = Some(Request::Copy(text));
-        self.say(format!("copied {what} (inside tmux this needs set-clipboard on)"));
+        if text.len() > clip::MOST {
+            let kb = |bytes: usize| thousands(bytes.div_ceil(1000) as i64);
+            let error = format!(
+                "{what} is {} KB, too long to copy through the terminal ({} KB at most)",
+                kb(text.len()),
+                kb(clip::MOST)
+            );
+            self.message = Some((error, true));
+            return;
+        }
+        self.requests.push_back(Request::Copy(text));
+        // Sent, not copied: whether the terminal acts on it, nothing says.
+        self.say(format!(
+            "sent {what} to the terminal's clipboard (tmux needs set-clipboard on)"
+        ));
     }
 
     fn open_editor(&mut self, text: String, suffix: &'static str, purpose: Editing) {
-        self.request = Some(Request::Edit(EditRequest { text, suffix, purpose }));
+        self.requests
+            .push_back(Request::Edit(EditRequest { text, suffix, purpose }));
     }
 
     /// The editor has closed: `saved` is what the file held, or why the
@@ -942,6 +1015,13 @@ impl App {
         self.branch_note = None;
         let saved = match saved {
             Ok(saved) => saved,
+            // A message of several lines names a file the author must be
+            // able to find: it is shown whole, in a box.
+            Err(error) if error.contains('\n') => {
+                let lines = error.lines().map(str::to_string).collect();
+                self.overlay = Some(Overlay::from_lines("nothing was changed", lines));
+                return;
+            }
             Err(error) => {
                 self.message = Some((error, true));
                 return;
@@ -979,6 +1059,21 @@ impl App {
                 }
             }
         }
+    }
+
+    /// The editor ended with an error after saving `text`. Vim's `:cq`
+    /// does that on purpose and some editors do it by accident, so the
+    /// author is asked whether to keep the text. Keeping it is first: a
+    /// change made by mistake is one `u` away, text thrown away is gone.
+    pub fn edited_then_failed(&mut self, request: EditRequest, text: String, error: String) {
+        let picker = Picker::one(
+            format!("{error} · keep what it saved?"),
+            vec![
+                Pick::new("keep it (u takes it back)", "keep"),
+                Pick::none("leave it: nothing changes"),
+            ],
+        );
+        self.open_picker(picker, Goal::KeepEdited { request, text });
     }
 
     // ---- search (NAV-003) ----
@@ -1019,7 +1114,9 @@ impl App {
                 }
                 Focus::Sheet => (self.world_view.sheet.lines(), self.world_view.sheet.cursor()),
             },
+            View::Plot if self.plot.on_impacts => (self.plot.impact_lines(), self.plot.impact_cursor()),
             View::Plot => (self.plot.search_lines(), self.plot.cursor()),
+            View::Draft if self.draft.reading => (self.draft.pager.search_lines(), self.draft.pager.top()),
             View::Draft => (self.draft.search_lines(), self.draft.cursor()),
         }
     }
@@ -1036,7 +1133,9 @@ impl App {
                 }
                 Focus::Sheet => self.world_view.sheet.go_to(at),
             },
+            View::Plot if self.plot.on_impacts => self.plot.go_to_impact(at),
             View::Plot => self.plot.go_to(at),
+            View::Draft if self.draft.reading => self.draft.pager.go_to(at),
             View::Draft => {
                 self.draft.go_to(at);
                 self.load_pager();

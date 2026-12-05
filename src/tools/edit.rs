@@ -66,7 +66,33 @@ pub(super) fn set(
         return Err(format!("the {} cannot be empty", field.label));
     }
     joined_rules(world, kind, object, field, value.as_ref())?;
+    let value = kept_as_named(world, kind, object, field, value)?;
     recorder.set(object, &field.id, side, value)
+}
+
+/// An impact's change to a choice or a reference is kept as the option or
+/// objects it names, not the words typed, so that a rename later does not
+/// lose it. Anything else is kept as it is.
+fn kept_as_named(
+    world: &World,
+    kind: &Kind,
+    object: &Id,
+    field: &Field,
+    value: Option<Value>,
+) -> Result<Option<Value>, String> {
+    if !(kind.built_in && kind.key == "impact" && field.key == "change") {
+        return Ok(value);
+    }
+    let (Some(target), Some(Value::Text(text))) = (world.impact_field(object), &value) else {
+        return Ok(value);
+    };
+    if !matches!(target.shape, Shape::Choice(_) | Shape::Ref(_) | Shape::Refs(_)) {
+        return Ok(value);
+    }
+    match crate::values::change_value(target, text, world)? {
+        Some(Value::Text(named)) => Ok(Some(Value::Text(named))),
+        _ => Ok(value),
+    }
 }
 
 /// The rules for the built-in kinds that join others: a relationship is
@@ -360,6 +386,8 @@ impl Story {
             live_kind(world, object)?;
             let locked = !world.object(object).is_some_and(|found| found.locked);
             recorder.lock(object, locked)?;
+            // The world here was read with the write lock held, so it is
+            // what the file holds.
             let verb = if locked { "lock" } else { "unlock" };
             Ok((locked, format!("{verb} {}", world.name(object))))
         })

@@ -268,10 +268,7 @@ impl App {
     }
 
     pub(super) fn draft_select_chapter(&mut self, chapter: &Id) {
-        let lines = self.draft.search_lines();
-        let name = self.world.name(chapter).to_string();
-        if let Some(at) = lines.iter().position(|line| line.ends_with(&name)) {
-            self.draft.go_to(at);
+        if self.draft.select_chapter(chapter) {
             self.load_pager();
         }
     }

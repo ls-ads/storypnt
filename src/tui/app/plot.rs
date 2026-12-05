@@ -499,7 +499,7 @@ impl App {
     }
 
     fn ask_impact_change(&mut self, impact: &Id) {
-        let change = self.world.text(impact, "change").unwrap_or("").to_string();
+        let change = self.world.change_words(impact).unwrap_or_default();
         let label = "to (+2 or −1 moves a dial; anything else is the new value): ";
         self.open_prompt(label, &change, Goal::ImpactChange { impact: impact.clone() });
     }

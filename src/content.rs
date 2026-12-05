@@ -64,10 +64,9 @@ fn containers(world: &World, object: &Id) -> Vec<(Id, String)> {
     let chapter = match key {
         "chapter" => Some(object.clone()),
         "event" => world.reference(object, "chapter"),
-        "scene" => world
-            .references(object, "tells")
-            .first()
-            .and_then(|event| world.reference(event, "chapter")),
+        // Where the book puts the scene: with the first of its events told.
+        "scene" => crate::plot::first_told(world, &world.references(object, "tells"))
+            .and_then(|event| world.reference(&event, "chapter")),
         _ => None,
     };
     let part = match key {

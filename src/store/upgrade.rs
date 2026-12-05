@@ -56,11 +56,20 @@ impl Store {
 
     /// Bring a format 1 story up to format 2. `title` names the story's own
     /// object, which format 1 did not have.
-    pub(super) fn upgrade_from_1(&mut self, title: &str) -> Result<(), String> {
+    pub(super) fn upgrade_from_1(&mut self, title: &str) -> Result<bool, String> {
         // The tables are rebuilt, and for a moment the old ones and the new
         // point at each other. Foreign keys are checked once, at the end.
         self.conn.pragma_update(None, "foreign_keys", false).map_err(failed)?;
         let done = self.transaction(|store| {
+            // Read again now the write lock is held: another storypnt that
+            // opened the story at the same moment may have upgraded it.
+            let format: i32 = store
+                .conn
+                .pragma_query_value(None, "user_version", |row| row.get(0))
+                .map_err(failed)?;
+            if format != 1 {
+                return Ok(false);
+            }
             store
                 .conn
                 .execute_batch(
@@ -117,7 +126,8 @@ impl Store {
             store
                 .conn
                 .pragma_update(None, "user_version", 2)
-                .map_err(failed)
+                .map_err(failed)?;
+            Ok(true)
         });
         self.conn.pragma_update(None, "foreign_keys", true).map_err(failed)?;
         done

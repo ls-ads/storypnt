@@ -70,6 +70,23 @@ fn needed(kind_key: &str, field: &Field) -> bool {
         )
 }
 
+/// The built-in choices whose options storypnt acts on by their words
+/// (`dynamic`, `on the page`, `believes it wrongly`, …). Their options
+/// cannot be renamed or taken away, though more can be added.
+fn read_by_its_words(kind_key: &str, field_key: &str) -> bool {
+    matches!(
+        (kind_key, field_key),
+        ("character" | "relationship", "over_time")
+            | ("event", "shown" | "scope")
+            | ("impact", "direction")
+            | ("knowledge", "how")
+            | ("fact", "truth")
+            | ("story", "pov")
+            | ("technique", "sort")
+            | ("content_note", "shown")
+    )
+}
+
 impl Story {
     /// Add a kind of the author's own, with a field to name its objects.
     pub fn add_kind(&mut self, label: &str) -> Result<Id, String> {
@@ -150,6 +167,11 @@ impl Story {
                 .field_owner(field)
                 .and_then(|kind| world.kind(kind))
                 .ok_or("that field belongs to no kind")?;
+            // Everything of a kind is listed by its name, the author's own
+            // kinds as much as storypnt's.
+            if found.is_name {
+                return Err(format!("a {}'s {} names it, so it stays", kind.label, found.label));
+            }
             if found.built_in && kind.built_in && needed(&kind.key, found) {
                 return Err(format!(
                     "storypnt needs the {} of a {}, so it stays",
@@ -298,11 +320,13 @@ fn read_settings(text: &str) -> Result<Settings, String> {
         if indented {
             let item = line.trim();
             match list {
-                Some("bands") => settings.bands.get_or_insert_with(Vec::new).push(item.to_string()),
+                Some("bands") => settings.bands.get_or_insert_with(Vec::new).push(one_line(item)),
+                // A tab inside one would break the form the history keeps
+                // definitions in, where it parts one setting from the next.
                 Some("options") => settings
                     .options
                     .get_or_insert_with(Vec::new)
-                    .push(item.trim_start_matches('-').trim().to_string()),
+                    .push(one_line(item.trim_start_matches('-').trim())),
                 _ => return Err(format!("this line belongs to no list: {}", line.trim())),
             }
             continue;
@@ -424,6 +448,18 @@ fn canonical_field(
             let wanted = settings.options.clone().unwrap_or_default();
             if wanted.iter().any(String::is_empty) {
                 return Err("an option needs words".to_string());
+            }
+            let kind_key = world.kind(kind).map_or("", |kind| kind.key.as_str());
+            if field.built_in && read_by_its_words(kind_key, &field.key) {
+                let kept = options.iter().all(|option| wanted.contains(&option.label));
+                if !kept {
+                    let labels: Vec<&str> = options.iter().map(|option| option.label.as_str()).collect();
+                    return Err(format!(
+                        "storypnt reads the options of {} by their words, so they stay: {}. Others may be added",
+                        field.label,
+                        labels.join(", ")
+                    ));
+                }
             }
             // Options are matched by label; those left over on both sides
             // are paired in order, as renames.

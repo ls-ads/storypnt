@@ -728,3 +728,39 @@ fn another_program_can_read_a_dial_with_its_words_in_plain_sql() {
     assert_eq!((label.as_str(), value), ("honesty", 9));
     assert!(!words.is_empty());
 }
+
+/// A change is decided from the story as the file holds it once the write
+/// lock is taken: a step of a dial while another process is writing that
+/// dial steps from what the other wrote, not from an older picture.
+/// (FILE-005)
+#[test]
+fn a_dial_step_is_made_on_the_value_the_file_holds_not_an_older_one() {
+    let folder = Folder::new();
+    let (mut story, mira) = story_with_mira(&folder);
+    let path = folder.file("s.storypnt");
+    let warmth = field(&mut story, &mira, "warmth");
+    story
+        .set_value(&mira, &warmth, Side::Both, Some(Value::Number(5)))
+        .unwrap();
+    story.world().unwrap();
+    let (ready, wait) = std::sync::mpsc::channel();
+    let (object, dial) = (mira.0.clone(), warmth.0.clone());
+    let other = std::thread::spawn(move || {
+        let conn = Connection::open(&path).unwrap();
+        conn.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+        conn.execute_batch("BEGIN IMMEDIATE").unwrap();
+        conn.execute(
+            "UPDATE value SET value = 8 WHERE object_id = ?1 AND field_id = ?2",
+            [&object, &dial],
+        )
+        .unwrap();
+        ready.send(()).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        conn.execute_batch("COMMIT").unwrap();
+    });
+    wait.recv().unwrap();
+    story.step_dial(&mira, &warmth, Side::Both, 1).unwrap();
+    other.join().unwrap();
+    let world = story.world().unwrap();
+    assert_eq!(world.value(&mira, &warmth, Side::Both), Some(&Value::Number(9)));
+}

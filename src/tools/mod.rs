@@ -39,7 +39,7 @@ pub struct Story {
     /// The world as last read, and the file's data version then. Changes
     /// made here bring it up to date (or clear it); changes made by another
     /// process change the data version, which `world` notices.
-    cache: Option<(Arc<World>, i64)>,
+    cache: Option<Read>,
     /// Set when a change started a new branch of the history: how many
     /// undone changes it left on the old one.
     branched: Option<usize>,
@@ -107,13 +107,15 @@ impl Story {
     /// The story as it stands. Cheap when the story is as the last call
     /// left it; read afresh when anything has, here or elsewhere.
     pub fn world(&mut self) -> Result<Arc<World>, String> {
+        // The version is read first: a change committed after it then
+        // makes the next call read again, rather than go unseen.
         let version = self.store.data_version()?;
         if let Some((world, seen)) = &self.cache
             && *seen == version
         {
             return Ok(world.clone());
         }
-        let world = Arc::new(self.read_world()?);
+        let world = Arc::new(self.store.read(read_world)?);
         self.cache = Some((world.clone(), version));
         Ok(world)
     }
@@ -122,29 +124,6 @@ impl Story {
     pub fn changed_elsewhere(&self) -> Result<bool, String> {
         let version = self.store.data_version()?;
         Ok(self.cache.as_ref().is_some_and(|(_, seen)| *seen != version))
-    }
-
-    fn read_world(&self) -> Result<World, String> {
-        let kinds = self.store.kinds()?;
-        let fields = self.store.fields()?;
-        let mut objects: HashMap<Id, Object> = self
-            .store
-            .objects()?
-            .into_iter()
-            .map(|row| (row.id.clone(), object_from(row)))
-            .collect();
-        // Values and holds of deleted objects come too, and are left here.
-        for row in self.store.values()? {
-            if let Some(object) = objects.get_mut(&row.object) {
-                object.set(row.field, row.side, row.value);
-            }
-        }
-        for (object, field) in self.store.held()? {
-            if let Some(object) = objects.get_mut(&object) {
-                object.held.insert(field);
-            }
-        }
-        Ok(World::new(kinds, fields, objects.into_values().collect()))
     }
 
     /// One object as the file holds it now, or `None` if it is not in the
@@ -198,14 +177,18 @@ impl Story {
         &mut self,
         work: impl FnOnce(&mut Recorder<'_>, &World) -> Result<(T, String), String>,
     ) -> Result<T, String> {
-        let world = self.world()?;
         let who = self.who.clone();
-        let (value, committed) = self.store.transaction(|store| {
+        let cached = self.cache.clone();
+        let (value, committed, read) = self.store.transaction(|store| {
+            let (world, read) = world_under_lock(store, cached)?;
             let mut recorder = Recorder::new(store);
             let (value, label) = work(&mut recorder, &world)?;
             let committed = recorder.commit(&who, &label)?;
-            Ok((value, committed))
+            Ok((value, committed, read))
         })?;
+        if let Some(read) = read {
+            self.cache = Some(read);
+        }
         if let Some(committed) = committed {
             self.after_writing(&committed.touched);
             if committed.branched > 0 {
@@ -282,5 +265,48 @@ impl Story {
     /// The change the story stands at, 0 before the first.
     pub fn head(&self) -> Result<i64, String> {
         self.store.head()
+    }
+}
+
+/// The whole story as the file holds it.
+fn read_world(store: &Store) -> Result<World, String> {
+    let kinds = store.kinds()?;
+    let fields = store.fields()?;
+    let mut objects: HashMap<Id, Object> = store
+        .objects()?
+        .into_iter()
+        .map(|row| (row.id.clone(), object_from(row)))
+        .collect();
+    // Values and holds of deleted objects come too, and are left here.
+    for row in store.values()? {
+        if let Some(object) = objects.get_mut(&row.object) {
+            object.set(row.field, row.side, row.value);
+        }
+    }
+    for (object, field) in store.held()? {
+        if let Some(object) = objects.get_mut(&object) {
+            object.held.insert(field);
+        }
+    }
+    Ok(World::new(kinds, fields, objects.into_values().collect()))
+}
+
+/// A reading of the whole story, with the data version of the file at
+/// that moment.
+type Read = (Arc<World>, i64);
+
+/// The story to decide a change from, read with the write lock held, so
+/// that what another process wrote before the lock was taken is in it: a
+/// change made from an older picture would write over theirs. The world
+/// kept from the last read serves when nothing has been written since;
+/// otherwise it is read again, and given back to be kept.
+pub(super) fn world_under_lock(store: &Store, cached: Option<Read>) -> Result<(Arc<World>, Option<Read>), String> {
+    let version = store.data_version()?;
+    match cached {
+        Some((world, seen)) if seen == version => Ok((world, None)),
+        _ => {
+            let world = Arc::new(read_world(store)?);
+            Ok((world.clone(), Some((world, version))))
+        }
     }
 }

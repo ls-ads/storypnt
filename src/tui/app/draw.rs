@@ -126,16 +126,7 @@ impl App {
         if area.width == 0 || area.height == 0 {
             return;
         }
-        let typed = match self.pending {
-            Some(Pending::G(Some(line))) => format!("{line}g"),
-            Some(Pending::G(None)) => "g".to_string(),
-            Some(Pending::D) => "d".to_string(),
-            Some(Pending::Z) => "z".to_string(),
-            Some(Pending::Window) => "^W".to_string(),
-            Some(Pending::Mark) => "m".to_string(),
-            Some(Pending::GoToMark) => "'".to_string(),
-            None => self.count.clone(),
-        };
+        let typed = self.typed();
         let badge = if self.redoable > 0 {
             format!("↶{}", self.redoable)
         } else {
@@ -171,6 +162,21 @@ impl App {
                 self.theme.text
             };
             buf.set_stringn(x, area.y, right, right_width, Style::new().fg(colour));
+        }
+    }
+
+    /// The keys typed so far for a count or a two-key command, as vim
+    /// shows them.
+    pub(super) fn typed(&self) -> String {
+        match self.pending {
+            Some(Pending::G(Some(line))) => format!("{line}g"),
+            Some(Pending::G(None)) => "g".to_string(),
+            Some(Pending::D) => "d".to_string(),
+            Some(Pending::Z) => "z".to_string(),
+            Some(Pending::Window) => "^W".to_string(),
+            Some(Pending::Mark) => "m".to_string(),
+            Some(Pending::GoToMark) => "'".to_string(),
+            None => self.count.clone(),
         }
     }
 

@@ -49,8 +49,8 @@ impl Overlay {
         } else {
             ""
         };
-        let width = widest.max(text::width(&self.title) + 2).max(text::width(footer)) as u16 + 4;
-        let boxed = centred(area, width, self.lines.len() as u16 + 2);
+        let width = cells(widest.max(text::width(&self.title) + 2).max(text::width(footer))).saturating_add(4);
+        let boxed = centred(area, width, cells(self.lines.len()).saturating_add(2));
         if boxed.width < 3 || boxed.height < 3 {
             return;
         }
@@ -84,6 +84,12 @@ impl Overlay {
             );
         }
     }
+}
+
+/// A count of columns or lines as the screen counts them, held at the
+/// largest a screen can be rather than wrapped round past it.
+fn cells(count: usize) -> u16 {
+    u16::try_from(count).unwrap_or(u16::MAX)
 }
 
 /// One line of a picker: what it shows, and what picking it gives back.
@@ -195,8 +201,8 @@ impl Picker {
             .map(|pick| text::width(&pick.label) + tick_width)
             .max()
             .unwrap_or(0);
-        let width = widest.max(text::width(footer)).max(text::width(&self.title) + 2) as u16 + 4;
-        let boxed = centred(area, width, self.options.len() as u16 + 4);
+        let width = cells(widest.max(text::width(footer)).max(text::width(&self.title) + 2)).saturating_add(4);
+        let boxed = centred(area, width, cells(self.options.len()).saturating_add(4));
         if boxed.width < 3 || boxed.height < 3 {
             return;
         }

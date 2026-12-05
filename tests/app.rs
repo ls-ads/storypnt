@@ -267,6 +267,18 @@ fn outline(story: &mut Story) -> Outline {
     }
 }
 
+/// The id of the kind with this key.
+fn kind(story: &mut Story, key: &str) -> Id {
+    story.world().unwrap().kind_by_key(key).unwrap().id.clone()
+}
+
+/// The id of a field, by the keys of its kind and of itself.
+fn field(story: &mut Story, kind_key: &str, key: &str) -> Id {
+    let world = story.world().unwrap();
+    let kind = world.kind_by_key(kind_key).unwrap().id.clone();
+    world.field_by_key(&kind, key).unwrap().id.clone()
+}
+
 fn in_chapter(story: &mut Story, ids: &Outline, event: &Id, chapter: &Id) {
     story
         .set_value(event, &ids.chapter, Side::Both, Some(Value::Text(chapter.0.clone())))
@@ -1847,7 +1859,7 @@ fn y_copies_what_is_under_the_cursor() {
     assert_eq!(session.copied().as_deref(), Some("The Salt Stair"));
     assert_eq!(
         session.status(),
-        "copied the name (inside tmux this needs set-clipboard on)"
+        "sent the name to the terminal's clipboard (tmux needs set-clipboard on)"
     );
     session.keys("\tjy");
     assert_eq!(session.copied(), None);
@@ -2112,4 +2124,546 @@ fn content_notes_list_each_topic_with_the_most_it_is_shown_and_go_to_its_chapter
     session.keys("j\n");
     assert_eq!(session.app.view(), View::Draft);
     assert!(session.shows("┌ 1  The Letter"));
+}
+
+// ---- what the M1 review found ----
+
+/// An editor that ends with an error after saving: vim's `:cq` on purpose,
+/// the `vi` of macOS after a mistyped command by accident. The author is
+/// asked whether to keep what it saved, keeping first. A file storypnt
+/// cannot read is named whole, in a box. (EDIT-002)
+#[test]
+fn text_an_editor_saved_before_failing_is_kept_if_the_author_says_so() {
+    let mut session = Session::new();
+    session.keys("gtoThe stair gives way\ngtjj");
+    let failed = || "the editor vi ended with an error".to_string();
+    session.keys("e");
+    let request = session.take_edit();
+    session
+        .app
+        .edited_then_failed(request, "She fell.\n".to_string(), failed());
+    assert!(session.shows("the editor vi ended with an error · keep what it saved?"));
+    session.keys("\n");
+    assert_eq!(session.status(), "saved as version 1 · 2 words · u takes it back");
+    // Left, it changes nothing.
+    session.keys("e");
+    let request = session.take_edit();
+    session
+        .app
+        .edited_then_failed(request, "She flew.\n".to_string(), failed());
+    session.keys("j\n");
+    assert_eq!(session.status(), "left what the editor saved: nothing was changed");
+    assert!(session.shows("She fell."));
+    // A file kept because it cannot be read is named in full.
+    session.keys("e");
+    let request = session.take_edit();
+    let kept = "/var/folders/xy/abcdefghijklmnopqrstuvwxyz0123/T/storypnt-4242-7.md";
+    let said = format!(
+        "cannot read what the editor saved:\nstream did not contain valid UTF-8\nso nothing was changed. The file is kept at\n{kept}"
+    );
+    session.app.edited(request, Err(said));
+    assert!(session.shows(kept));
+    assert!(session.shows("nothing was changed"));
+}
+
+/// While the sheet shows values after an event (`@`), an edit changes the
+/// opening value, so it starts from the opening value: Enter twice changes
+/// nothing.
+#[test]
+fn enter_at_a_point_in_the_story_starts_from_the_opening_value() {
+    let mut session = Session::with_two_objects();
+    // Mira is dynamic, and an event raises her warmth by 2.
+    session.keys("4G\t18G\nj\n");
+    session.keys("gtoThe stair gives way\nia\nf");
+    session.keys(&"j".repeat(18));
+    session.keys("\n+2\n");
+    session.keys("gT20G");
+    assert!(session.line("warmth").contains("—"), "the opening warmth is not set");
+    session.keys("@j\n20G");
+    assert!(session.line("warmth").contains("2  wary"));
+    session.keys("\n");
+    assert_eq!(session.status(), "warmth (0 to 10):");
+    session.keys("\n");
+    session.keys("@@");
+    let warmth = session.line("warmth");
+    assert!(warmth.contains("—"), "Enter twice set the opening warmth: {warmth}");
+}
+
+/// J and K move a chapter in Draft, and the cursor goes with it, so JJ
+/// moves it twice rather than once and back.
+#[test]
+fn j_and_k_on_a_chapter_in_draft_keep_the_cursor_on_it() {
+    let mut session = Session::made(|story| {
+        let ids = outline(story);
+        let stair = story.add_object(&ids.chapter_kind, "The Stair").unwrap();
+        let letter = story.add_object(&ids.chapter_kind, "The Letter").unwrap();
+        let quay = story.add_object(&ids.chapter_kind, "The Quay").unwrap();
+        let mut last = None;
+        for (summary, chapter) in [
+            ("The stair gives way", &stair),
+            ("Mira finds the letter", &letter),
+            ("Oswin waits on the quay", &quay),
+        ] {
+            let event = story.add_event_near(last.as_ref(), true, summary).unwrap();
+            in_chapter(story, &ids, &event, chapter);
+            last = Some(event);
+        }
+    });
+    session.keys("gtgtj");
+    assert!(session.shows("┌ 1  The Stair"));
+    session.keys("J");
+    assert!(session.shows("┌ 2  The Stair"), "{}", session.screen().join("\n"));
+    session.keys("J");
+    assert!(session.shows("┌ 3  The Stair"), "{}", session.screen().join("\n"));
+    session.keys("K");
+    assert!(session.shows("┌ 2  The Stair"));
+}
+
+/// `:content` then Enter goes to the chapter the note is in, not to the
+/// first line that ends with its name.
+#[test]
+fn content_enter_goes_to_the_chapter_the_note_is_in() {
+    let mut session = Session::made(|story| {
+        let ids = outline(story);
+        story.add_object(&ids.chapter_kind, "Before the Storm").unwrap();
+        let storm = story.add_object(&ids.chapter_kind, "Storm").unwrap();
+        let cut = story.add_event_near(None, true, "Mira cuts her hand").unwrap();
+        in_chapter(story, &ids, &cut, &storm);
+        let world = story.world().unwrap();
+        let topic = world
+            .objects_of(&kind(story, "topic"))
+            .find(|topic| world.name(&topic.id) == "self-harm")
+            .unwrap()
+            .id
+            .clone();
+        story
+            .add_joined("content_note", &[("topic", &topic), ("on", &cut)])
+            .unwrap();
+    });
+    session.keys(":content\n");
+    assert!(session.shows("self-harm · not said how · chapters 2"));
+    session.keys("\n");
+    assert!(session.shows("┌ 2  Storm"), "{}", session.screen().join("\n"));
+}
+
+/// A `d` typed before another program changes the story and a `d` typed
+/// after it are not a `dd`: what was under the cursor may have gone, and
+/// the next thing deleted would be something the author never saw there.
+#[test]
+fn a_half_typed_dd_is_dropped_when_another_program_changes_the_story() {
+    let mut session = Session::with_two_objects();
+    session.keys("4GaOswin Hale\n4G");
+    assert!(session.shows("Mira Castellan · character"));
+    session.keys("d");
+    let mut agent = Story::open(&session.path).unwrap();
+    let world = agent.world().unwrap();
+    let mira = world
+        .all()
+        .iter()
+        .find(|object| world.name(&object.id) == "Mira Castellan")
+        .unwrap()
+        .id
+        .clone();
+    agent.delete_object(&mira).unwrap();
+    agent.close().unwrap();
+    session.keys("d");
+    assert!(session.lists("Oswin Hale"), "{}", session.status());
+    assert_eq!(
+        session.status(),
+        "another program changed the story, so the d typed before it was dropped"
+    );
+    // The second d is a first one now, waiting for its partner.
+    assert_eq!(session.right(), "d");
+}
+
+/// Undoing `dd` in the Plot puts the events back, so nothing is cut any
+/// more: `p` has nothing to put, rather than moving them.
+#[test]
+fn undoing_a_cut_in_the_plot_lets_go_of_it() {
+    let mut session = Session::new();
+    session.keys("gtoThe stair gives way\noThe storm breaks\n");
+    session.keys("dd");
+    assert!(session.status().starts_with("cut the event"));
+    session.keys("u");
+    let line = session.line("The storm breaks");
+    assert!(!line.contains('✂'), "the event is back, yet still marked cut: {line}");
+    session.keys("p");
+    assert_eq!(session.status(), "nothing is cut: dd cuts an event first");
+}
+
+/// With the impacts pane in focus, G, gg and `/` move through the impacts,
+/// not through the events behind them. (NAV-002, NAV-003)
+#[test]
+fn g_gg_and_slash_in_the_impacts_pane_move_through_the_impacts() {
+    let mut session = Session::made(|story| {
+        let character = kind(story, "character");
+        let mira = story.add_object(&character, "Mira Castellan").unwrap();
+        let oswin = story.add_object(&character, "Oswin Hale").unwrap();
+        let stair = story.add_event_near(None, true, "The stair gives way").unwrap();
+        story.add_event_near(Some(&stair), true, "The storm breaks").unwrap();
+        for target in [&mira, &oswin] {
+            story
+                .add_joined("impact", &[("event", &stair), ("target", target)])
+                .unwrap();
+        }
+    });
+    session.keys("gtggi");
+    assert!(session.shows("┌ 1  The stair gives way"));
+    session.keys("G");
+    assert!(
+        session.shows("┌ 1  The stair gives way"),
+        "{}",
+        session.screen().join("\n")
+    );
+    session.keys("dd");
+    assert!(!session.lists("Oswin Hale"), "G went to the last impact");
+    assert!(session.lists("Mira Castellan"));
+    session.keys("u");
+    session.keys("\tgg/osw\n");
+    assert!(session.shows("┌ 1  The stair gives way"));
+    session.keys("dd");
+    assert!(!session.lists("Oswin Hale"), "/ went to Oswin's impact");
+}
+
+/// A search pasted into the `/` prompt moves as one typed does, and Enter
+/// goes to the match.
+#[test]
+fn a_search_pasted_into_the_slash_prompt_goes_to_the_match() {
+    let mut session = Session::with_two_objects();
+    session.keys("gg/");
+    session.paste("salt");
+    assert!(session.shows("The Salt Stair · place"));
+    session.keys("\n");
+    assert!(session.shows("The Salt Stair · place"), "{}", session.status());
+}
+
+/// `/` while reading a scene searches its prose, and leaves the scene
+/// being read alone.
+#[test]
+fn slash_while_reading_searches_the_prose_being_read() {
+    let mut session = Session::new();
+    session.keys("gtoThe stair gives way\noMira finds the letter\ngtjje");
+    let prose: Vec<String> = (1..=60).map(|n| format!("Paragraph {n}.")).collect();
+    session.write_in_editor(&prose.join("\n\n"));
+    session.keys("\n");
+    assert!(session.shows("┌ 1 The stair gives way"));
+    assert!(session.shows("Paragraph 1."));
+    session.keys("/paragraph 45\n");
+    assert!(
+        session.shows("┌ 1 The stair gives way"),
+        "{}",
+        session.screen().join("\n")
+    );
+    assert!(session.shows("Paragraph 45."));
+    assert!(!session.shows("Paragraph 1."));
+}
+
+/// Keys that arrive together with `y` are acted on after the copy.
+#[test]
+fn a_key_that_comes_with_y_is_not_lost() {
+    let mut session = Session::with_two_objects();
+    session.keys("4G");
+    session.burst("yj");
+    assert_eq!(session.copied().as_deref(), Some("Mira Castellan"));
+    assert_eq!(
+        session.status(),
+        "a add a relationship · Enter fold · gt next view · ? keys"
+    );
+}
+
+/// Terminals drop a copy longer than they take, without a word, so
+/// storypnt sends no more than it says it will, and says so.
+#[test]
+fn a_scene_too_long_for_the_terminal_to_copy_is_not_sent() {
+    let mut session = Session::new();
+    session.keys("gtoThe stair gives way\ngtjje");
+    session.write_in_editor(&"The tide came in. ".repeat(5_000));
+    session.keys("y");
+    assert_eq!(session.copied(), None);
+    assert_eq!(
+        session.status(),
+        "the scene is 90 KB, too long to copy through the terminal (75 KB at most)"
+    );
+}
+
+/// Word targets as large as a number goes do not overflow the colours of
+/// the Draft.
+#[test]
+fn a_big_word_target_does_not_overflow_the_draft() {
+    let mut session = Session::made(|story| {
+        let chapter_kind = kind(story, "chapter");
+        let chapter = story.add_object(&chapter_kind, "The Stair").unwrap();
+        let words = field(story, "chapter", "words");
+        story
+            .set_text(&chapter, &words, Side::Both, "9000000000000000000")
+            .unwrap();
+    });
+    session.keys("gtgt");
+    assert!(session.shows("The Stair"));
+}
+
+/// On a narrow screen the Plot leaves off the dial columns that do not fit
+/// rather than drawing over its own border.
+#[test]
+fn the_plot_keeps_inside_its_border_on_a_narrow_screen() {
+    let mut session = Session::sized(22, 12);
+    session.keys("gtoThe stair gives way\n");
+    let screen = session.screen();
+    for line in &screen[2..6] {
+        assert!(line.ends_with('│'), "the border is drawn over:\n{}", screen.join("\n"));
+    }
+    assert!(session.shows("The stair"));
+}
+
+// ---- never falling over ----
+
+/// A story with something of every sort, names wide and narrow.
+fn rich(story: &mut Story) {
+    let character = kind(story, "character");
+    let mira = story
+        .add_object(&character, "宮崎 美羅 Castellan 👨‍👩‍👧 who has a name longer than any pane")
+        .unwrap();
+    let oswin = story.add_object(&character, "Oswin Ha\u{301}le").unwrap();
+    let over_time = field(story, "character", "over_time");
+    story.set_text(&mira, &over_time, Side::Both, "dynamic").unwrap();
+    story.add_relationship(&mira, &oswin).unwrap();
+    let arc = kind(story, "arc");
+    story.add_object(&arc, "主要な plot").unwrap();
+    story.add_object(&arc, "Bellringers").unwrap();
+    let part_kind = kind(story, "part");
+    let part = story.add_object(&part_kind, "Part One").unwrap();
+    let chapter_kind = kind(story, "chapter");
+    let first = story.add_object(&chapter_kind, "Before the Storm 嵐の前").unwrap();
+    let second = story.add_object(&chapter_kind, "Storm").unwrap();
+    let chapter_part = field(story, "chapter", "part");
+    story
+        .set_value(&first, &chapter_part, Side::Both, Some(Value::Text(part.0.clone())))
+        .unwrap();
+    let in_chapter = field(story, "event", "chapter");
+    let arcs = field(story, "event", "arcs");
+    let magnitude = field(story, "event", "magnitude");
+    let tension = field(story, "event", "tension");
+    let mut events = Vec::new();
+    let mut last: Option<Id> = None;
+    for (n, summary) in [
+        "The stair gives way 階段が崩れる",
+        "Mira finds the letter ❤️",
+        "The tide comes in",
+        "Oswin remembers",
+        "e\u{301}e\u{301}e\u{301} a word with accents",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let event = story.add_event_near(last.as_ref(), true, summary).unwrap();
+        let chapter = if n < 2 { &first } else { &second };
+        story
+            .set_value(&event, &in_chapter, Side::Both, Some(Value::Text(chapter.0.clone())))
+            .unwrap();
+        story.set_text(&event, &arcs, Side::Both, "Bellringers").unwrap();
+        story
+            .set_value(&event, &magnitude, Side::Both, Some(Value::Number(n as i64 * 2)))
+            .unwrap();
+        story
+            .set_value(&event, &tension, Side::Both, Some(Value::Number(10 - n as i64)))
+            .unwrap();
+        events.push(event.clone());
+        last = Some(event);
+    }
+    let (amount, moved, change) = (
+        field(story, "impact", "amount"),
+        field(story, "impact", "field"),
+        field(story, "impact", "change"),
+    );
+    let impact = story
+        .add_joined("impact", &[("event", &events[0]), ("target", &mira)])
+        .unwrap();
+    story.set_text(&impact, &amount, Side::Both, "-2").unwrap();
+    let moves = story
+        .add_joined("impact", &[("event", &events[1]), ("target", &mira)])
+        .unwrap();
+    let warmth = field(story, "character", "warmth");
+    story
+        .set_value(&moves, &moved, Side::Both, Some(Value::Text(warmth.0.clone())))
+        .unwrap();
+    story.set_text(&moves, &change, Side::Both, "+2").unwrap();
+    let technique_kind = kind(story, "technique");
+    let technique = story.add_object(&technique_kind, "Foreshadowing the fall").unwrap();
+    for (key, event) in [("starts", &events[0]), ("ends", &events[3])] {
+        let field = field(story, "technique", key);
+        story
+            .set_value(&technique, &field, Side::Both, Some(Value::Text(event.0.clone())))
+            .unwrap();
+    }
+    let prose: Vec<String> = (1..=40)
+        .map(|n| format!("Paragraph {n}: 彼女は *走った* and kept running, a longwordwithoutanyspacesatallthatgoeson."))
+        .collect();
+    story.save_prose(&events[0], &prose.join("\n\n"), AUTHOR, "").unwrap();
+}
+
+/// A walk through keys that do something in every view, at sizes from
+/// tiny to ordinary, on an empty story and a full one. Nothing panics.
+#[test]
+fn many_keys_at_small_sizes_never_fall_over() {
+    const KEYS: &[&str] = &[
+        "j",
+        "k",
+        "G",
+        "gg",
+        "l",
+        "h",
+        "\n",
+        "\t",
+        "\x1b",
+        "?",
+        "j",
+        "\x1b",
+        "@",
+        "j",
+        "\n",
+        "y",
+        "gd",
+        "o",
+        "ma",
+        "'a",
+        "gt",
+        "J",
+        "K",
+        "v",
+        "j",
+        "J",
+        "\t",
+        "l",
+        "h",
+        " ",
+        "i",
+        "j",
+        "\t",
+        "C",
+        "\t",
+        "t",
+        "zc",
+        "zo",
+        "zM",
+        "zR",
+        "c",
+        " ",
+        "\n",
+        "u",
+        "\x12",
+        "g-",
+        "g+",
+        "dd",
+        "p",
+        "P",
+        "/e",
+        "\n",
+        "n",
+        "N",
+        ":knows\n",
+        "\x1b",
+        ":content\n",
+        "\x1b",
+        ":versions\n",
+        "\x1b",
+        ":branches\n",
+        "\x1b",
+        "5j",
+        "3k",
+        "e",
+        "v",
+        "\x1b",
+        "s",
+        "\n",
+        "G",
+        "gg",
+        "u",
+        "u",
+        "u",
+        "b",
+    ];
+    let sizes = [(12, 4), (20, 5), (30, 7), (40, 10), (80, 24), (21, 6)];
+    let builders: [fn(&mut Story); 2] = [rich, |_| {}];
+    let mut rng: u64 = 0x5eed;
+    for (width, height) in sizes {
+        for build in builders {
+            let folder = Folder::new();
+            let path = folder.file("tides.storypnt");
+            let mut story = Story::create(&path).unwrap();
+            build(&mut story);
+            let mut session = Session::start(story, "tides", path, (width, height), folder);
+            for round in 0..120 {
+                rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                let keys = KEYS[(rng >> 33) as usize % KEYS.len()];
+                for c in keys.chars() {
+                    let event = match c {
+                        '\x12' => KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL),
+                        c => key(c),
+                    };
+                    session.app.on_input(&[Event::Key(event)]);
+                    if let Some(Request::Edit(request)) = session.app.take_request() {
+                        let text = format!("{}\n\nwritten again {round}", request.text);
+                        session.app.edited(request, Ok(text));
+                    }
+                }
+                session.screen();
+            }
+        }
+    }
+}
+
+/// Random keys and resizes while an agent deletes and undoes through its
+/// own connection to the same file. Nothing panics.
+#[test]
+fn random_keys_resizes_and_outside_deletes_never_fall_over() {
+    const ALPHABET: &[char] = &[
+        'j', 'k', 'h', 'l', 'g', 'G', 'd', 'u', 'p', 'P', 'J', 'K', 'v', 'o', 'O', 'i', 'a', 'e', 'E', 'y', 'c', 'C',
+        't', 'z', 'c', 'o', 'a', 'M', 'R', 'm', '\'', '@', '?', '/', 'n', 'N', 's', 'L', ' ', '\n', '\t', '\x1b', '1',
+        '2', '3', '0', '9', '-', '+', 'x', 'f', 'T', 'b',
+    ];
+    let mut rng: u64 = 0xdecafbad;
+    let mut next = |below: usize| {
+        rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (rng >> 33) as usize % below
+    };
+    for round in 0..2 {
+        let mut session = Session::made(rich);
+        let mut agent = Story::open(&session.path).unwrap();
+        for step in 0..1000 {
+            let roll = next(100);
+            if roll < 2 {
+                let sizes = [(1, 1), (5, 3), (12, 4), (20, 5), (33, 9), (80, 24), (120, 40)];
+                let (width, height) = sizes[next(sizes.len())];
+                session.terminal.backend_mut().resize(width, height);
+            } else if roll < 4 {
+                let world = agent.world().unwrap();
+                let all: Vec<Id> = world
+                    .all()
+                    .iter()
+                    .filter(|object| world.kind(&object.kind).is_some_and(|kind| !kind.single))
+                    .map(|object| object.id.clone())
+                    .collect();
+                if !all.is_empty() {
+                    let _ = agent.delete_object(&all[next(all.len())]);
+                }
+            } else if roll < 5 {
+                let _ = agent.undo();
+            } else {
+                let c = ALPHABET[next(ALPHABET.len())];
+                let event = match (c, next(12)) {
+                    ('d' | 'u' | 'r' | 'o' | 'w', 0) => KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL),
+                    _ => key(c),
+                };
+                session.app.on_input(&[Event::Key(event)]);
+                if let Some(Request::Edit(request)) = session.app.take_request() {
+                    let text = format!("{} more {step}", request.text);
+                    session.app.edited(request, Ok(text));
+                }
+            }
+            if let Err(panic) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| session.screen())) {
+                panic!("round {round} step {step}: {panic:?}");
+            }
+        }
+        agent.close().unwrap();
+    }
 }

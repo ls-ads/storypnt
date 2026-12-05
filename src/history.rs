@@ -191,7 +191,13 @@ impl<'s> Recorder<'s> {
         Ok(true)
     }
 
-    pub fn lock(&mut self, object: &Id, locked: bool) -> Result<(), String> {
+    /// Lock an object or unlock it. What it was is read from the file, so
+    /// that undo puts back what was there. Gives back whether it changed.
+    pub fn lock(&mut self, object: &Id, locked: bool) -> Result<bool, String> {
+        let was = self.store.object(object)?.is_some_and(|row| row.locked);
+        if was == locked {
+            return Ok(false);
+        }
         self.store.set_locked(object, locked)?;
         self.edits.push(Edit {
             what: What::Lock,
@@ -201,7 +207,7 @@ impl<'s> Recorder<'s> {
             before: number(!locked),
             after: number(locked),
         });
-        Ok(())
+        Ok(true)
     }
 
     /// Record a kind, field or option shown (just made, or brought back)

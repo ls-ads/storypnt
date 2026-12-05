@@ -802,7 +802,7 @@ impl<'a> Book<'a> {
         if let Some(what) = world.text(impact, "what").filter(|what| !what.trim().is_empty()) {
             parts.push(what.trim().to_string());
         }
-        if let (Some(field), Some(change)) = (world.impact_field(impact), world.text(impact, "change")) {
+        if let (Some(field), Some(change)) = (world.impact_field(impact), world.change_words(impact)) {
             let label = if field.each_way {
                 let side = match world.choice(impact, "direction") {
                     Some("first to second") => Side::AB,
@@ -851,13 +851,14 @@ impl<'a> Book<'a> {
             .collect();
         // When each entry is known from: before the scene, during it, or later.
         let when = |entry: &Id, ranks: &HashMap<Id, usize>, start: usize| -> Known {
-            match world.reference(entry, "since") {
-                None => Known::Before,
-                Some(event) if in_scene.contains(&event) => Known::Here,
-                Some(event) => match ranks.get(&event) {
+            match plot::since(world, entry) {
+                plot::Since::Start => Known::Before,
+                plot::Since::Event(event) if in_scene.contains(&event) => Known::Here,
+                plot::Since::Event(event) => match ranks.get(&event) {
                     Some(rank) if *rank < start => Known::Before,
                     _ => Known::Later,
                 },
+                plot::Since::Gone => Known::Later,
             }
         };
         for entry in &knowledge {

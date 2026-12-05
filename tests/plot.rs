@@ -371,3 +371,80 @@ fn a_character_knows_from_when_it_happened_and_the_reader_from_when_it_is_told()
     assert_eq!(told.last(), Some(&burn));
     assert_eq!(knower(&plot::knowing(&world, &meet, &told), &oswin).knows, [fact]);
 }
+
+/// A scene is held to the ceilings of the chapter the book puts it in: the
+/// chapter of the first of its events to be told, whichever it lists
+/// first. (D-035)
+#[test]
+fn a_scene_is_held_to_the_ceiling_of_the_chapter_the_book_puts_it_in() {
+    let mut book = Book::new();
+    let gentle = book.add("chapter", "Gentle");
+    let harsh = book.add("chapter", "Harsh");
+    book.set(&gentle, "violence_ceiling", "0");
+    book.set(&harsh, "violence_ceiling", "4");
+    let quarrel = book.event("The quarrel");
+    book.put_in(&quarrel, &harsh);
+    let supper = book.event("Supper");
+    book.put_in(&supper, &gentle);
+    let scene = book.add("scene", "Supper");
+    // The quarrel is listed first, but supper is told first.
+    book.set(&scene, "tells", "The quarrel, Supper");
+    book.set(&scene, "violence", "4");
+    let world = book.story.world().unwrap();
+    let slots = plot::scenes(&world, &plot::telling(&world));
+    let slot = slots.iter().find(|slot| slot.scene.as_ref() == Some(&scene)).unwrap();
+    assert_eq!(slot.chapter, Some(gentle.clone()));
+    assert_eq!(storypnt::content::level(&world, &scene, "violence"), Some(0));
+}
+
+/// More than one scene can tell the same event (from two points of view):
+/// each is placed with it, in its chapter.
+#[test]
+fn a_second_scene_telling_the_same_event_is_placed_with_that_event() {
+    let mut book = Book::new();
+    let night = book.add("chapter", "The Night");
+    let fire = book.event("The fire");
+    book.put_in(&fire, &night);
+    let ada = book.add("scene", "Ada's night");
+    book.set(&ada, "tells", "The fire");
+    let bram = book.add("scene", "Bram's night");
+    book.set(&bram, "tells", "The fire");
+    let world = book.story.world().unwrap();
+    let slots = plot::scenes(&world, &plot::telling(&world));
+    let placed: Vec<(Option<Id>, Vec<Id>, Option<Id>)> = slots
+        .into_iter()
+        .map(|slot| (slot.scene, slot.events, slot.chapter))
+        .collect();
+    assert_eq!(
+        placed,
+        [
+            (Some(ada), vec![fire.clone()], Some(night.clone())),
+            (Some(bram), vec![fire], Some(night)),
+        ]
+    );
+}
+
+/// Something learned at an event that is then deleted is known at no point,
+/// not from the start: nothing dates it any more. (KNOW-001)
+#[test]
+fn a_secret_learned_at_a_deleted_event_is_not_known_from_the_start() {
+    let mut book = Book::new();
+    let ada = book.add("character", "Ada");
+    let arrives = book.event("Ada arrives");
+    book.set(&arrives, "who", "Ada");
+    let reads = book.event("Ada reads the letter");
+    let fact = book.add("fact", "Bram forged the letter");
+    let known = book
+        .story
+        .add_joined("knowledge", &[("fact", &fact), ("holder", &ada)])
+        .unwrap();
+    book.set(&known, "since", "Ada reads the letter");
+    let knows_on_arrival = |book: &mut Book| {
+        let world = book.story.world().unwrap();
+        let told = plot::telling(&world);
+        plot::knowing(&world, &arrives, &told).characters[0].knows.clone()
+    };
+    assert!(knows_on_arrival(&mut book).is_empty());
+    book.story.delete_object(&reads).unwrap();
+    assert!(knows_on_arrival(&mut book).is_empty(), "Ada knows it as she arrives");
+}

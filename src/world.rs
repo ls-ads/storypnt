@@ -406,7 +406,7 @@ impl World {
                         let target = called(self.reference(&object.id, "target"));
                         match self.impact_field(&object.id) {
                             Some(field) => {
-                                let change = self.text(&object.id, "change").unwrap_or("?");
+                                let change = self.change_words(&object.id).unwrap_or_else(|| "?".to_string());
                                 format!("{event}: {} of {target} {change}", field.label)
                             }
                             None => {
@@ -446,6 +446,22 @@ impl World {
     pub fn impact_field(&self, impact: &Id) -> Option<&Field> {
         let id = Id::new(self.text(impact, "field")?);
         self.field(&id)
+    }
+
+    /// An impact's change as words: an option by its label and objects by
+    /// their names, as they are called now; anything else as typed.
+    pub fn change_words(&self, impact: &Id) -> Option<String> {
+        let text = self.text(impact, "change")?;
+        let Some(field) = self.impact_field(impact) else {
+            return Some(text.to_string());
+        };
+        if !matches!(field.shape, Shape::Choice(_) | Shape::Ref(_) | Shape::Refs(_)) {
+            return Some(text.to_string());
+        }
+        match crate::values::change_value(field, text, self) {
+            Ok(Some(value)) => Some(self.shown(field, &value)),
+            _ => Some(text.to_string()),
+        }
     }
 
     // ---- showing values ----

@@ -78,8 +78,54 @@ This project follows [Semantic Versioning](https://semver.org/).
 - A change made to the story by another program shows at the next key.
 - A test of speed on a big story: 2,000 objects, with 500,000 words of prose
   (`cargo test --release --test perf -- --ignored`).
+- Each scene's brief: what a writer is told for that scene, worked out from
+  the story alone, the same every time for the same story. `b` in Draft
+  shows it. Every version of a scene keeps the brief it was written from,
+  and a scene whose brief would now read differently is marked STALE, with
+  the first change named under its prose.
+- The editor is run through the shell, as git runs it: `$VISUAL` or
+  `$EDITOR` may be `code --wait` on Windows too, or a quoted path with
+  spaces in it. When the editor ends with an error after saving, storypnt
+  asks whether to keep what it saved. A saved file storypnt cannot read
+  is kept, and the box that says so shows where.
 
 ### Changed
 
 - The story file is format 2. A format 1 story is upgraded when it opens,
   and a copy of it as it was is kept beside it.
+- `y` says it sent the text to the terminal's clipboard, since whether the
+  terminal acts on it cannot be known, and sends 75 KB at most: past that,
+  terminals drop a copy without a word.
+
+### Fixed
+
+- A change is worked out from the story as the file holds it once the
+  write lock is taken, so a change made while another program is writing
+  keeps what that program wrote.
+- Two programs opening a format 1 story at once upgrade it once.
+- An impact that gives an item to someone still names them after they
+  are renamed.
+- The options storypnt acts on by their words, such as a character's
+  change over time or an event's scope, can no longer be renamed or
+  removed, so they keep working; options can still be added. The name
+  field of a kind of the author's own stays, as the built-in kinds' do.
+  A tab typed in an option is read as a space.
+- Returning the story to an earlier state leaves the prose alone, and
+  restoring a draft takes away prose written after it.
+- A scene is held to the content ceilings of the chapter the book puts it
+  in. Two scenes telling one event are both placed with it. A secret
+  learned at an event since deleted is no longer known from the start.
+- Very large word targets no longer overflow.
+- In Draft, `J` and `K` keep the cursor on the chapter they move, and
+  Enter on a topic in `:content` goes to the right chapter. `/` while
+  reading searches the prose being read.
+- Enter on a field while `@` shows a later value starts from the opening
+  value, which is what it changes.
+- A `d` or a count typed before another program changes the story is
+  dropped, with a note, so `dd` never deletes something that moved under
+  the cursor.
+- Undoing `dd` in the Plot lets go of what was cut. `G`, `gg` and `/` move
+  through the impacts pane when it has the focus. On a narrow screen the
+  Plot leaves out the dial columns that do not fit.
+- A search pasted into `/` goes to its match, and keys typed together with
+  `y` are no longer lost.

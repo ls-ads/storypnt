@@ -115,7 +115,10 @@ impl Book<'_> {
     fn weight(&self, level: &Level) -> i64 {
         match level {
             Level::Scene(at) => self.scene_weights.get(*at).copied().unwrap_or(0),
-            other => self.children(other).iter().map(|child| self.weight(child)).sum(),
+            other => self
+                .children(other)
+                .iter()
+                .fold(0i64, |sum, child| sum.saturating_add(self.weight(child))),
         }
     }
 
@@ -136,7 +139,9 @@ impl Book<'_> {
 fn fill(book: &Book, level: Level, target: Option<Target>, found: &mut Targets) {
     let children = book.children(&level);
     let owns: Vec<Option<i64>> = children.iter().map(|child| book.own(child)).collect();
-    let set: i64 = owns.iter().flatten().sum();
+    // Targets are the author's numbers and may be huge: sums stop at the
+    // ends of the number line rather than wrap round.
+    let set: i64 = owns.iter().flatten().fold(0i64, |sum, own| sum.saturating_add(*own));
     let shares = match target {
         Some(target) if owns.iter().any(Option::is_none) => {
             let weights: Vec<i64> = children
@@ -145,14 +150,14 @@ fn fill(book: &Book, level: Level, target: Option<Target>, found: &mut Targets) 
                 .filter(|(_, own)| own.is_none())
                 .map(|(child, _)| book.weight(child))
                 .collect();
-            divide((target.words - set).max(0), &weights)
+            divide(target.words.saturating_sub(set).max(0), &weights)
         }
         _ => Vec::new(),
     };
     if let Some(target) = target {
-        let below = set + shares.iter().sum::<i64>();
+        let below = shares.iter().fold(set, |sum, share| sum.saturating_add(*share));
         if !children.is_empty() && below != target.words {
-            found.gaps.insert(level.clone(), target.words - below);
+            found.gaps.insert(level.clone(), target.words.saturating_sub(below));
         }
         found.targets.insert(level, target);
     }

@@ -37,6 +37,7 @@ use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{self, Event};
 
 pub use app::{App, EditRequest, Request, View};
+use editor::Outcome;
 
 use crate::tools::Story;
 
@@ -168,23 +169,36 @@ fn serve(terminal: &mut DefaultTerminal, app: &mut App, request: Request) -> Res
             let _ = out.write_all(clip::osc52(&text).as_bytes()).and_then(|()| out.flush());
         }
         Request::Edit(request) => {
-            let saved = hand_over(terminal, &request)?;
-            app.edited(request, saved);
+            hand_over()?;
+            let outcome = editor::edit(&request.text, request.suffix);
+            let taken_back = take_back(terminal);
+            // What the editor saved goes to the story before anything else,
+            // so it is kept even if the terminal cannot be taken back. Then
+            // there is no asking the author whether to keep text saved by an
+            // editor that failed: it is kept, and u takes it back.
+            match outcome {
+                Outcome::Saved(text) => app.edited(request, Ok(text)),
+                Outcome::SavedThenFailed { text, .. } if taken_back.is_err() => app.edited(request, Ok(text)),
+                Outcome::SavedThenFailed { text, error } => app.edited_then_failed(request, text, error),
+                Outcome::Failed(error) => app.edited(request, Err(error)),
+            }
+            taken_back?;
         }
     }
     Ok(())
 }
 
-/// Give the terminal to the author's editor until it closes, then take it
-/// back. The outer result is whether the terminal could be taken back; the
-/// inner one is what the editor saved, or why it could not be used.
-fn hand_over(terminal: &mut DefaultTerminal, request: &EditRequest) -> Result<Result<String, String>, String> {
+/// Give the terminal to the author's editor: the screen and keyboard as
+/// they were before storypnt started.
+fn hand_over() -> Result<(), String> {
+    mark_pastes(false);
+    ratatui::try_restore().map_err(|error| format!("cannot hand the terminal to the editor: {error}"))
+}
+
+/// Take the terminal back once the editor has closed.
+fn take_back(terminal: &mut DefaultTerminal) -> Result<(), String> {
     use ratatui::crossterm::execute;
     use ratatui::crossterm::terminal::{EnterAlternateScreen, enable_raw_mode};
-
-    mark_pastes(false);
-    ratatui::try_restore().map_err(|error| format!("cannot hand the terminal to the editor: {error}"))?;
-    let saved = editor::edit(&request.text, request.suffix);
 
     let taken_back = enable_raw_mode().and_then(|()| execute!(std::io::stdout(), EnterAlternateScreen));
     taken_back.map_err(|error| format!("cannot take the terminal back from the editor: {error}"))?;
@@ -193,6 +207,5 @@ fn hand_over(terminal: &mut DefaultTerminal, request: &EditRequest) -> Result<Re
     // while it was open: draw the whole screen afresh.
     terminal
         .clear()
-        .map_err(|error| format!("cannot draw to the terminal: {error}"))?;
-    Ok(saved)
+        .map_err(|error| format!("cannot draw to the terminal: {error}"))
 }

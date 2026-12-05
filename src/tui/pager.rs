@@ -29,6 +29,8 @@ pub struct Pager {
     /// How many lines fitted when last drawn, and how many there were.
     height: usize,
     total: usize,
+    /// How wide the lines were when last drawn.
+    width: usize,
 }
 
 impl Pager {
@@ -74,6 +76,25 @@ impl Pager {
         (self.height / 2).max(1) as isize
     }
 
+    /// The first line drawn.
+    pub fn top(&self) -> usize {
+        self.top
+    }
+
+    /// The words of each line as last drawn: what `/` searches while
+    /// reading. A line's number is where `go_to` takes it.
+    pub fn search_lines(&self) -> Vec<String> {
+        let lines = if self.plain {
+            lay_out_plain(&self.text, self.width.max(1))
+        } else {
+            lay_out(&self.text, self.width.max(1))
+        };
+        lines
+            .into_iter()
+            .map(|line| line.runs.into_iter().map(|(words, _)| words).collect())
+            .collect()
+    }
+
     pub fn draw(&mut self, area: Rect, buf: &mut Buffer, empty: &str, theme: &Theme) {
         if area.width < 3 || area.height == 0 {
             return;
@@ -111,6 +132,7 @@ impl Pager {
             };
             self.total = lines.len();
             self.height = height;
+            self.width = room;
             self.top = self.top.min(self.total.saturating_sub(height.max(1)));
             for (at, line) in lines.iter().skip(self.top).take(height).enumerate() {
                 let y = area.y + at as u16;

@@ -498,3 +498,102 @@ fn a_dial_of_the_authors_own_marked_as_content_takes_a_ceiling_as_the_built_in_o
         .unwrap_err();
     assert!(error.contains("say which"), "{error}");
 }
+
+// ---- what the M1 review found ----
+
+/// A change to a reference is kept as the object it names, so renaming the
+/// object later does not lose it; it reads by the new name. (WORLD-009)
+#[test]
+fn an_impact_that_hands_an_item_to_someone_survives_their_renaming() {
+    let mut book = Book::new();
+    let bram = book.add("character", "Bram");
+    let letter = book.add("item", "The letter");
+    let taken = book.story.add_event_near(None, true, "Bram takes the letter").unwrap();
+    let impact = book.impact(&taken, &letter, "holder", "Bram");
+    let holder = Some(Value::Text(bram.0.clone()));
+    assert_eq!(book.after(&letter, "holder", Side::Both, &taken), holder);
+    book.set(&bram, "name", "Bram Okafor");
+    assert_eq!(book.after(&letter, "holder", Side::Both, &taken), holder);
+    let world = book.story.world().unwrap();
+    assert_eq!(world.change_words(&impact).as_deref(), Some("Bram Okafor"));
+}
+
+/// storypnt acts on some options by their words: they keep them, so a
+/// dynamic character stays dynamic and an event on the page stays in the
+/// book. Options can still be added.
+#[test]
+fn the_options_storypnt_reads_keep_their_words() {
+    let mut book = Book::new();
+    let mira = book.add("character", "Mira");
+    book.set(&mira, "over_time", "dynamic");
+    let target = DefinitionTarget::Field(book.field(&mira, "over_time"));
+    let text = book.story.definition_text(&target).unwrap();
+    let renamed = text.replace("  - dynamic\n", "  - changes\n");
+    assert_ne!(text, renamed);
+    let refused = book.story.define(&target, &renamed).unwrap_err();
+    assert!(refused.contains("by their words"), "{refused}");
+    let world = book.story.world().unwrap();
+    assert!(world.is_dynamic(&mira));
+    // Adding one is allowed.
+    let more = text.replace("  - dynamic\n", "  - dynamic\n  - in flux\n");
+    assert!(book.story.define(&target, &more).unwrap());
+    // A choice storypnt does not act on can still be renamed.
+    let role = DefinitionTarget::Field(book.field(&mira, "role"));
+    let text = book.story.definition_text(&role).unwrap();
+    let renamed = text.replace("  - ally\n", "  - friend\n");
+    assert_ne!(text, renamed);
+    assert!(book.story.define(&role, &renamed).unwrap());
+}
+
+/// A kind is listed by its name, so the name field of a kind of the
+/// author's own stays, as storypnt's own kinds' names do.
+#[test]
+fn the_name_field_of_a_kind_of_the_authors_own_stays() {
+    let mut book = Book::new();
+    let ship = book.story.add_kind("ship").unwrap();
+    let world = book.story.world().unwrap();
+    let name = world
+        .fields(&ship)
+        .iter()
+        .find(|field| field.is_name)
+        .unwrap()
+        .id
+        .clone();
+    let refused = book.story.remove_field(&name).unwrap_err();
+    assert!(refused.contains("stays"), "{refused}");
+    let kestrel = book.story.add_object(&ship, "The Kestrel").unwrap();
+    assert_eq!(book.story.world().unwrap().name(&kestrel), "The Kestrel");
+}
+
+/// A tab typed in an option is taken as a space, not as the mark that parts
+/// one setting from the next where definitions are kept.
+#[test]
+fn a_tab_in_an_option_is_read_as_a_space() {
+    let mut book = Book::new();
+    let ship = book.story.add_kind("ship").unwrap();
+    let rig = book.story.add_field(&ship, "rig", "choice").unwrap();
+    let target = DefinitionTarget::Field(rig);
+    let text = book.story.definition_text(&target).unwrap();
+    let edited = format!("{text}  - square\trigged\n");
+    assert!(book.story.define(&target, &edited).unwrap());
+    let world = book.story.world().unwrap();
+    let Shape::Choice(options) = &world.fields(&ship).iter().find(|f| f.key == "rig").unwrap().shape else {
+        panic!("rig is a choice");
+    };
+    assert_eq!(options.last().unwrap().label, "square rigged");
+}
+
+/// Word targets are the author's numbers and may be as large as a number
+/// goes: the shares are worked out without overflowing.
+#[test]
+fn word_targets_at_the_top_of_the_range_do_not_crash_the_shares() {
+    let mut book = Book::new();
+    for title in ["One", "Two"] {
+        let part = book.add("part", title);
+        book.set(&part, "words", "9223372036854775807");
+    }
+    let world = book.story.world().unwrap();
+    let told = plot::telling(&world);
+    let scenes = plot::scenes(&world, &told);
+    let _ = storypnt::targets::targets(&world, scenes.iter());
+}

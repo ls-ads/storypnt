@@ -351,12 +351,16 @@ impl App {
             Side::Both => row.field.label.clone(),
             _ => format!("{} {}", row.field.label, world.direction(&object, side)),
         };
-        let current = row.value.clone();
+        // An edit changes the opening value, even while the sheet shows the
+        // value after an event (`@`), so it starts from the opening value:
+        // Enter twice changes nothing.
+        let current = world.value(&object, &field, side).cloned();
         match &row.field.shape {
             Shape::Line | Shape::When | Shape::Tags | Shape::Number => {
                 let start = match (&row.field.shape, &current) {
                     (Shape::Number, Some(Value::Number(n))) => n.to_string(),
-                    _ => row.shown.clone(),
+                    (_, Some(value)) => world.shown(&row.field, value),
+                    (_, None) => String::new(),
                 };
                 self.open_prompt(format!("{label}: "), &start, Goal::SetText { object, field, side });
             }

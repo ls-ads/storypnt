@@ -33,6 +33,15 @@ pub enum Row {
     Scene(usize, String),
 }
 
+/// Whether two lines are the same place in the book. A chapter is matched
+/// by what it is: its number changes when chapters move.
+fn same_place(row: &Row, was: &Row) -> bool {
+    match (row, was) {
+        (Row::Chapter(chapter, _), Row::Chapter(was, _)) => chapter == was,
+        _ => row == was,
+    }
+}
+
 /// A part or chapter the author folded.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Fold {
@@ -104,12 +113,31 @@ impl DraftPane {
                 }),
                 _ => false,
             }),
-            (None, Some(was)) => self.rows.iter().position(|row| row == was),
+            (None, Some(was)) => self.rows.iter().position(|row| same_place(row, was)),
             (None, None) => None,
         };
         if let Some(at) = found {
             self.cursor = at;
         }
+    }
+
+    /// Put the cursor on a chapter's line, found by what it is, opening its
+    /// part if the part is folded.
+    pub fn select_chapter(&mut self, chapter: &Id) -> bool {
+        let part = plot::parts(&self.world)
+            .into_iter()
+            .find(|part| plot::chapters_of(&self.world, Some(part)).contains(chapter));
+        if self.closed.remove(&Fold::Part(part)) {
+            self.build();
+        }
+        let found = self
+            .rows
+            .iter()
+            .position(|row| matches!(row, Row::Chapter(Some(id), _) if id == chapter));
+        if let Some(at) = found {
+            self.cursor = at;
+        }
+        found.is_some()
     }
 
     fn build(&mut self) {
@@ -535,7 +563,7 @@ impl DraftPane {
             let shown = text::fit(&shown, numbers);
             let nx = area.right().saturating_sub(1 + text::width(&shown) as u16);
             let colour = match (words, target.map(|target| target.words)) {
-                (words, Some(target)) if target > 0 && words > target + target / 10 => theme.peach,
+                (words, Some(target)) if target > 0 && words > target.saturating_add(target / 10) => theme.peach,
                 (0, _) => theme.overlay,
                 _ => theme.subtext,
             };

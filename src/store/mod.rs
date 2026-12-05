@@ -160,10 +160,18 @@ impl Store {
     fn upgrade(&mut self, path: &Path, format: i32) -> Result<(), String> {
         let copy = upgrade::copy_path(path, format);
         self.keep_copy(&copy)?;
-        if let Err(error) = self.upgrade_from_1(&title_from(path)) {
-            // The story was left as it was, so the copy is not needed.
-            let _ = std::fs::remove_file(&copy);
-            return Err(error);
+        match self.upgrade_from_1(&title_from(path)) {
+            Ok(true) => {}
+            // Another storypnt opening the same story upgraded it first.
+            Ok(false) => {
+                let _ = std::fs::remove_file(&copy);
+                return Ok(());
+            }
+            Err(error) => {
+                // The story was left as it was, so the copy is not needed.
+                let _ = std::fs::remove_file(&copy);
+                return Err(error);
+            }
         }
         let kept = copy
             .file_name()
@@ -227,15 +235,34 @@ impl Store {
         // both want to write queue up instead of failing halfway.
         self.conn.execute_batch("BEGIN IMMEDIATE").map_err(failed)?;
         match work(self) {
-            Ok(value) => {
-                self.conn.execute_batch("COMMIT").map_err(failed)?;
-                Ok(value)
-            }
+            Ok(value) => match self.conn.execute_batch("COMMIT") {
+                Ok(()) => Ok(value),
+                Err(error) => {
+                    // A COMMIT that fails can leave the transaction open, and
+                    // then every later one would fail too: end it here.
+                    let _ = self.conn.execute_batch("ROLLBACK");
+                    Err(failed(error))
+                }
+            },
             Err(error) => {
                 let _ = self.conn.execute_batch("ROLLBACK");
                 Err(error)
             }
         }
+    }
+
+    /// Run `work` on one moment of the story: a change another process
+    /// commits part way through is not half seen. Not for use inside a
+    /// transaction, which is one moment already.
+    pub fn read<T>(&self, work: impl FnOnce(&Store) -> Result<T, String>) -> Result<T, String> {
+        self.conn.execute_batch("BEGIN").map_err(failed)?;
+        let result = work(self);
+        // Reading changes nothing, so ending the read cannot lose anything;
+        // a failed end still must not leave the read open.
+        if self.conn.execute_batch("COMMIT").is_err() {
+            let _ = self.conn.execute_batch("ROLLBACK");
+        }
+        result
     }
 
     /// Close the story, folding its log back in so that only the story file
