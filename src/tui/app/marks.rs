@@ -12,7 +12,7 @@ impl App {
             View::World => self.world_view.tree.object().map(|entry| entry.id.clone()),
             View::Plot => self.plot.event().cloned(),
             View::Draft => self.draft.scene().and_then(|scene| scene.slot.id().cloned()),
-            View::Review => None,
+            View::Run | View::Review => None,
         };
         let Some(here) = here else {
             return self.say("nothing to mark here: marks go on objects, events and scenes");
@@ -32,7 +32,7 @@ impl App {
         }
         match view {
             // As gd does, so that Ctrl-o comes back.
-            View::World | View::Review => self.jump_to(target),
+            View::World | View::Run | View::Review => self.jump_to(target),
             View::Plot => {
                 self.show_view(View::Plot);
                 self.plot.select(&target);

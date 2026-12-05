@@ -40,6 +40,9 @@ pub struct Pager {
     /// laid out at the pane's width, so only then is it known which line
     /// holds it.
     seek: Option<String>,
+    /// Keep the end of the text in view as it grows: an answer arriving
+    /// from a model.
+    pub follow: bool,
 }
 
 /// How the text is read.
@@ -98,6 +101,11 @@ impl Pager {
                 lines
             }
         }
+    }
+
+    /// Add `more` to the end of the text, as it arrives.
+    pub fn append(&mut self, more: &str) {
+        self.text.push_str(more);
     }
 
     pub fn is_empty(&self) -> bool {
@@ -189,6 +197,9 @@ impl Pager {
                 && let Some(at) = holding(&lines, &pattern).iter().position(|holds| *holds)
             {
                 self.top = at;
+            }
+            if self.follow {
+                self.top = usize::MAX;
             }
             self.top = self.top.min(self.total.saturating_sub(height.max(1)));
             for (at, line) in lines.iter().skip(self.top).take(height).enumerate() {

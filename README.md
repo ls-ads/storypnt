@@ -7,8 +7,8 @@ and for your AI agent.
 > **Status: early.** The planning side works: the story file, and views
 > where you keep the world, shape the plot and write the scenes in your own
 > editor. An AI agent you already use can draft from it, through `storypnt
-> mcp`, and storypnt calls models too: `storypnt write` drafts the book
-> with any model you set up. "Where it is going" below is the plan,
+> mcp`, and storypnt calls models too: `r` in Draft, or `storypnt write`,
+> drafts with any model you set up. "Where it is going" below is the plan,
 > not a list of features.
 
 ## What works now
@@ -25,8 +25,8 @@ storypnt dump mybook.storypnt     # writes the whole story as text, for git
 storypnt load mybook.storypnt.txt --out again.storypnt
 ```
 
-There are four views, World, Plot, Draft and Review, and `gt` goes round
-them. Review is view 5: 4 is kept for the view that will run models.
+There are five views, World, Plot, Draft, Run and Review, and `gt` goes
+round them.
 
 - **World.** One pane lists everything in the story, grouped by kind; the
   other is the sheet of whatever the cursor is on. Characters, places,
@@ -99,6 +99,15 @@ them. Review is view 5: 4 is kept for the view that will run models.
   sentences and paragraphs that run longer or shorter than you asked, a
   phrase you banned, and strong language past the scene's level. A check
   only reports: it never changes a word, and it never grades your prose.
+- **Runs.** `r` on a scene in Draft drafts it with a model; on a chapter
+  or a part, each of its scenes not yet drafted or gone stale. `R`
+  rebuilds every stale scene in the book. The plan opens first: each
+  scene and what will be done to it, the model and who sells it, how much
+  text goes and what it should cost. Change a step or leave it out, and
+  the estimate follows; nothing is sent until you press `y`. The Run view
+  shows the answer as it arrives, then every run, its steps and what each
+  spent. `Ctrl-c` stops a run at once, and `r` there carries it on where
+  it stopped.
 - **Review.** What an agent asks to change waits here, by agent, until
   you apply it (`a`) or reject it (`x`); `e` changes a value first and `A`
   takes everything one agent asked for. Once applied, `u` undoes it as it
@@ -144,6 +153,7 @@ them. Review is view 5: 4 is kept for the view that will run models.
 | `a` | Add one of the kind under the cursor. In the plot, `o` and `O`. |
 | `J` `K` | Move an event, a chapter or a part later or earlier. |
 | `e` | Write it in your editor. |
+| `r` `R` | In Draft, draft with a model what is under the cursor, or rebuild every stale scene. |
 | `dd` | Delete. In the plot, cut: `p` and `P` put it back. |
 | `/` `n` `N` | Search the pane, and the next and previous match. `:find` searches the whole story. |
 | `u` `Ctrl-r` | Undo and redo. |
@@ -152,7 +162,8 @@ them. Review is view 5: 4 is kept for the view that will run models.
 | `y` | Copy it. The terminal does the copying, so it works over SSH; in tmux, `set -g set-clipboard on`. |
 | `:` | A command, such as `:version`, `:drafts` or `:content`. |
 | `?` | The keys for the pane you are in. |
-| `q` | Quit. |
+| `Ctrl-c` | Stop the run at work. |
+| `q` | Quit. A run at work is stopped first. |
 
 ## For your AI agent
 
@@ -211,6 +222,10 @@ storypnt write mybook.storypnt                      # the whole book
 storypnt write mybook.storypnt chapter "Low Water"
 storypnt write mybook.storypnt stale                # what changed since
 ```
+
+In the views, `r` in Draft plans the same run for what is under the
+cursor, and `:run` takes the same words as `write`: `:run chapter Low
+Water`.
 
 Before anything is sent, `write` lists each scene it will draft, the model
 and who sells it, how much text goes and what it should cost, and waits

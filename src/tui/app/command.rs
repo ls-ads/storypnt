@@ -13,7 +13,7 @@ use crate::world::{World, thousands};
 
 /// Every command, for the message that answers one not known.
 const COMMANDS: &str = ":find :version :versions :compare :draft :drafts :branches :kind :define :knows \
-                        :content :stale :files :export :direct :world :plot :draft-view :review :q";
+                        :content :stale :files :export :run :direct :world :plot :draft-view :runs :review :q";
 
 impl App {
     pub(super) fn run_command(&mut self, typed: &str) {
@@ -22,13 +22,18 @@ impl App {
         let rest = rest.trim();
         match name {
             "" => {}
-            "q" | "quit" | "q!" | "wq" | "x" => self.quit = true,
+            "q" | "quit" | "wq" | "x" => self.ask_to_quit(),
+            // Quits even while a run is at work: the run stops as it would
+            // on Ctrl-c, and what it finished is kept.
+            "q!" => self.quit = true,
             "w" | "write" => self.say("every change is already saved as it is made"),
             "help" | "h" => self.show_help(),
             "world" | "1" => self.show_view(View::World),
             "plot" | "2" => self.show_view(View::Plot),
             "draft-view" | "3" => self.show_view(View::Draft),
+            "runs" | "4" => self.show_view(View::Run),
             "review" | "5" => self.show_view(View::Review),
+            "run" => self.run_named(rest),
             "direct" => self.set_direct(rest),
             "find" => self.find(rest),
             "files" => self.files(rest),
@@ -274,6 +279,10 @@ impl App {
         let event = match self.view {
             View::Plot => self.plot.event().cloned(),
             View::Draft => self.draft.scene().and_then(|scene| scene.slot.events.first().cloned()),
+            View::Run => self
+                .run
+                .step()
+                .and_then(|step| world.references(&Id::new(&step.scene), "tells").first().cloned()),
             View::Review => None,
             View::World => self
                 .world_view

@@ -12,10 +12,8 @@ use std::io::BufRead;
 use crate::cli::{self, Write};
 use crate::config::{self, Configured};
 use crate::harness::{self, Action, Plan, Report, Scope};
-use crate::model::Id;
 use crate::provider::{self, Stop, prices};
 use crate::tools::Story;
-use crate::world::World;
 
 /// Run `storypnt write`. `asking` says whether there is a person at a
 /// terminal to say yes.
@@ -150,7 +148,7 @@ fn plan_for(story: &mut Story, write: &Write, models: &[Configured]) -> Result<P
         }
         _ => {
             let world = story.world()?;
-            let scope = scope_of(&world, &write.what)?;
+            let scope = harness::scope_named(&world, &write.what)?;
             harness::plan(story, scope, models, write.model.as_deref())?
         }
     };
@@ -168,37 +166,6 @@ fn plan_for(story: &mut Story, write: &Write, models: &[Configured]) -> Result<P
             .ok_or_else(|| format!("--limit-tokens takes a number of tokens, not {limit}"))?;
     }
     Ok(plan)
-}
-
-/// What the words after the story name: the book, the stale scenes, or a
-/// chapter, part or scene by its name.
-pub fn scope_of(world: &World, what: &[String]) -> Result<Scope, String> {
-    let words: Vec<&str> = what.iter().map(String::as_str).collect();
-    match words.as_slice() {
-        [] | ["book"] => Ok(Scope::Book),
-        ["stale"] => Ok(Scope::Stale),
-        [kind @ ("chapter" | "part" | "scene"), name @ ..] if !name.is_empty() => {
-            let name = name.join(" ");
-            let fits = |id: &Id| match *kind {
-                "scene" => world.is_kind(id, "scene") || world.is_kind(id, "event"),
-                kind => world.is_kind(id, kind),
-            };
-            let found: Vec<Id> = world.called(&name).into_iter().filter(fits).collect();
-            match found.as_slice() {
-                [id] => Ok(match *kind {
-                    "chapter" => Scope::Chapter(id.clone()),
-                    "part" => Scope::Part(id.clone()),
-                    _ => Scope::Scene(id.clone()),
-                }),
-                [] => Err(format!("there is no {kind} called \"{name}\"")),
-                more => Err(format!("{} of the story are called \"{name}\": rename one", more.len())),
-            }
-        }
-        _ => Err(format!(
-            "write drafts the book, stale, or a chapter, part or scene and its name, not \"{}\"",
-            what.join(" ")
-        )),
-    }
 }
 
 /// What a step is doing, for its line.

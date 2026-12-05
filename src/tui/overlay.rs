@@ -250,7 +250,7 @@ impl Picker {
 
 /// Clear `area`, draw a border titled `title` round it, and give back the
 /// area inside.
-fn open_box(frame: &mut Frame, area: Rect, title: &str, theme: &Theme) -> Rect {
+pub fn open_box(frame: &mut Frame, area: Rect, title: &str, theme: &Theme) -> Rect {
     let room = (area.width as usize).saturating_sub(4);
     let block = Block::bordered()
         .title(format!(" {} ", text::fit(&text::clean(title, 200), room)))

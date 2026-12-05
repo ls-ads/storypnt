@@ -25,6 +25,12 @@ its prose was written, and the pane on the right says what changed.
   Enter            read the scene on the right; on a chapter, fold it
   Tab              the other pane
   e                write the scene in your editor: saving makes a version
+  r                draft the scene with a model, or what a chapter or part
+                   has not drafted or has let go stale: the plan, what it
+                   sends and what it should cost come first, and nothing
+                   is sent until y
+  R                rebuild every stale scene in the book: each one's step
+                   can be changed, or left out, before y
   b                the brief: what a writer is told for the scene; b again
                    goes back to the prose
   x                check the scene against the story: what its draft and
@@ -44,6 +50,8 @@ impl App {
             match code {
                 KeyCode::Tab | KeyCode::BackTab | KeyCode::Char('h') | KeyCode::Left => self.draft.reading = false,
                 KeyCode::Char('e') => self.edit_scene(),
+                KeyCode::Char('r') => self.plan_from_draft(false),
+                KeyCode::Char('R') => self.plan_from_draft(true),
                 KeyCode::Char('y') => self.copy_scene(),
                 KeyCode::Char('b') => self.toggle_shows(Shows::Brief),
                 KeyCode::Char('x') => self.toggle_shows(Shows::Findings),
@@ -67,6 +75,8 @@ impl App {
             },
             KeyCode::Tab | KeyCode::BackTab => self.draft_read(),
             KeyCode::Char('e') => self.edit_scene(),
+            KeyCode::Char('r') => self.plan_from_draft(false),
+            KeyCode::Char('R') => self.plan_from_draft(true),
             KeyCode::Char('b') => self.toggle_shows(Shows::Brief),
             KeyCode::Char('x') => self.toggle_shows(Shows::Findings),
             KeyCode::Char('c') => self.compare_newest(),

@@ -11,8 +11,7 @@ use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use common::Folder;
-use serde_json::json;
-use standin::{Piece, Reply, Standin, data};
+use standin::{Piece, Reply, Standin, answer, data};
 use storypnt::model::{Id, Side, Value};
 use storypnt::tools::Story;
 
@@ -101,23 +100,6 @@ fn ok(output: &Output) -> String {
 fn error(output: &Output) -> String {
     assert_eq!(output.status.code(), Some(1), "should fail: {}", text(&output.stdout));
     text(&output.stderr)
-}
-
-/// An answer in the Chat Completions format: `pieces` of text, then how it
-/// ended (`stop`, `length` or `content_filter`) and the tokens it used.
-fn answer(pieces: &[&str], finish: &str) -> Reply {
-    let mut events = Vec::new();
-    for piece in pieces {
-        let chunk = json!({"id": "c1", "choices": [{"index": 0, "delta": {"content": piece}, "finish_reason": null}]});
-        events.push(data(&chunk.to_string()));
-    }
-    let chunk = json!({"id": "c1", "choices": [{"index": 0, "delta": {}, "finish_reason": finish}]});
-    events.push(data(&chunk.to_string()));
-    events.push(data(
-        r#"{"id":"c1","choices":[],"usage":{"prompt_tokens":1200,"completion_tokens":300}}"#,
-    ));
-    events.push(data("[DONE]"));
-    Reply::Stream(events)
 }
 
 fn written(scene: &str) -> Reply {
@@ -250,6 +232,8 @@ fn a_limit_reached_while_the_answer_arrives_stops_it_and_keeps_none_of_it() {
     let steps = story.run_steps(1).unwrap();
     assert_eq!(steps[0].state, "stopped");
     assert!(steps[0].note.starts_with("reached the limit of"), "{}", steps[0].note);
+    // The vendor worked on it before the stop, though it sent no count.
+    assert!(steps[0].tokens_in > 0 && steps[0].tokens_out > 0, "{:?}", steps[0]);
     story.close().unwrap();
 
     // Carried on with the default limit, it finishes.

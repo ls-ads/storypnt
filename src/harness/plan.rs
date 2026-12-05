@@ -120,6 +120,9 @@ pub struct Step {
     pub target: Id,
     pub title: String,
     pub action: Action,
+    /// Whether the scene has prose to revise, seam or keep: one with none
+    /// can only be drafted.
+    pub drafted: bool,
     /// The model that does it, by its name in `providers.ini`.
     pub model: String,
     /// Why it is in the run, in a few words.
@@ -220,13 +223,21 @@ impl Plan {
         let Some(step) = self.steps.get_mut(n) else {
             return Ok(());
         };
-        let drafted = book
-            .position(&step.target)
-            .is_some_and(|at| lines[at].version.is_some());
-        if !drafted && action != Action::Draft {
+        if !step.drafted && action != Action::Draft {
             return Err("a scene with no prose yet can only be drafted".to_string());
         }
         step.action = action;
+        self.redo_caching(&mut planner, &book, &lines)?;
+        self.set_default_limits();
+        Ok(())
+    }
+
+    /// Estimate every step again, after steps were left out or their
+    /// actions changed, with the default limits to match.
+    pub fn estimate_again(&mut self, story: &mut Story, models: &[Configured]) -> Result<(), String> {
+        let mut planner = Planner::new(story, models)?;
+        let (world, lines) = planner.read()?;
+        let book = Book::new(&world);
         self.redo_caching(&mut planner, &book, &lines)?;
         self.set_default_limits();
         Ok(())
@@ -284,6 +295,7 @@ pub fn plan(story: &mut Story, scope: Scope, models: &[Configured], model: Optio
                     target,
                     title,
                     action,
+                    drafted: line.version.is_some(),
                     model,
                     why,
                     brief_chars: 0,
@@ -344,6 +356,7 @@ pub fn plan_resume(story: &mut Story, run: &RunRow, models: &[Configured]) -> Re
             title: world.name(&target).to_string(),
             target,
             action: Action::from_name(&row.job).unwrap_or(Action::Draft),
+            drafted: lines[at].version.is_some(),
             model: row.model.clone(),
             why: if row.note.is_empty() {
                 "not done yet".to_string()
@@ -363,6 +376,37 @@ pub fn plan_resume(story: &mut Story, run: &RunRow, models: &[Configured]) -> Re
     plan.problems.extend(missing);
     plan.set_default_limits();
     Ok(plan)
+}
+
+/// The scope `words` name: the book, the stale scenes, or a chapter, part
+/// or scene and its name. No words is the book.
+pub fn scope_named(world: &World, words: &[String]) -> Result<Scope, String> {
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    match words.as_slice() {
+        [] | ["book"] => Ok(Scope::Book),
+        ["stale"] => Ok(Scope::Stale),
+        [kind @ ("chapter" | "part" | "scene"), name @ ..] if !name.is_empty() => {
+            let name = name.join(" ");
+            let fits = |id: &Id| match *kind {
+                "scene" => world.is_kind(id, "scene") || world.is_kind(id, "event"),
+                kind => world.is_kind(id, kind),
+            };
+            let found: Vec<Id> = world.called(&name).into_iter().filter(fits).collect();
+            match found.as_slice() {
+                [id] => Ok(match *kind {
+                    "chapter" => Scope::Chapter(id.clone()),
+                    "part" => Scope::Part(id.clone()),
+                    _ => Scope::Scene(id.clone()),
+                }),
+                [] => Err(format!("there is no {kind} called \"{name}\"")),
+                more => Err(format!("{} of the story are called \"{name}\": rename one", more.len())),
+            }
+        }
+        _ => Err(format!(
+            "a run drafts the book, stale, or a chapter, part or scene and its name, not \"{}\"",
+            words.join(" ")
+        )),
+    }
 }
 
 /// Whether a step in this state is still to be done.

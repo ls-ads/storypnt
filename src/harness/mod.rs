@@ -25,6 +25,8 @@ mod words;
 mod work;
 
 pub use estimate::{CACHE_MIN, SCENE_WORDS};
-pub use plan::{Action, Passed, Plan, Scope, Step, default_limit, plan, plan_resume, unfinished, unfinished_run};
+pub use plan::{
+    Action, Passed, Plan, Scope, Step, default_limit, plan, plan_resume, scope_named, unfinished, unfinished_run,
+};
 pub use words::{counted, step_line, summary};
 pub use work::{Report, start, work};

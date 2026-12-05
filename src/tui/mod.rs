@@ -10,9 +10,8 @@
 //! author's editor: while the editor runs, nothing here reads the keyboard,
 //! so no key meant for the editor is taken. (EDIT-002)
 //!
-//! Work that takes time (a model writing, later) will run on its own thread
-//! and report through the same inbox, so the keyboard is never waited on.
-//! (PERF-002)
+//! A run of a model works on a thread of its own and reports through the
+//! same inbox, so the keyboard is never waited on. (PERF-002)
 
 mod app;
 mod chord;
@@ -22,26 +21,32 @@ mod editor;
 mod line;
 mod overlay;
 mod pager;
+mod plan_box;
 mod plot;
 mod review;
+mod run;
 mod sheet;
 mod text;
 pub mod theme;
 mod tree;
 
+use std::any::Any;
 use std::io::{IsTerminal, Write};
+use std::panic::{self, AssertUnwindSafe};
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{self, Event};
 
-pub use app::{App, EditRequest, Request, View};
+pub use app::{App, EditRequest, Request, View, Work};
 use editor::Outcome;
 
+use crate::harness::{self, Report};
 use crate::policy::Trust;
+use crate::provider;
 use crate::tools::Story;
 use crate::workcopy::Places;
 
@@ -51,11 +56,25 @@ use crate::workcopy::Places;
 /// speak of, and an agent's work shows within a second.
 const LOOK_AGAIN: Duration = Duration::from_secs(1);
 
-/// Everything the loop can be woken by. Only the keyboard and the window so
-/// far; workers will add their own messages here.
+/// How long quitting waits for a run it has stopped to record that it has.
+/// Stopping shuts the vendor's connection at once, so this is ample.
+const RUN_ENDS_WITHIN: Duration = Duration::from_secs(3);
+
+const INPUT_GONE: &str = "the terminal stopped sending input";
+
+/// Everything the loop can be woken by.
 enum Message {
     /// Input that arrived together: a key, or a held key, or a paste.
     Input(Vec<Event>),
+    /// The keyboard can no longer be read.
+    InputGone,
+    /// What a run at work says: a step begun or ended, more of an answer.
+    Run(Report),
+    /// A run's thread has ended: with an error if the run could not go on.
+    RunOver(i64, Result<(), String>),
+    /// A run's thread failed on a fault in storypnt itself. The loop fails
+    /// with it, as it would on a fault of its own.
+    RunFault(Box<dyn Any + Send>),
 }
 
 /// Show `story`, kept at `path`, in the terminal until the author quits,
@@ -126,8 +145,23 @@ fn main_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<(), String
     let (go, wait_for_go) = mpsc::channel();
     // The reader ends when the loop has gone and there is nobody left to
     // send to or to wait for.
-    thread::spawn(move || read_input(&sender, &wait_for_go));
+    let reader = sender.clone();
+    thread::spawn(move || read_input(&reader, &wait_for_go));
 
+    let outcome = take_turns(terminal, app, &inbox, &sender, &go);
+    let_run_end(app, &inbox);
+    outcome
+}
+
+/// Wait for something to happen, let the app act on it, and draw, until
+/// the author quits.
+fn take_turns(
+    terminal: &mut DefaultTerminal,
+    app: &mut App,
+    inbox: &Receiver<Message>,
+    sender: &Sender<Message>,
+    go: &Sender<()>,
+) -> Result<(), String> {
     let mut draw = true;
     while !app.quit {
         if draw {
@@ -141,24 +175,49 @@ fn main_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<(), String
                 draw = app.look_for_outside_changes();
                 continue;
             }
-            Err(RecvTimeoutError::Disconnected) => return Err("the terminal stopped sending input".to_string()),
+            Err(RecvTimeoutError::Disconnected) => return Err(INPUT_GONE.to_string()),
         };
         draw = true;
         match message {
             Message::Input(batch) => {
                 app.on_input(&batch);
+                // Served here and only here, while the reader waits for its
+                // go: an editor must have the keyboard to itself.
                 while let Some(request) = app.take_request() {
-                    serve(terminal, app, request)?;
+                    serve(terminal, app, request, sender)?;
                 }
                 // Not after quitting: then the keyboard is left alone, for
                 // the shell to have back.
                 if !app.quit && go.send(()).is_err() {
-                    return Err("the terminal stopped sending input".to_string());
+                    return Err(INPUT_GONE.to_string());
                 }
             }
+            Message::InputGone => return Err(INPUT_GONE.to_string()),
+            // Reports come at most about thirty times a second, as the
+            // harness gathers an answer's text between them, so each one
+            // can be drawn.
+            Message::Run(report) => app.on_report(report),
+            Message::RunOver(run, outcome) => app.run_over(run, outcome),
+            Message::RunFault(fault) => panic::resume_unwind(fault),
         }
     }
     Ok(())
+}
+
+/// When storypnt closes with a run still at work, stop the run as Ctrl-c
+/// would, and give it a moment to record that it has stopped, so the
+/// story does not go on showing it as running. Whatever it finished is
+/// kept, and `r` in the Run view carries it on.
+fn let_run_end(app: &mut App, inbox: &Receiver<Message>) {
+    let Some(run) = app.stop_live_run() else { return };
+    let until = Instant::now() + RUN_ENDS_WITHIN;
+    while let Some(left) = until.checked_duration_since(Instant::now()) {
+        match inbox.recv_timeout(left) {
+            Ok(Message::RunOver(ended, _)) if ended == run => return,
+            Ok(_) => {}
+            Err(_) => return,
+        }
+    }
 }
 
 /// The reader. It reads one event, then whatever else is already waiting
@@ -167,7 +226,12 @@ fn main_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<(), String
 /// Both waits sleep, so this too costs nothing while idle.
 fn read_input(inbox: &Sender<Message>, go: &Receiver<()>) {
     loop {
-        let Ok(first) = event::read() else { return };
+        let Ok(first) = event::read() else {
+            // The loop must be told: its inbox stays open while it holds a
+            // sender of its own, for runs.
+            let _ = inbox.send(Message::InputGone);
+            return;
+        };
         let mut batch = vec![first];
         while let Ok(true) = event::poll(Duration::ZERO) {
             match event::read() {
@@ -181,9 +245,16 @@ fn read_input(inbox: &Sender<Message>, go: &Receiver<()>) {
     }
 }
 
-/// Do what only the loop can do, because it owns the terminal.
-fn serve(terminal: &mut DefaultTerminal, app: &mut App, request: Request) -> Result<(), String> {
+/// Do what only the loop can do, because it owns the terminal and the
+/// inbox.
+fn serve(
+    terminal: &mut DefaultTerminal,
+    app: &mut App,
+    request: Request,
+    inbox: &Sender<Message>,
+) -> Result<(), String> {
     match request {
+        Request::Work(work) => set_to_work(app, work, inbox),
         Request::Copy(text) => {
             // OSC 52: the terminal puts the text on the system clipboard. A
             // terminal that does not know the sequence ignores it.
@@ -208,6 +279,36 @@ fn serve(terminal: &mut DefaultTerminal, app: &mut App, request: Request) -> Res
         }
     }
     Ok(())
+}
+
+/// Set a run to work on a thread of its own. Everything it says comes back
+/// through the inbox, and so does its end, however it ends.
+fn set_to_work(app: &mut App, work: Work, inbox: &Sender<Message>) {
+    let run = work.run;
+    let inbox = inbox.clone();
+    let spawned = thread::Builder::new().name(format!("run {run}")).spawn(move || {
+        let worked = panic::catch_unwind(AssertUnwindSafe(|| {
+            harness::work(
+                &work.path,
+                run,
+                &work.models,
+                &work.stop,
+                provider::WAIT,
+                &mut |report| {
+                    // Once the loop has gone there is nobody to tell; the run
+                    // still records everything in the story.
+                    let _ = inbox.send(Message::Run(report));
+                },
+            )
+        }));
+        let _ = match worked {
+            Ok(outcome) => inbox.send(Message::RunOver(run, outcome)),
+            Err(fault) => inbox.send(Message::RunFault(fault)),
+        };
+    });
+    if let Err(error) = spawned {
+        app.run_over(run, Err(format!("it could not be set to work: {error}")));
+    }
 }
 
 /// Give the terminal to the author's editor: the screen and keyboard as

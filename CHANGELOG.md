@@ -192,9 +192,18 @@ This project follows [Semantic Versioning](https://semver.org/).
   and what it should cost, and waits for a yes (`--yes` where nobody can
   be asked). A run stops at a limit in money and in tokens, half as much
   again as the estimate unless `--limit` or `--limit-tokens` says
-  otherwise. Each step is kept as it ends, so a run that is stopped or
+  otherwise; a call stopped part-way counts what the vendor is thought to
+  have used. Each step is kept as it ends, so a run that is stopped or
   killed carries on where it was the next time; a state version is made
   before every run, and a run through the whole book is a draft of it.
+- The Run view, 4: every run, its steps, how each ended and what it
+  spent, and the answer as it arrives. `r` in Draft plans a run of the
+  scene, chapter or part under the cursor, `R` the rebuild of every stale
+  scene, and `:run` either by name. The plan opens first, as `storypnt
+  write` shows it; a step can be changed or left out, the estimate
+  follows, and nothing is sent until a `y` pressed by itself. `Ctrl-c`
+  stops a run at once, keeping none of the answer it was writing; `q`
+  stops it before quitting; `r` in the Run view carries a run on.
 - A scene can say which model writes it, in its `model` field, and a
   model in `providers.ini` can take each scene that goes past a band of
   a content level (`above = violence 3`).

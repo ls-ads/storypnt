@@ -8,8 +8,8 @@
 //! Keys that work in every view are here: moving, counts, undo and the
 //! history, `/` search, `:` commands, `?`, and the prompt and pickers that
 //! collect answers. Each view's own keys are in a module of their own
-//! (`world`, `plot`, `draft`); the `:` commands are in `command`; how it
-//! all looks is in `draw`.
+//! (`world`, `plot`, `draft`, `run`, `review`); the `:` commands are in
+//! `command`; how it all looks is in `draw`.
 
 mod command;
 mod draft;
@@ -19,6 +19,7 @@ mod find;
 mod marks;
 mod plot;
 mod review;
+mod run;
 mod world;
 
 use std::collections::{HashMap, VecDeque};
@@ -32,16 +33,20 @@ use super::clip;
 use super::draft::DraftPane;
 use super::line::Line;
 use super::overlay::{Overlay, Pick, Picker, next_holding, next_match};
+use super::plan_box::PlanBox;
 use super::plot::PlotPane;
 use super::review::ReviewPane;
+use super::run::RunPane;
 use super::text;
 use super::theme::Theme;
+use crate::config::Configured;
 use crate::model::{Id, Kind, Side};
 use crate::policy::{StoryKey, Trust};
 use crate::tools::{DefinitionTarget, Receipt, Story};
 use crate::workcopy::{Places, WorkingCopy};
 use crate::world::{World, thousands};
 
+pub use run::Work;
 use world::{Focus, WorldView};
 
 /// The most digits a count may have. Five is already more lines than fit.
@@ -53,28 +58,30 @@ pub enum View {
     World,
     Plot,
     Draft,
+    Run,
     Review,
 }
 
 impl View {
-    pub const ALL: [View; 4] = [View::World, View::Plot, View::Draft, View::Review];
+    pub const ALL: [View; 5] = [View::World, View::Plot, View::Draft, View::Run, View::Review];
 
     pub fn label(self) -> &'static str {
         match self {
             View::World => "World",
             View::Plot => "Plot",
             View::Draft => "Draft",
+            View::Run => "Run",
             View::Review => "Review",
         }
     }
 
-    /// The number it goes by: Review is 5, keeping 4 for Run, which comes
-    /// with the harness.
+    /// The number it goes by, as `4gt` and the top line have it.
     pub fn number(self) -> usize {
         match self {
             View::World => 1,
             View::Plot => 2,
             View::Draft => 3,
+            View::Run => 4,
             View::Review => 5,
         }
     }
@@ -90,6 +97,8 @@ pub enum Request {
     Edit(EditRequest),
     /// Put text on the system clipboard. (NAV-006)
     Copy(String),
+    /// Set a run to work on a thread of its own. (PERF-002)
+    Work(Work),
 }
 
 /// Text to open in the author's editor, and what to do with what comes back.
@@ -241,6 +250,17 @@ pub struct App {
     plot: PlotPane,
     draft: DraftPane,
     review: ReviewPane,
+    run: RunPane,
+    /// A run's plan, open for the author's yes. (SAFE-003)
+    plan_box: Option<PlanBox>,
+    /// The models a test gives, to plan with instead of `providers.ini`.
+    models_given: Option<Vec<Configured>>,
+    /// Set by `q` while a run works: quit once it has stopped.
+    quit_after_run: bool,
+    /// Whether the input being acted on came as several keys at once, as
+    /// a paste does where the terminal does not mark it: no answer to a
+    /// plan is taken from that.
+    burst: bool,
     /// How many proposals wait in Review: the badge.
     waiting: i64,
     /// Where this machine keeps whether agents may write to this story
@@ -267,9 +287,10 @@ pub struct App {
     /// Digits typed so far for a count, as in `5j`.
     count: String,
     pending: Option<Pending>,
-    /// Set when Enter closes the prompt or a picker, so that `on_input`
-    /// can set aside whatever arrived together with that Enter.
-    answered: bool,
+    /// The key that closed the prompt or a picker (Enter), or that a plan
+    /// refused (a y that came in a paste), so that `on_input` can set aside
+    /// whatever arrived together with it.
+    answered: Option<&'static str>,
     /// The last search, and which way it went.
     search: Option<(String, bool)>,
     /// What the main loop is asked to do, in order.
@@ -300,6 +321,11 @@ impl App {
             plot: PlotPane::new(nothing.clone()),
             draft: DraftPane::new(nothing, Vec::new()),
             review: ReviewPane::default(),
+            run: RunPane::default(),
+            plan_box: None,
+            models_given: None,
+            quit_after_run: false,
+            burst: false,
             waiting: 0,
             trust: None,
             working_copy: None,
@@ -317,7 +343,7 @@ impl App {
             branch_note: None,
             count: String::new(),
             pending: None,
-            answered: false,
+            answered: None,
             search: None,
             requests: VecDeque::new(),
             redoable: 0,
@@ -406,6 +432,7 @@ impl App {
                 self.draft.load(self.world.clone(), scenes);
                 self.load_pager();
             }
+            View::Run => self.load_runs()?,
             View::Review => {
                 let proposals = self.story.proposals()?;
                 self.review.load(proposals, self.direct());
@@ -552,8 +579,9 @@ impl App {
     }
 
     fn act_on(&mut self, events: &[Event]) {
+        self.burst = events.iter().filter(|event| is_input(event)).count() > 1;
         for (at, event) in events.iter().enumerate() {
-            self.answered = false;
+            self.answered = None;
             match event {
                 Event::Key(key) if key.kind != KeyEventKind::Release => self.on_key(*key),
                 Event::Paste(pasted) => self.on_paste(pasted),
@@ -567,8 +595,10 @@ impl App {
                 return;
             }
             let rest = events[at + 1..].iter().filter(|event| is_input(event)).count();
-            if self.answered && rest > 0 {
-                self.note_ignored(rest);
+            if let Some(key) = self.answered
+                && rest > 0
+            {
+                self.note_ignored(rest, key);
                 return;
             }
         }
@@ -592,15 +622,15 @@ impl App {
         }
     }
 
-    /// Add to the message that `count` keys that arrived with Enter were
+    /// Add to the message that `count` keys that arrived with `key` were
     /// not acted on.
-    fn note_ignored(&mut self, count: usize) {
+    fn note_ignored(&mut self, count: usize, key: &str) {
         let keys = if count == 1 {
             "the key".to_string()
         } else {
             format!("the {count} keys")
         };
-        let note = format!("ignored {keys} that came with Enter");
+        let note = format!("ignored {keys} that came with {key}");
         self.message = Some(match self.message.take() {
             Some((said, error)) => (format!("{said}; {note}"), error),
             None => (note, false),
@@ -610,11 +640,19 @@ impl App {
     pub fn on_key(&mut self, key: KeyEvent) {
         self.message = None;
         self.branch_note = None;
+        // Ctrl-c stops a run at work whatever else is open, since it is
+        // what stops the spending. (SAFE-005)
+        if self.run.live.is_some() && (key.code, Chord::of(key.modifiers)) == (KeyCode::Char('c'), Chord::Ctrl) {
+            return self.stop_run();
+        }
         if self.prompt.is_some() {
             return self.on_prompt_key(key);
         }
         if self.picker.is_some() {
             return self.on_picker_key(key);
+        }
+        if self.plan_box.is_some() {
+            return self.on_plan_key(key);
         }
         if let Some(overlay) = &mut self.overlay {
             let scrolled = match (key.code, Chord::of(key.modifiers)) {
@@ -686,8 +724,8 @@ impl App {
         }
 
         match (key.code, chord) {
-            (KeyCode::Char('q'), Chord::Plain) => self.quit = true,
-            (KeyCode::Char('c'), Chord::Ctrl) => self.say("press q to quit"),
+            (KeyCode::Char('q'), Chord::Plain) => self.ask_to_quit(),
+            (KeyCode::Char('c'), Chord::Ctrl) => self.stop_run(),
             (KeyCode::Char('?'), Chord::Plain) => self.show_help(),
             (KeyCode::Char(':'), Chord::Plain) => self.open_prompt(":", "", Goal::Command),
             (KeyCode::Char('/'), Chord::Plain) => self.start_search(),
@@ -715,6 +753,7 @@ impl App {
                 View::World => self.on_world_key(code, times),
                 View::Plot => self.on_plot_key(code, times),
                 View::Draft => self.on_draft_key(code, times),
+                View::Run => self.on_run_key(code),
                 View::Review => self.on_review_key(code),
             },
             (KeyCode::Char('o'), Chord::Ctrl) if self.view == View::World => self.come_back(),
@@ -732,7 +771,7 @@ impl App {
             KeyCode::Char('t') => match number {
                 Some(n) => match View::numbered(n) {
                     Some(view) => self.show_view(view),
-                    None => self.say(format!("there is no view {n}: the views are 1, 2, 3 and 5")),
+                    None => self.say(format!("there is no view {n}: the views are 1 to 5")),
                 },
                 None => self.next_view(true),
             },
@@ -860,7 +899,7 @@ impl App {
 
     fn finish_prompt(&mut self) {
         let Some(prompt) = self.prompt.take() else { return };
-        self.answered = true;
+        self.answered = Some("Enter");
         let typed = prompt.line.text().to_string();
         match prompt.goal {
             Goal::Search { forwards, origin } => {
@@ -883,7 +922,7 @@ impl App {
         let Some((picker, goal)) = self.picker.take() else {
             return;
         };
-        self.answered = true;
+        self.answered = Some("Enter");
         if picker.ticks.is_some() {
             let ticked = picker.ticked();
             return self.answer(goal, "", ticked);
@@ -1039,6 +1078,7 @@ impl App {
             View::Plot => self.plot.half_page(),
             View::Draft if self.draft.reading => self.draft.pager.half_page(),
             View::Draft => self.draft.half_page(),
+            View::Run => self.run.half_page(),
             View::Review => self.review.half_page(),
         }
     }
@@ -1061,6 +1101,7 @@ impl App {
                     self.load_pager();
                 }
             }
+            View::Run => self.run_move_by(delta),
             View::Review => self.review.move_by(delta),
         }
     }
@@ -1078,6 +1119,7 @@ impl App {
                     self.load_pager();
                 }
             }
+            View::Run => self.run_go_to(index),
             View::Review => self.review.go_to(index),
         }
     }
@@ -1087,6 +1129,7 @@ impl App {
             View::World => self.world_view.focus = Focus::Tree,
             View::Plot => self.plot.on_impacts = false,
             View::Draft => self.draft.reading = false,
+            View::Run => self.run.on_steps = false,
             View::Review => {}
         }
     }
@@ -1096,6 +1139,7 @@ impl App {
             View::World => self.focus_sheet(),
             View::Plot => self.focus_impacts(),
             View::Draft => self.draft_read(),
+            View::Run => self.run.on_steps = true,
             View::Review => {}
         }
     }
@@ -1105,6 +1149,7 @@ impl App {
             View::World => self.world_view.focus == Focus::Tree,
             View::Plot => !self.plot.on_impacts,
             View::Draft => !self.draft.reading,
+            View::Run => !self.run.on_steps,
             View::Review => true,
         };
         if left { self.focus_right() } else { self.focus_left() }
@@ -1117,6 +1162,7 @@ impl App {
             View::Plot if self.plot.on_impacts => ("keys · impacts", plot::HELP_IMPACTS),
             View::Plot => ("keys · plot", plot::HELP_PLOT),
             View::Draft => ("keys · draft", draft::HELP_DRAFT),
+            View::Run => ("keys · run", run::HELP_RUN),
             View::Review => ("keys · review", review::HELP_REVIEW),
         };
         let mut lines: Vec<String> = content.lines().map(str::to_string).collect();
@@ -1274,6 +1320,7 @@ impl App {
             View::Plot => (self.plot.search_lines(), self.plot.cursor()),
             View::Draft if self.draft.reading => (self.draft.pager.search_lines(), self.draft.pager.top()),
             View::Draft => (self.draft.search_lines(), self.draft.cursor()),
+            View::Run => (self.run.search_lines(), self.run.cursor()),
             View::Review => (self.review.search_lines(), self.review.cursor()),
         }
     }
@@ -1297,6 +1344,7 @@ impl App {
                 self.draft.go_to(at);
                 self.load_pager();
             }
+            View::Run => self.run_go_to(at),
             View::Review => self.review.go_to(at),
         }
     }
@@ -1402,7 +1450,7 @@ impl App {
                     self.load_pager();
                 }
             }
-            View::Review => {}
+            View::Run | View::Review => {}
         }
     }
 
@@ -1412,7 +1460,7 @@ impl App {
             View::World => self.delete_in_world(),
             View::Plot => self.cut_events(),
             View::Draft => self.say("dd works in World and Plot: here, v lists a scene's versions"),
-            View::Review => {}
+            View::Run | View::Review => {}
         }
     }
 }
@@ -1428,9 +1476,11 @@ Everywhere
   :find TEXT       search every name, value and scene; Enter goes there
   :                a command: :version :versions :compare :draft :drafts
                    :branches :kind :define :knows :content :stale
-                   :files :export
+                   :files :export :run
+  Ctrl-c           stop a run at work
   ?                this list
-  q                quit; every change is already saved";
+  q                quit; every change is already saved (a run at work
+                   is stopped first)";
 
 /// Whether `event` is something the author did: a key going down, or a
 /// paste. Windows reports keys coming back up too, which count for nothing.

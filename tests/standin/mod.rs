@@ -10,6 +10,8 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use serde_json::json;
+
 /// One request as the stand-in received it.
 #[derive(Clone, Debug)]
 pub struct Seen {
@@ -204,4 +206,21 @@ pub fn event(name: &str, data: &str) -> Piece {
 /// An event with data only, as Chat Completions and Gemini send them.
 pub fn data(data: &str) -> Piece {
     Piece::Send(format!("data: {data}\n\n"))
+}
+
+/// An answer in the Chat Completions format: `pieces` of text, then how it
+/// ended (`stop`, `length` or `content_filter`) and the tokens it used.
+pub fn answer(pieces: &[&str], finish: &str) -> Reply {
+    let mut events = Vec::new();
+    for piece in pieces {
+        let chunk = json!({"id": "c1", "choices": [{"index": 0, "delta": {"content": piece}, "finish_reason": null}]});
+        events.push(data(&chunk.to_string()));
+    }
+    let chunk = json!({"id": "c1", "choices": [{"index": 0, "delta": {}, "finish_reason": finish}]});
+    events.push(data(&chunk.to_string()));
+    events.push(data(
+        r#"{"id":"c1","choices":[],"usage":{"prompt_tokens":1200,"completion_tokens":300}}"#,
+    ));
+    events.push(data("[DONE]"));
+    Reply::Stream(events)
 }

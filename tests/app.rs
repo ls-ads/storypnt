@@ -15,9 +15,12 @@
 //! Relationships, Places, The Salt Stair, and on.
 
 mod common;
+mod standin;
 
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use common::Folder;
 use ratatui::Terminal;
@@ -26,11 +29,14 @@ use ratatui::buffer::CellWidth;
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 use ratatui::style::{Color, Modifier};
 use rusqlite::Connection;
+use standin::{Piece, Reply, Standin, answer, data};
+use storypnt::config;
+use storypnt::harness::{self, Report};
 use storypnt::model::{Id, Side, Value};
 use storypnt::policy::{Agent, Asked, Target, Trust};
 use storypnt::tools::{AUTHOR, DefinitionTarget, Story};
 use storypnt::tui::theme::Theme;
-use storypnt::tui::{App, EditRequest, Request, View};
+use storypnt::tui::{App, EditRequest, Request, View, Work};
 use storypnt::workcopy::Places;
 
 /// One author at one terminal with one story.
@@ -158,6 +164,7 @@ impl Session {
         match self.app.take_request() {
             Some(Request::Edit(request)) => request,
             Some(Request::Copy(text)) => panic!("asked to copy {text:?}, not to edit"),
+            Some(Request::Work(work)) => panic!("asked to set run {} to work, not to edit", work.run),
             None => panic!("nothing was handed to the editor"),
         }
     }
@@ -173,6 +180,7 @@ impl Session {
         match self.app.take_request() {
             Some(Request::Copy(text)) => Some(text),
             Some(Request::Edit(_)) => panic!("asked to edit, not to copy"),
+            Some(Request::Work(work)) => panic!("asked to set run {} to work, not to copy", work.run),
             None => None,
         }
     }
@@ -1108,20 +1116,24 @@ fn gt_and_a_count_reach_each_view_and_the_top_line_lights_the_one_shown() {
     session.keys("gt");
     assert_eq!(session.app.view(), View::Draft);
     session.keys("gt");
+    assert_eq!(session.app.view(), View::Run);
+    assert!(session.shows("No runs yet."));
+    session.keys("gt");
     assert_eq!(session.app.view(), View::Review);
     session.keys("gt");
     assert_eq!(session.app.view(), View::World);
     session.keys("gT");
     assert_eq!(session.app.view(), View::Review);
     session.keys("gT");
-    assert_eq!(session.app.view(), View::Draft);
-    // Review is 5: 4 is kept for the view that runs models.
+    assert_eq!(session.app.view(), View::Run);
     session.keys("5gt");
     assert_eq!(session.app.view(), View::Review);
-    session.keys("2gt");
-    assert_eq!(session.app.view(), View::Plot);
     session.keys("4gt");
-    assert_eq!(session.status(), "there is no view 4: the views are 1, 2, 3 and 5");
+    assert_eq!(session.app.view(), View::Run);
+    session.keys("6gt");
+    assert_eq!(session.status(), "there is no view 6: the views are 1 to 5");
+    assert_eq!(session.app.view(), View::Run);
+    session.keys("2gt");
     assert_eq!(session.app.view(), View::Plot);
 
     // The view on screen is the one lit on the top line.
@@ -1983,7 +1995,7 @@ fn a_scene_is_written_in_the_editor_read_in_the_pane_and_kept_as_versions() {
     session.keys("jj");
     assert_eq!(
         session.status(),
-        "Enter read · e write · b brief · v versions · s final · ? keys"
+        "Enter read · r draft · e write · b brief · v versions · s final · ? keys"
     );
     assert!(session.shows("Not written yet."));
     assert!(session.line("1 The stair gives way").contains("planned"));
@@ -2110,7 +2122,7 @@ fn the_draft_shows_word_targets_shares_of_them_and_where_they_do_not_add_up() {
     session.keys("j");
     assert_eq!(
         session.status(),
-        "Enter read · e write · b brief · v versions · s final · ? keys"
+        "Enter read · r draft · e write · b brief · v versions · s final · ? keys"
     );
 }
 
@@ -2208,7 +2220,7 @@ fn b_shows_the_brief_and_a_stale_scene_says_what_changed() {
     assert!(session.line("1 The stair gives way").contains("edited"));
     assert_eq!(
         session.status(),
-        "Enter read · e write · b brief · v versions · s final · ? keys"
+        "Enter read · r draft · e write · b brief · v versions · s final · ? keys"
     );
 
     // b: the brief, line by line, headings without their marks.
@@ -2472,6 +2484,230 @@ fn drafts_are_compared_scene_by_scene_with_the_story_behind_them() {
     assert!(session.shows("the story has not changed since state 2"));
     session.keys("\x1b:compare d7\n");
     assert_eq!(session.status(), "there is no draft 7");
+}
+
+// ---- runs of a model (GEN-001, GEN-005, GEN-013, SAFE-003, SAFE-005) ----
+
+/// A story of two events, each told in a scene of its own, with storypnt
+/// given one model to run: the stand-in, never a vendor's (ENG-012).
+fn with_a_model(standin: &Standin) -> Session {
+    let mut session = Session::made(|story| {
+        story.add_event_near(None, true, "The stair gives way").unwrap();
+        story.add_event_near(None, true, "Mira climbs out").unwrap();
+    });
+    let ini = format!(
+        "[local]\napi = compatible\nmodel = llama3.3\nurl = {}/v1\n",
+        standin.url
+    );
+    session.app.using_models(config::models(&config::parse(&ini)).unwrap());
+    session
+}
+
+/// The run the app asked the main loop to set to work.
+fn run_asked_for(session: &mut Session) -> Work {
+    match session.app.take_request() {
+        Some(Request::Work(work)) => work,
+        _ => panic!("no run was set to work"),
+    }
+}
+
+/// Do `work` here, as the main loop's thread would, and hand the app all
+/// it says, then its end.
+fn do_work(session: &mut Session, work: &Work) {
+    let mut reports = Vec::new();
+    let outcome = harness::work(
+        &work.path,
+        work.run,
+        &work.models,
+        &work.stop,
+        Duration::from_secs(5),
+        &mut |report| reports.push(report),
+    );
+    for report in reports {
+        session.app.on_report(report);
+    }
+    session.app.run_over(work.run, outcome);
+}
+
+#[test]
+fn r_shows_the_plan_and_only_a_y_pressed_by_itself_starts_the_run() {
+    let standin = Standin::start(vec![answer(&["The stair gave way ", "under her."], "stop")]);
+    let mut session = with_a_model(&standin);
+    session.keys("gtgtjj");
+    assert!(session.line("1 The stair gives way").contains("1 The stair gives way"));
+
+    // r: the plan, open over the screen. Nothing has gone anywhere.
+    session.keys("r");
+    assert!(session.shows("start this run?"), "{:#?}", session.screen());
+    assert!(session.shows("which stay on this machine"));
+    assert!(session.shows("1  draft   \"The stair gives way\" with local"));
+    assert!(session.app.take_request().is_none());
+    session.keys("\x1b");
+    assert_eq!(session.status(), "not started: nothing was sent");
+    assert!(!session.shows("start this run?"));
+
+    // A y that arrives with other keys is pasted text, not an answer, and
+    // the keys with it are set aside.
+    session.keys("r");
+    session.burst("yes");
+    assert_eq!(
+        session.status(),
+        "a run starts only on a y pressed by itself; ignored the 2 keys that came with y"
+    );
+    assert!(session.shows("start this run?"));
+    assert!(session.app.take_request().is_none());
+    assert!(standin.requests().is_empty());
+
+    // y: the run starts, and the Run view shows it.
+    session.keys("y");
+    assert_eq!(session.app.view(), View::Run);
+    assert_eq!(session.status(), "run 1 started · Ctrl-c stops it");
+    let work = run_asked_for(&mut session);
+    assert_eq!(work.run, 1);
+    assert!(session.shows("run 1 · at work"), "{:#?}", session.screen());
+    do_work(&mut session, &work);
+    assert_eq!(standin.requests().len(), 1);
+    assert!(
+        session.status().starts_with("run 1 done · spent"),
+        "{}",
+        session.status()
+    );
+    assert!(session.shows("run 1 · done"));
+    assert!(session.shows("Run 1: done."), "{:#?}", session.screen());
+
+    // Enter on its step: the scene, in Draft, with the model's words.
+    session.keys("\n");
+    assert_eq!(session.app.view(), View::Draft);
+    assert!(
+        session.shows("The stair gave way under her."),
+        "{:#?}",
+        session.screen()
+    );
+}
+
+#[test]
+fn ctrl_c_stops_a_run_at_once_and_keeps_none_of_the_answer() {
+    // The first words, then silence: a model that has not finished.
+    let words = r#"{"id":"c1","choices":[{"index":0,"delta":{"content":"She held the rail"},"finish_reason":null}]}"#;
+    let standin = Standin::start(vec![Reply::Stream(vec![
+        Piece::Pause(Duration::from_millis(60)),
+        data(words),
+        Piece::Silent,
+    ])]);
+    let mut session = with_a_model(&standin);
+    session.keys("gtgtjjry");
+    // On a thread of its own, as the main loop sets it to work.
+    let work = run_asked_for(&mut session);
+    let run = work.run;
+    let (tell, told) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        harness::work(
+            &work.path,
+            work.run,
+            &work.models,
+            &work.stop,
+            Duration::from_secs(5),
+            &mut |report| {
+                let _ = tell.send(report);
+            },
+        )
+    });
+    // The answer shows as it arrives.
+    loop {
+        let report = told.recv_timeout(Duration::from_secs(5)).expect("the run reports");
+        let words_came = matches!(report, Report::Text(_));
+        session.app.on_report(report);
+        if words_came {
+            break;
+        }
+    }
+    assert!(session.shows("She held the rail"), "{:#?}", session.screen());
+
+    // Ctrl-c stops it whatever else is open: here, the keys.
+    session.keys("?");
+    assert!(session.shows("keys · run"));
+    session.ctrl('c');
+    assert_eq!(session.status(), "stopping run 1: the call in flight ends now");
+    assert!(session.shows("keys · run"));
+    session.keys("\x1b");
+    assert!(standin.let_go_within(Duration::from_secs(2)).is_some());
+    let outcome = worker.join().unwrap();
+    for report in told.try_iter() {
+        session.app.on_report(report);
+    }
+    session.app.run_over(run, outcome);
+    assert!(session.status().starts_with("run 1 stopped"), "{}", session.status());
+    assert!(session.shows("run 1 · stopped"));
+    assert!(session.shows("you stopped it"));
+    assert!(!session.shows("She held the rail"));
+    // The vendor worked on it before the stop, though it sent no count:
+    // what it is thought to have used counts toward the run's limits.
+    let step = &Story::open(&session.path).unwrap().run_steps(run).unwrap()[0];
+    assert!(step.tokens_in > 0 && step.tokens_out > 0, "{step:?}");
+
+    // r carries it on: the step that was stopped, planned again.
+    session.keys("r");
+    assert!(session.shows("carry on run 1?"), "{:#?}", session.screen());
+    session.keys("\x1b");
+    assert_eq!(session.status(), "not started: nothing was sent");
+
+    // Nothing of the answer was kept: the scene is still to write.
+    session.keys("\n");
+    assert_eq!(session.app.view(), View::Draft);
+    assert!(session.shows("Not written yet."), "{:#?}", session.screen());
+}
+
+#[test]
+fn a_step_can_be_changed_or_left_out_before_y_and_the_estimate_follows() {
+    let standin = Standin::start(vec![answer(&["The tide came in."], "stop")]);
+    let mut session = with_a_model(&standin);
+    // On the book's line: each of its scenes.
+    session.keys("gtgt");
+    session.keys("r");
+    assert!(session.shows("2 scenes: 2 to draft."), "{:#?}", session.screen());
+    let estimate = session.line("tokens in all");
+
+    // Space leaves the step under the cursor out, and again puts it back.
+    session.keys("j ");
+    assert!(session.line("\"Mira climbs out\"").contains("left out of this run"));
+    assert!(session.shows("1 scene: 1 to draft."));
+    assert_ne!(session.line("tokens in all"), estimate);
+    session.keys(" ");
+    assert_eq!(session.line("tokens in all"), estimate);
+    // A scene with no prose yet can only be drafted, or left out.
+    session.keys("l");
+    assert!(session.line("\"Mira climbs out\"").contains("left out of this run"));
+    session.keys("l");
+    assert!(session.line("\"Mira climbs out\"").contains("draft"));
+    session.keys("h");
+
+    // Only the step kept runs.
+    session.keys("y");
+    let work = run_asked_for(&mut session);
+    do_work(&mut session, &work);
+    assert_eq!(standin.requests().len(), 1);
+    let story = Story::open(&session.path).unwrap();
+    assert_eq!(story.run_steps(work.run).unwrap().len(), 1);
+}
+
+#[test]
+fn q_while_a_run_works_stops_it_first_and_quits_once_it_has() {
+    let standin = Standin::start(vec![answer(&["The stair gave way."], "stop")]);
+    let mut session = with_a_model(&standin);
+    session.keys("gtgtjjry");
+    let work = run_asked_for(&mut session);
+    session.keys("q");
+    assert!(!session.app.quit);
+    assert_eq!(session.status(), "stopping run 1, then quitting · q again quits now");
+    assert!(work.stop.pulled());
+
+    // The run sees the stop before it sends anything, and records it.
+    do_work(&mut session, &work);
+    assert!(standin.requests().is_empty());
+    assert!(session.app.quit);
+    let story = Story::open(&session.path).unwrap();
+    let run = &story.runs().unwrap()[0];
+    assert_eq!((run.state.as_str(), run.note.as_str()), ("stopped", "you stopped it"));
 }
 
 // ---- the author's own fields and kinds (D-031) ----

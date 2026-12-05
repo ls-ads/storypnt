@@ -441,7 +441,21 @@ impl Worker<'_> {
             report(Report::Text(pending));
         }
         self.cached.push(model.name.clone());
-        let usage = answer.usage;
+        // A call stopped part-way was still worked on, and vendors charge
+        // for that, but one that counts only at the end has said nothing of
+        // it. So once words have come, count at least what the limits
+        // counted while it ran. (SAFE-004)
+        let usage = match answer.ending {
+            Ending::Stopped if chars_written > 0 => Usage {
+                input: answer.usage.input.max(planned.input),
+                output: answer
+                    .usage
+                    .output
+                    .max(estimate::counted(ratios, chars_written as u64 / 6)),
+                ..answer.usage
+            },
+            _ => answer.usage,
+        };
         let cost = prices.map_or(0, |prices| usage.cost(&prices));
 
         match answer.ending {

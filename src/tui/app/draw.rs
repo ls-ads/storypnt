@@ -24,6 +24,7 @@ impl App {
             View::World => self.draw_world(frame, main),
             View::Plot => self.draw_plot(frame, main),
             View::Draft => self.draw_draft(frame, main),
+            View::Run => self.draw_run(frame, main),
             View::Review => {
                 let inner = pane(frame, main, &self.review.title(), true, &self.theme);
                 self.review.draw(inner, frame.buffer_mut(), &self.theme);
@@ -31,6 +32,9 @@ impl App {
         }
         if let Some(overlay) = &mut self.overlay {
             overlay.draw(frame, main, &self.theme);
+        }
+        if let Some(plan_box) = &mut self.plan_box {
+            plan_box.draw(frame, main, &self.theme);
         }
         if let Some((picker, _)) = &self.picker {
             picker.draw(frame, main, &self.theme);
@@ -88,6 +92,29 @@ impl App {
         self.draft.pager.draw(inner, frame.buffer_mut(), empty, &self.theme);
     }
 
+    /// The Run view: the runs on the left; on the right, the steps of the
+    /// one under the cursor, and under them its answer arriving or what
+    /// the step under the cursor came to.
+    fn draw_run(&mut self, frame: &mut Frame, area: Rect) {
+        let list_width = (area.width / 3).clamp(24.min(area.width), 44);
+        let [list_area, right] = Layout::horizontal([Constraint::Length(list_width), Constraint::Min(1)]).areas(area);
+        // The steps take what they need, up to two fifths of the height,
+        // and the answer or the step's account takes the rest.
+        let wanted = (self.run.step_count() as u16).saturating_add(2).max(4);
+        let steps_height = wanted.min((right.height * 2 / 5).max(4)).min(right.height);
+        let [steps_area, below_area] =
+            Layout::vertical([Constraint::Length(steps_height), Constraint::Min(1)]).areas(right);
+        let on_steps = self.run.on_steps;
+        let inner = pane(frame, list_area, "runs", !on_steps, &self.theme);
+        self.run.draw_runs(inner, frame.buffer_mut(), !on_steps, &self.theme);
+        let title = self.run.steps_title();
+        let inner = pane(frame, steps_area, &title, on_steps, &self.theme);
+        self.run.draw_steps(inner, frame.buffer_mut(), on_steps, &self.theme);
+        let title = self.run.below_title();
+        let inner = pane(frame, below_area, &title, false, &self.theme);
+        self.run.draw_below(inner, frame.buffer_mut(), &self.theme);
+    }
+
     /// The top line: the views, the one on screen lit; at the right, the
     /// newest state version and the story's name.
     fn draw_top(&self, frame: &mut Frame, area: Rect) {
@@ -141,7 +168,8 @@ impl App {
         } else {
             String::new()
         };
-        let right = [typed.as_str(), waiting.as_str(), badge.as_str()]
+        let running = self.run_badge();
+        let right = [typed.as_str(), running.as_str(), waiting.as_str(), badge.as_str()]
             .iter()
             .filter(|part| !part.is_empty())
             .copied()
@@ -196,7 +224,22 @@ impl App {
             View::World => self.world_hint(),
             View::Plot => self.plot_hint(),
             View::Draft => self.draft_hint(),
+            View::Run => self.run_hint(),
             View::Review => self.review_hint(),
+        }
+    }
+
+    fn run_hint(&self) -> String {
+        let stop = if self.run.live.is_some() { "Ctrl-c stop · " } else { "" };
+        if self.run.on_steps {
+            return format!("{stop}Enter its scene · Tab the runs · ? keys");
+        }
+        match self.run.run() {
+            None => "In Draft, r drafts with a model · ? keys".to_string(),
+            Some(run) if self.run.live.is_none() && run.state != "done" => {
+                "r carry it on · Tab its steps · ? keys".to_string()
+            }
+            Some(_) => format!("{stop}Tab its steps · ? keys"),
         }
     }
 
@@ -337,7 +380,9 @@ impl App {
             Some(DraftRow::Scene(..)) if matches!(self.draft.shows, Shows::Compared(_)) => {
                 "Enter read · c the prose · e write · v versions · ? keys".to_string()
             }
-            Some(DraftRow::Scene(..)) => "Enter read · e write · b brief · v versions · s final · ? keys".to_string(),
+            Some(DraftRow::Scene(..)) => {
+                "Enter read · r draft · e write · b brief · v versions · s final · ? keys".to_string()
+            }
             _ if movable => "J K move · Enter fold · l h open, close · ? keys".to_string(),
             _ => "j k move · ? keys".to_string(),
         }
