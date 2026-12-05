@@ -55,17 +55,26 @@ jobs:
         run: cargo test --locked --test tmux -- --ignored
       # epubcheck is the proof that the ebooks storypnt makes are valid
       # (OUT-002, OUT-010): a test writes them, and every one must pass
-      # with no error and no warning. Ubuntu's package is signed, so it
-      # needs no checksum of its own.
+      # with no error and no warning. Ubuntu's package is years behind, so
+      # the release is fetched and checked against the SHA-256 GitHub
+      # recorded for it, pinned here.
       - name: Check ebooks with epubcheck
         if: runner.os == 'Linux'
+        env:
+          EPUBCHECK: 5.4.0
+          EPUBCHECK_SHA256: 33350c61038e71dfb3d45a76aed04bf5481e6d5500cb780f6e98db8bbd15a28c
         run: |
-          sudo apt-get update -q && sudo apt-get install -y -q epubcheck
-          epubcheck --version
+          repo="https://github.com/w3c/epubcheck"
+          zip="$RUNNER_TEMP/epubcheck.zip"
+          curl -fsSL -o "$zip" "$repo/releases/download/v$EPUBCHECK/epubcheck-$EPUBCHECK.zip"
+          echo "$EPUBCHECK_SHA256  $zip" | sha256sum --check
+          unzip -q "$zip" -d "$RUNNER_TEMP"
+          jar="$RUNNER_TEMP/epubcheck-$EPUBCHECK/epubcheck.jar"
+          java -version
           STORYPNT_EPUBCHECK="$RUNNER_TEMP/ebooks" cargo test --locked --test epub ebooks_are_written_for_epubcheck_when_asked
           for book in "$RUNNER_TEMP"/ebooks/*.epub; do
             echo "== $book"
-            epubcheck --failonwarnings "$book"
+            java -jar "$jar" --failonwarnings "$book"
           done
       - name: Build release
         env:
