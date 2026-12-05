@@ -174,91 +174,7 @@ impl Contributor {
 /// words (`English (UK)`). `None` when it names no language storypnt knows.
 pub fn lang_of(world: &World) -> Option<String> {
     let spelling = world.story().and_then(|story| world.text(&story.id, "spelling"))?;
-    language_tag(spelling)
-}
-
-fn language_tag(spelling: &str) -> Option<String> {
-    let typed = spelling.trim();
-    if is_tag(typed) {
-        return Some(typed.to_string());
-    }
-    let lower = typed.to_lowercase();
-    let tokens: Vec<&str> = lower
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|token| !token.is_empty())
-        .collect();
-    // A phrase is looked for whole, a short code as a word of its own (so
-    // `us` is not found in `Australia`), and a longer word as the start of
-    // one (`canad` in `Canadian`).
-    let has = |word: &str| {
-        if word.contains(' ') {
-            lower.contains(word)
-        } else if word.len() <= 3 {
-            tokens.contains(&word)
-        } else {
-            tokens.iter().any(|token| token.starts_with(word))
-        }
-    };
-    // A country in the words narrows the language: English (UK).
-    let region = |pairs: &[(&str, &'static str)]| pairs.iter().find(|(word, _)| has(word)).map(|(_, tag)| *tag);
-    let tag = if has("english") || has("british") || has("american") {
-        region(&[
-            ("uk", "en-GB"),
-            ("british", "en-GB"),
-            ("brit", "en-GB"),
-            ("united kingdom", "en-GB"),
-            ("us", "en-US"),
-            ("american", "en-US"),
-            ("united states", "en-US"),
-            ("canad", "en-CA"),
-            ("austral", "en-AU"),
-            ("zealand", "en-NZ"),
-            ("ireland", "en-IE"),
-            ("irish", "en-IE"),
-            ("india", "en-IN"),
-            ("south africa", "en-ZA"),
-        ])
-        .unwrap_or("en")
-    } else if has("french") || has("français") || has("francais") {
-        region(&[("canad", "fr-CA"), ("québec", "fr-CA"), ("quebec", "fr-CA")]).unwrap_or("fr")
-    } else if has("portuguese") || has("português") || has("portugues") {
-        region(&[("brazil", "pt-BR"), ("brasil", "pt-BR")]).unwrap_or("pt")
-    } else if has("spanish") || has("español") || has("espanol") || has("castellano") {
-        region(&[("mexic", "es-MX"), ("latin", "es-419")]).unwrap_or("es")
-    } else {
-        const NAMED: &[(&str, &str)] = &[
-            ("german", "de"),
-            ("deutsch", "de"),
-            ("italian", "it"),
-            ("italiano", "it"),
-            ("dutch", "nl"),
-            ("nederlands", "nl"),
-            ("swedish", "sv"),
-            ("svenska", "sv"),
-            ("danish", "da"),
-            ("dansk", "da"),
-            ("norwegian", "nb"),
-            ("norsk", "nb"),
-            ("finnish", "fi"),
-            ("suomi", "fi"),
-            ("polish", "pl"),
-            ("polski", "pl"),
-            ("catalan", "ca"),
-            ("català", "ca"),
-        ];
-        NAMED.iter().find(|(word, _)| has(word)).map(|(_, tag)| *tag)?
-    };
-    Some(tag.to_string())
-}
-
-/// Whether `text` is written as a language tag: two or three letters,
-/// then any parts after hyphens (`en`, `en-GB`, `es-419`, `zh-Hant`).
-pub(super) fn is_tag(text: &str) -> bool {
-    let mut parts = text.split('-');
-    let first = parts.next().unwrap_or_default();
-    (2..=3).contains(&first.len())
-        && first.chars().all(|c| c.is_ascii_alphabetic())
-        && parts.all(|part| (2..=8).contains(&part.len()) && part.chars().all(|c| c.is_ascii_alphanumeric()))
+    crate::language::tag(spelling)
 }
 
 /// The topics the content notes on what the book sets out name, each once,
@@ -380,23 +296,6 @@ pub fn isbn_digits(isbn: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_language_is_read_from_a_tag_or_from_words() {
-        let tag = |text: &str| language_tag(text);
-        assert_eq!(tag("en-GB").as_deref(), Some("en-GB"));
-        assert_eq!(tag("es-419").as_deref(), Some("es-419"));
-        assert_eq!(tag("English (UK)").as_deref(), Some("en-GB"));
-        assert_eq!(tag("English (US)").as_deref(), Some("en-US"));
-        assert_eq!(tag("British English").as_deref(), Some("en-GB"));
-        assert_eq!(tag("English").as_deref(), Some("en"));
-        assert_eq!(tag("English (Australia)").as_deref(), Some("en-AU"));
-        assert_eq!(tag("Brazilian Portuguese").as_deref(), Some("pt-BR"));
-        assert_eq!(tag("français").as_deref(), Some("fr"));
-        assert_eq!(tag("Deutsch").as_deref(), Some("de"));
-        assert_eq!(tag("Klingon"), None);
-        assert_eq!(tag(""), None);
-    }
 
     #[test]
     fn a_contributor_is_a_name_and_what_they_did() {

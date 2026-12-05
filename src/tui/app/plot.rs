@@ -21,7 +21,7 @@ The plot: events down the screen, arcs as lanes, magnitude and tension.
   v                select several, then J K or dd move them together
   dd  p  P         cut the event; put it after, before another
   h  l             lower, raise the dial lit in the heading
-  Tab  Shift-Tab   next column: the arc lanes, then the dials
+  Tab  Shift-Tab   next, previous column: the arc lanes, then the dials
   Space            on a lane: the event joins that arc, or leaves it
   i                its impacts, in the pane below
   o  O             a new event after, before this one

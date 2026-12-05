@@ -9,8 +9,8 @@
 use std::collections::{HashMap, HashSet};
 
 use super::super::cover::ImageKind;
-use super::super::details::is_tag;
 use super::super::xml::{self, Element};
+use crate::language::is_tag;
 
 const XHTML: &str = "application/xhtml+xml";
 const NCX: &str = "application/x-dtbncx+xml";

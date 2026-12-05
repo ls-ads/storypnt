@@ -44,6 +44,8 @@
 //!   counted from the versions kept. Pure.
 //! - `find` — one search through every name, value and scene's prose, and
 //!   the matching `/` shares with it. Pure.
+//! - `language` — the language a story is written in, read from its
+//!   spelling, for the exports and the checks alike. Pure.
 //! - `names` — the names storypnt gives files, from cleaned titles.
 //! - `shape` — a story's kinds and fields in words an agent or a model
 //!   can write values to. Pure.
@@ -82,6 +84,7 @@ pub mod find;
 pub mod folders;
 pub mod harness;
 pub mod history;
+pub mod language;
 pub mod mcp;
 pub mod model;
 pub mod names;

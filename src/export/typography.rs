@@ -29,10 +29,7 @@ impl Marks {
     /// The marks of the language `lang` names (a tag such as `en-GB` or
     /// `de`), and English's for any other or none.
     pub fn of(lang: Option<&str>) -> Marks {
-        let primary = lang
-            .and_then(|lang| lang.split(['-', '_']).next())
-            .map(str::to_ascii_lowercase)
-            .unwrap_or_default();
+        let primary = lang.map(crate::language::primary).unwrap_or_default();
         let marks = |open, close, open_inner, close_inner| Marks {
             open,
             close,
@@ -49,6 +46,8 @@ impl Marks {
             "es" | "it" | "pt" | "ca" => marks('«', '»', '“', '”'),
             "sv" | "fi" => marks('”', '”', '’', '’'),
             "da" => marks('»', '«', '›', '‹'),
+            // Bokmål, Nynorsk, and Norwegian without saying which.
+            "nb" | "nn" | "no" => marks('«', '»', '‘', '’'),
             "pl" => marks('„', '”', '‚', '’'),
             _ => marks('“', '”', '‘', '’'),
         }
@@ -249,6 +248,7 @@ mod tests {
         );
         assert_eq!(set("es", "\"Ven\", dijo."), "«Ven», dijo.");
         assert_eq!(set("sv", "\"Kom\", sa hon."), "”Kom”, sa hon.");
+        assert_eq!(set("nb", "\"Kom 'inn'\", sa hun."), "«Kom ‘inn’», sa hun.");
         assert_eq!(set("xx", "\"Come\""), "“Come”");
     }
 

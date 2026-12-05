@@ -45,7 +45,8 @@ its prose was written, and the pane on the right says what changed.
                    compares the one under the cursor with the current one
   s                mark the scene final, or not
   J  K             on a part or chapter: move it later, earlier
-  y                copy the scene's prose";
+  y                copy what the right pane shows: the prose, the
+                   brief, the findings or a comparison";
 
 impl App {
     pub(super) fn on_draft_key(&mut self, code: KeyCode, times: isize) {

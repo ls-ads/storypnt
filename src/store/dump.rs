@@ -3,8 +3,9 @@
 //! of the text are `crate::dump`; this is what goes in them.
 //!
 //! What a dump holds, in this order:
-//! - `format 3`, and `story ID`: the story's own id, which every copy of
-//!   it keeps (FILE-002), so the story read back is the same story;
+//! - `format 4`, the story file's format, and `story ID`: the story's
+//!   own id, which every copy of it keeps (FILE-002), so the story read
+//!   back is the same story;
 //! - every object, the deleted ones too, kind by kind under the kind's
 //!   name: `object ID KIND`, then its `position` and when it was
 //!   `created`, then `deleted`, `locked` and `held FIELD` as they apply.

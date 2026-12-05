@@ -3,11 +3,12 @@
 //! The format is meant to be read by other programs too, so it is kept plain:
 //! every table is `STRICT`, which makes SQLite turn away a value of the wrong
 //! type; settings are columns and rows rather than packed text; and every id
-//! is random text. Until the format has a public guide of its own (FILE-007),
-//! the comments on each table below are that guide.
+//! is random text. `docs/file-format.md` is the format's public guide
+//! (FILE-007); the comments on each table below say the same beside it.
 
-/// The number stored in the file's `user_version`. It rises whenever these
-/// tables change, and a file with a higher number is refused. (FILE-003)
+/// The number stored in the file's `user_version`. It rises whenever what
+/// a story file holds changes, its tables or its built-in kinds, and a file
+/// with a higher number is refused. (FILE-003)
 pub const FORMAT: i32 = 4;
 
 /// Stored in the file's `application_id`, so a story can be told from any
@@ -160,9 +161,11 @@ CREATE INDEX change_by_parent ON change(parent);
 --   kind, field, choice: a kind, field or option added or taken away
 --                 (before and after are 1 for shown, 0 for hidden).
 --   define:       a field's definition rewritten: label, hint, range,
---                 bands and options, as text (see store::define).
--- object_id is the object for the first four; the kind, field or option
--- for the rest.
+--                 bands and options, as text (see store::define); or a
+--                 kind's two names.
+-- object_id is the object for add, delete, set, hold and lock; the kind,
+-- field or option for kind, field and choice; and the kind for define,
+-- with field_id the field, or NULL when it was the kind's names.
 CREATE TABLE edit (
     change_seq INTEGER NOT NULL REFERENCES change(seq),
     n          INTEGER NOT NULL,
@@ -263,7 +266,8 @@ CREATE TABLE proposal (
     change_seq INTEGER REFERENCES change(seq)
 ) STRICT;
 
--- The edits a proposal would make, in the same shape as `edit`.
+-- The edits a proposal would make, in the shape of `edit`, but for one
+-- thing: an add's field_id holds the kind of the object it adds.
 CREATE TABLE proposal_edit (
     proposal_seq INTEGER NOT NULL REFERENCES proposal(seq),
     n            INTEGER NOT NULL,
@@ -277,7 +281,8 @@ CREATE TABLE proposal_edit (
 ) STRICT;
 
 -- A model run (M3): a list of steps, saved as it goes so it can resume.
---   state: planned, running, stopped, done, failed.
+--   scope: book, stale or premise, or scene, chapter or part and an id.
+--   state: running, stopped, done, failed; planned is allowed, unused.
 --   limits and spending in tokens and millionths of a dollar.
 CREATE TABLE run (
     seq          INTEGER PRIMARY KEY,
@@ -295,7 +300,8 @@ CREATE TABLE run (
     note         TEXT NOT NULL DEFAULT ''
 ) STRICT;
 
--- One step of a run: draft, revise, seam, extract or check one scene.
+-- One step of a run: draft, revise, seam, keep, extract or check one
+-- scene, or outline the story from its premise.
 --   state: waiting, done, failed, stopped (by the author or the run's
 --          limit, in the middle of the answer), skipped.
 CREATE TABLE run_step (

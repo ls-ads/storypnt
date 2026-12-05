@@ -74,10 +74,9 @@ impl<'b, 'a> Drafts<'b, 'a> {
                     .collect()
             })
             .unwrap_or_default();
-        let english = story
-            .as_ref()
-            .and_then(|story| world.text(story, "spelling"))
-            .is_none_or(|spelling| spelling.trim().is_empty() || spelling.to_lowercase().contains("english"));
+        // Read as the exports read it, so a spelling of `en-GB` is English
+        // here too, as it is on the ebook.
+        let english = crate::language::is_english(story.as_ref().and_then(|story| world.text(story, "spelling")));
         Drafts {
             book,
             known,

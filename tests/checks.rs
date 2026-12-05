@@ -598,6 +598,29 @@ fn review_a_name_the_story_has_is_not_strong_language() {
     assert!(language.is_empty(), "{language:#?}");
 }
 
+/// A story whose spelling is a tag, as the ebook's warning suggests
+/// (`en-GB`), is read as English, so the checks that need English still
+/// run; one in another language is left out of them.
+#[test]
+fn review_english_written_as_a_tag_is_still_checked_as_english() {
+    let mut book = Book::new();
+    let story = book.story.world().unwrap().story().unwrap().id.clone();
+    book.event("Ada rows out", &[]);
+    book.scene(
+        "The boat",
+        &[("tells", "Ada rows out")],
+        Some("She watched the boat until Quillon was out of sight."),
+    );
+    for spelling in ["en-GB", "en", "British"] {
+        book.set(&story, "spelling", spelling);
+        let names = found(&mut book, Check::Name);
+        assert_eq!(names.len(), 1, "{spelling}: {names:#?}");
+    }
+    book.set(&story, "spelling", "fr");
+    let names = found(&mut book, Check::Name);
+    assert!(names.is_empty(), "{names:#?}");
+}
+
 /// Speech in straight single quotes, as British prose typed in a plain
 /// editor has it, is still speech, and is counted on its own rather than
 /// as narration, just as the same words in curly quotes are. (TEXT-010)

@@ -655,9 +655,19 @@ impl World {
     }
 }
 
-/// The first word of a name, for tight spaces: `Ada Voss` → `Ada`.
+/// The first word of a name, for tight spaces: `Ada Voss` → `Ada`. A
+/// leading article is passed over, or `The Meridian` and `The inspection`
+/// would both be `The`.
 pub fn first_name(name: &str) -> String {
-    name.split_whitespace().next().unwrap_or(name).to_string()
+    let mut words = name.split_whitespace();
+    let first = words.next().unwrap_or(name);
+    let article = ["the", "a", "an"]
+        .iter()
+        .any(|article| first.eq_ignore_ascii_case(article));
+    match words.next() {
+        Some(second) if article => second.to_string(),
+        _ => first.to_string(),
+    }
 }
 
 /// A whole number with a sign always shown: `+2`, `−1`, `0`.
@@ -699,8 +709,11 @@ mod tests {
     }
 
     #[test]
-    fn a_first_name_is_the_first_word() {
+    fn a_first_name_is_the_first_word_after_any_article() {
         assert_eq!(first_name("Ada Voss"), "Ada");
         assert_eq!(first_name("Bram"), "Bram");
+        assert_eq!(first_name("The Meridian"), "Meridian");
+        assert_eq!(first_name("an inspection"), "inspection");
+        assert_eq!(first_name("The"), "The");
     }
 }

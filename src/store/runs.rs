@@ -34,7 +34,8 @@ pub struct RunRow {
     pub started: i64,
     /// The model it drafts with, by its name in `providers.ini`.
     pub model: String,
-    /// What it covers, in words: `the book`, `chapter Arrival`.
+    /// What it covers, as `Scope::key` writes it: `book`, `stale`,
+    /// `premise`, or `scene`, `chapter` or `part` and an id.
     pub scope: String,
     /// `planned`, `running`, `stopped`, `done` or `failed`.
     pub state: String,

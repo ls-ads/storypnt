@@ -1157,7 +1157,8 @@ fn dial_heading(key: &str) -> &str {
     }
 }
 
-/// An arc's name, short enough to head a lane: its first word.
+/// An arc's name, short enough to head a lane: its first word, as
+/// `first_name` finds it.
 fn lane_name(name: &str) -> String {
     text::fit(&first_name(name).to_lowercase(), LANE - 1)
 }

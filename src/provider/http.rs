@@ -3,9 +3,11 @@
 //!
 //! Certificates are checked against the operating system's own trust store
 //! on every platform (DIST-003), and the usual proxy variables are honoured
-//! (`ALL_PROXY`, `HTTPS_PROXY`, `NO_PROXY`; DIST-005): ureq reads them
-//! itself, for every model but one on this machine, which no proxy is
-//! asked to carry.
+//! (DIST-005): ureq reads them itself, for every model but one on this
+//! machine, which no proxy is asked to carry. It takes the first of
+//! `ALL_PROXY`, `HTTPS_PROXY` and `HTTP_PROXY` that is set, in upper or
+//! lower case, for every call, https or not, and `NO_PROXY` for the hosts
+//! to reach directly.
 //!
 //! No redirect is followed. A vendor's address that sends the call on
 //! elsewhere is reported, so neither the brief nor the key goes to a host
