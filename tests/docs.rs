@@ -10,15 +10,22 @@
 //! - Pages in `docs/` keep to what the website's build accepts (ENG-010):
 //!   tables without alignment markers, no HTML, and images only from
 //!   inside `docs/`.
+//! - `docs/file-format.md` (FILE-007) lists every table a new story file
+//!   holds, and each table's columns in the file's order with their types,
+//!   so whoever reads a story without storypnt can trust the page.
 
+mod common;
 #[path = "common/markdown.rs"]
 mod markdown;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use common::Folder;
 use markdown::{anchors, html_tags, is_external, is_table_separator, links_in, prose_blocks, prose_lines, resolve};
+use rusqlite::{Connection, OpenFlags};
+use storypnt::tools::Story;
 use storypnt::{cli, config_cli};
 
 /// The sources that parse the command line, where every flag storypnt
@@ -317,4 +324,117 @@ fn docs_pages_have_no_html() {
         "docs pages may not hold HTML (a placeholder such as <name> belongs in `code`):\n  {}\n",
         problems.join("\n  ")
     );
+}
+
+// ---- the file format page ----
+
+/// A table's columns, each with its declared type, in order.
+type Columns = Vec<(String, String)>;
+
+/// The tables `docs/file-format.md` describes. Each is brought in by a
+/// line that starts with its name in backticks and a colon, and its columns
+/// follow as rows of the form | `name` | TYPE | what it holds |. Rows whose
+/// second cell is not a type in capitals, such as those of the table of
+/// values, are not columns.
+fn tables_on_the_page(page: &str) -> BTreeMap<String, Columns> {
+    let mut tables: BTreeMap<String, Columns> = BTreeMap::new();
+    let mut table: Option<String> = None;
+    for line in page.lines() {
+        if line.starts_with("## ") {
+            table = None;
+        } else if let Some((name, _)) = line.strip_prefix('`').and_then(|rest| rest.split_once("`: ")) {
+            let plain = !name.is_empty() && name.chars().all(|c| c.is_ascii_lowercase() || c == '_');
+            table = plain.then(|| name.to_string());
+        } else if let (Some(table), Some(row)) = (&table, line.strip_prefix("| `")) {
+            let cells: Vec<&str> = row.split('|').map(str::trim).collect();
+            let column = cells[0].strip_suffix('`');
+            let kind = cells
+                .get(1)
+                .filter(|kind| !kind.is_empty() && kind.chars().all(|c| c.is_ascii_uppercase()));
+            if let (Some(column), Some(kind)) = (column, kind) {
+                let columns = tables.entry(table.clone()).or_default();
+                columns.push((column.to_string(), kind.to_string()));
+            }
+        }
+    }
+    tables
+}
+
+/// Columns as a message lists them: `id TEXT, kind_id TEXT`.
+fn listing(columns: &Columns) -> String {
+    let each: Vec<String> = columns.iter().map(|(name, kind)| format!("{name} {kind}")).collect();
+    each.join(", ")
+}
+
+#[test]
+fn the_file_format_page_lists_every_table_and_column_of_a_story() {
+    let folder = Folder::new();
+    let path = folder.file("s.storypnt");
+    drop(Story::create(&path).unwrap());
+    let file = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let names: Vec<String> = file
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert!(names.len() >= 19, "a story's tables were not all found: {names:?}");
+
+    let mut on_the_page = tables_on_the_page(&read(&repo().join("docs/file-format.md")));
+    let mut problems = Vec::new();
+    for name in &names {
+        let columns: Columns = file
+            .prepare("SELECT name, type FROM pragma_table_info(?1) ORDER BY cid")
+            .unwrap()
+            .query_map([name], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        match on_the_page.remove(name) {
+            None => problems.push(format!("`{name}` is not on the page")),
+            Some(listed) if listed != columns => problems.push(format!(
+                "`{name}` has {}, and the page lists {}",
+                listing(&columns),
+                listing(&listed)
+            )),
+            Some(_) => {}
+        }
+    }
+    for name in on_the_page.keys() {
+        problems.push(format!("the page lists `{name}`, which a story does not have"));
+    }
+    assert!(
+        problems.is_empty(),
+        "docs/file-format.md must list every table of a story, with its columns in order and their types:\n  {}\n",
+        problems.join("\n  ")
+    );
+}
+
+#[test]
+fn the_page_reader_finds_tables_and_passes_over_other_rows() {
+    let page = "\
+## Values
+
+| `line` | One line of text | Text |
+
+## Tables
+
+`kind`: a kind of thing.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | TEXT | Its id. |
+| `start` | ANY | What a new one starts with. |
+
+`storypnt dump`: not a table.
+
+| `nothing` | TEXT | Belongs to no table. |
+";
+    let tables = tables_on_the_page(page);
+    let kind = vec![
+        ("id".to_string(), "TEXT".to_string()),
+        ("start".to_string(), "ANY".to_string()),
+    ];
+    assert_eq!(tables, BTreeMap::from([("kind".to_string(), kind)]));
 }
