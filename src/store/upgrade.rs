@@ -1,13 +1,13 @@
 //! Bringing a story file from an older format up to this one. (FILE-003)
 //!
 //! An upgrade happens only after a copy of the file as it was has been kept
-//! beside it, and runs as one transaction: it finishes, or the file is left
-//! exactly as it was.
+//! beside it, and runs as one transaction, through every format between:
+//! it finishes, or the file is left exactly as it was.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use rusqlite::params;
+use rusqlite::{Connection, params};
 
 use super::rows::{from_sql, to_sql};
 use super::{Store, failed, schema};
@@ -27,6 +27,19 @@ pub fn copy_path(path: &Path, format: i32) -> PathBuf {
         n += 1;
     }
     candidate
+}
+
+/// The statement that makes `table` in this format, as SQLite keeps it:
+/// read from a scratch database given every table, so an upgrade makes a
+/// table exactly as a new story does.
+fn made_as(table: &str) -> Result<String, String> {
+    let scratch = Connection::open_in_memory().map_err(failed)?;
+    scratch.execute_batch(schema::TABLES).map_err(failed)?;
+    scratch
+        .query_row("SELECT sql FROM sqlite_schema WHERE name = ?1", [table], |row| {
+            row.get(0)
+        })
+        .map_err(failed)
 }
 
 /// One change as format 1 kept it.
@@ -54,10 +67,12 @@ impl Store {
         Ok(())
     }
 
-    /// Bring a format 1 story up to format 2. `title` names the story's own
-    /// object, which format 1 did not have.
-    pub(super) fn upgrade_from_1(&mut self, title: &str) -> Result<bool, String> {
-        // The tables are rebuilt, and for a moment the old ones and the new
+    /// Bring the story up to this format from whichever older one it is
+    /// in, a format at a time. `title` names the story's own object, which
+    /// format 1 did not have. Gives back false if another storypnt opening
+    /// the same story upgraded it first.
+    pub(super) fn upgrade_from_older(&mut self, title: &str) -> Result<bool, String> {
+        // Tables are rebuilt, and for a moment the old ones and the new
         // point at each other. Foreign keys are checked once, at the end.
         self.conn.pragma_update(None, "foreign_keys", false).map_err(failed)?;
         let done = self.transaction(|store| {
@@ -67,54 +82,13 @@ impl Store {
                 .conn
                 .pragma_query_value(None, "user_version", |row| row.get(0))
                 .map_err(failed)?;
-            if format != 1 {
+            if format >= schema::FORMAT {
                 return Ok(false);
             }
-            store
-                .conn
-                .execute_batch(
-                    "DROP INDEX IF EXISTS object_by_kind;
-                     DROP INDEX IF EXISTS field_names_kind;
-                     ALTER TABLE kind RENAME TO old_kind;
-                     ALTER TABLE field RENAME TO old_field;
-                     ALTER TABLE band RENAME TO old_band;
-                     ALTER TABLE choice RENAME TO old_choice;
-                     ALTER TABLE object RENAME TO old_object;
-                     ALTER TABLE value RENAME TO old_value;
-                     ALTER TABLE change RENAME TO old_change;
-                     ALTER TABLE meta RENAME TO old_meta;",
-                )
-                .map_err(failed)?;
-            store.conn.execute_batch(schema::TABLES).map_err(failed)?;
-            store
-                .conn
-                .execute_batch(
-                    "INSERT INTO kind (id, key, label, plural, position, built_in)
-                       SELECT id, key, label, plural, position, built_in FROM old_kind;
-                     INSERT INTO field (id, kind_id, key, label, hint, type, is_name, position, built_in, low, high, step)
-                       SELECT id, kind_id, key, label, hint, type, is_name, position, built_in, low, high, step FROM old_field;
-                     INSERT INTO band (field_id, low, high, words)
-                       SELECT field_id, low, high, words FROM old_band;
-                     INSERT INTO choice (id, field_id, label, position)
-                       SELECT id, field_id, label, position FROM old_choice;
-                     INSERT INTO object (id, kind_id, position, created, deleted)
-                       SELECT id, kind_id, position, created, deleted FROM old_object;
-                     INSERT INTO value (object_id, field_id, side, value)
-                       SELECT object_id, field_id, '', value FROM old_value;
-                     INSERT INTO meta (key, value) SELECT key, value FROM old_meta;",
-                )
-                .map_err(failed)?;
-            let head = store.carry_history()?;
-            store
-                .conn
-                .execute_batch(
-                    "DROP TABLE old_change; DROP TABLE old_value; DROP TABLE old_object;
-                     DROP TABLE old_choice; DROP TABLE old_band; DROP TABLE old_field;
-                     DROP TABLE old_kind; DROP TABLE old_meta;",
-                )
-                .map_err(failed)?;
-            store.seed_built_in(title)?;
-            store.set_head(head)?;
+            if format == 1 {
+                store.up_from_format_1(title)?;
+            }
+            store.up_from_format_2(title)?;
             let broken = store.list("PRAGMA foreign_key_check", [], |row| row.get::<_, String>(0))?;
             if !broken.is_empty() {
                 return Err(format!(
@@ -125,12 +99,77 @@ impl Store {
             }
             store
                 .conn
-                .pragma_update(None, "user_version", 2)
+                .pragma_update(None, "user_version", schema::FORMAT)
                 .map_err(failed)?;
             Ok(true)
         });
         self.conn.pragma_update(None, "foreign_keys", true).map_err(failed)?;
         done
+    }
+
+    /// Format 1 to 2: the history becomes a tree (D-033), a value can be
+    /// held each way, and the story has an object of its own.
+    fn up_from_format_1(&self, title: &str) -> Result<(), String> {
+        self.conn
+            .execute_batch(
+                "DROP INDEX IF EXISTS object_by_kind;
+                 DROP INDEX IF EXISTS field_names_kind;
+                 ALTER TABLE kind RENAME TO old_kind;
+                 ALTER TABLE field RENAME TO old_field;
+                 ALTER TABLE band RENAME TO old_band;
+                 ALTER TABLE choice RENAME TO old_choice;
+                 ALTER TABLE object RENAME TO old_object;
+                 ALTER TABLE value RENAME TO old_value;
+                 ALTER TABLE change RENAME TO old_change;
+                 ALTER TABLE meta RENAME TO old_meta;",
+            )
+            .map_err(failed)?;
+        self.conn.execute_batch(schema::TABLES).map_err(failed)?;
+        self.conn
+            .execute_batch(
+                "INSERT INTO kind (id, key, label, plural, position, built_in)
+                   SELECT id, key, label, plural, position, built_in FROM old_kind;
+                 INSERT INTO field (id, kind_id, key, label, hint, type, is_name, position, built_in, low, high, step)
+                   SELECT id, kind_id, key, label, hint, type, is_name, position, built_in, low, high, step FROM old_field;
+                 INSERT INTO band (field_id, low, high, words)
+                   SELECT field_id, low, high, words FROM old_band;
+                 INSERT INTO choice (id, field_id, label, position)
+                   SELECT id, field_id, label, position FROM old_choice;
+                 INSERT INTO object (id, kind_id, position, created, deleted)
+                   SELECT id, kind_id, position, created, deleted FROM old_object;
+                 INSERT INTO value (object_id, field_id, side, value)
+                   SELECT object_id, field_id, '', value FROM old_value;
+                 INSERT INTO meta (key, value) SELECT key, value FROM old_meta;",
+            )
+            .map_err(failed)?;
+        let head = self.carry_history()?;
+        self.conn
+            .execute_batch(
+                "DROP TABLE old_change; DROP TABLE old_value; DROP TABLE old_object;
+                 DROP TABLE old_choice; DROP TABLE old_band; DROP TABLE old_field;
+                 DROP TABLE old_kind; DROP TABLE old_meta;",
+            )
+            .map_err(failed)?;
+        self.seed_built_in(title)?;
+        self.set_head(head)
+    }
+
+    /// Format 2 to 3: a step of a run can end stopped, in the middle of
+    /// its answer, and a scene can say which model writes it (GEN-016).
+    fn up_from_format_2(&self, title: &str) -> Result<(), String> {
+        // SQLite cannot change a table's checks in place: the table is made
+        // again as this format makes it, and its rows are copied across.
+        let columns = "run_seq, n, job, scene_id, model, state, tokens_in, tokens_out, cost, version_id, note";
+        self.conn
+            .execute_batch(&format!(
+                "ALTER TABLE run_step RENAME TO old_run_step;
+                 {};
+                 INSERT INTO run_step ({columns}) SELECT {columns} FROM old_run_step;
+                 DROP TABLE old_run_step;",
+                made_as("run_step")?
+            ))
+            .map_err(failed)?;
+        self.seed_built_in(title)
     }
 
     /// Turn format 1's one line of history into a tree (D-033). A change

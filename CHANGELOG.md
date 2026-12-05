@@ -195,6 +195,9 @@ This project follows [Semantic Versioning](https://semver.org/).
   otherwise. Each step is kept as it ends, so a run that is stopped or
   killed carries on where it was the next time; a state version is made
   before every run, and a run through the whole book is a draft of it.
+- A scene can say which model writes it, in its `model` field, and a
+  model in `providers.ini` can take each scene that goes past a band of
+  a content level (`above = violence 3`).
 - Each scene a model drafts is kept as a new version, marked with the
   model, its vendor, the brief it was sent and the tokens and money it
   took. An
@@ -214,8 +217,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- The story file is format 2. A format 1 story is upgraded when it opens,
-  and a copy of it as it was is kept beside it.
+- The story file is format 3. A format 1 or 2 story is upgraded when it
+  opens, and a copy of it as it was is kept beside it.
 - `y` says it sent the text to the terminal's clipboard, since whether the
   terminal acts on it cannot be known, and sends 75 KB at most: past that,
   terminals drop a copy without a word.

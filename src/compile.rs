@@ -952,7 +952,8 @@ impl<'a> Book<'a> {
                 .map(|line| line.replacen(':', " in this scene:", 1)),
         );
         if let Some(object) = &scene.slot.scene {
-            let skip = ["tells", "pov", "words", "final", "current", "notes"];
+            // Which model drafts the scene is for storypnt, not the model.
+            let skip = ["tells", "pov", "words", "final", "current", "notes", "model"];
             lines.extend(
                 self.fields(object, None, &skip)
                     .into_iter()

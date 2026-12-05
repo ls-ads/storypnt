@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use common::Folder;
 use serde_json::json;
 use standin::{Piece, Reply, Standin, data};
-use storypnt::model::Id;
+use storypnt::model::{Id, Side, Value};
 use storypnt::tools::Story;
 
 /// A story of `events`, each told in a scene of its own, and a home for
@@ -209,13 +209,7 @@ fn a_run_stops_cleanly_at_its_limit_and_says_so() {
     // A token limit with room for one scene but not two.
     let bench = Bench::new(&["The storm", "The bell"], &standin, "");
     let plan = text(&bench.write(&["--limit-tokens", "1"]).stdout);
-    let per_scene: u64 = plan
-        .lines()
-        .find(|line| line.contains("\"The storm\""))
-        .and_then(|line| line.rsplit('(').next())
-        .and_then(|cost| cost.split_whitespace().next())
-        .map(|tokens| tokens.replace(',', "").parse().unwrap())
-        .unwrap();
+    let per_scene = planned_tokens(&plan, "The storm");
     // The stand-in counts 1,500 tokens for each answer: room for the first
     // scene's estimate, and not for the second's after the first.
     let room = (per_scene + 1_000).to_string();
@@ -224,6 +218,48 @@ fn a_run_stops_cleanly_at_its_limit_and_says_so() {
     assert!(failed.contains("run 1 stopped"), "{failed}");
     assert_eq!(asked(&standin).len(), 1);
     assert!(bench.prose(0).is_some() && bench.prose(1).is_none());
+}
+
+/// The tokens the plan expects the step for `title` to take, from its line.
+fn planned_tokens(plan: &str, title: &str) -> u64 {
+    plan.lines()
+        .find(|line| line.contains(&format!("\"{title}\"")))
+        .and_then(|line| line.rsplit('(').next())
+        .and_then(|cost| cost.split_whitespace().next())
+        .map(|tokens| tokens.replace(',', "").parse().unwrap())
+        .unwrap()
+}
+
+#[test]
+fn a_limit_reached_while_the_answer_arrives_stops_it_and_keeps_none_of_it() {
+    // An answer far longer than the scene asked for, so the limit is
+    // reached while it is still arriving.
+    let long: Vec<String> = (0..200).map(|_| "The tide came in again. ".repeat(20)).collect();
+    let pieces: Vec<&str> = long.iter().map(String::as_str).collect();
+    let standin = Standin::start(vec![answer(&pieces, "stop"), written("the quay")]);
+    let bench = Bench::new(&["The storm"], &standin, "");
+    let plan = text(&bench.write(&["--limit-tokens", "1"]).stdout);
+    let room = (planned_tokens(&plan, "The storm") + 100).to_string();
+    let failed = error(&bench.write(&["--yes", "--limit-tokens", &room]));
+    assert!(failed.contains("run 1 stopped: reached the limit of"), "{failed}");
+    assert!(
+        bench.prose(0).is_none(),
+        "nothing of an answer stopped part way is kept"
+    );
+    let story = bench.open();
+    let steps = story.run_steps(1).unwrap();
+    assert_eq!(steps[0].state, "stopped");
+    assert!(steps[0].note.starts_with("reached the limit of"), "{}", steps[0].note);
+    story.close().unwrap();
+
+    // Carried on with the default limit, it finishes.
+    let shown = ok(&bench.write(&["--yes"]));
+    assert!(shown.contains("Carry on run 1"), "{shown}");
+    assert!(shown.contains("Run 1 done"), "{shown}");
+    assert_eq!(
+        bench.prose(0).as_deref(),
+        Some("The tide came in over the quay. Nobody came.")
+    );
 }
 
 #[test]
@@ -265,6 +301,57 @@ fn the_authors_own_scene_is_left_alone_by_a_run_through_the_book() {
     assert!(shown.contains("left  \"The storm\": yours"), "{shown}");
     assert_eq!(asked(&standin).len(), 1);
     assert_eq!(bench.prose(0).as_deref(), Some("Ada wrote this herself."));
+}
+
+#[test]
+fn a_scene_can_say_which_model_writes_it() {
+    let standin = Standin::start(vec![written("the quay"), written("the bell")]);
+    let other = format!(
+        "
+[other]
+api = compatible
+model = qwen3
+url = {}/v1
+",
+        standin.url
+    );
+    let bench = Bench::new(&["The storm", "The bell"], &standin, &other);
+    // The first event is told by a scene made for it, which names its model.
+    let name_the_model = |name: &str| {
+        let mut story = bench.open();
+        let world = story.world().unwrap();
+        let scenes = world.kind_by_key("scene").unwrap().id.clone();
+        let field = |key: &str| world.field_by_key(&scenes, key).unwrap().id.clone();
+        let scene = match world.entries(&scenes).first() {
+            Some(scene) => scene.id.clone(),
+            None => {
+                let scene = story.add_object(&scenes, "The storm").unwrap();
+                let tells = Some(Value::Text(bench.events[0].0.clone()));
+                story.set_value(&scene, &field("tells"), Side::Both, tells).unwrap();
+                scene
+            }
+        };
+        story.set_text(&scene, &field("model"), Side::Both, name).unwrap();
+        story.close().unwrap();
+    };
+
+    name_the_model("nowhere");
+    let failed = error(&bench.write(&["--yes"]));
+    assert!(
+        failed.contains("the scene \"The storm\" names the model \"nowhere\", which providers.ini has not got"),
+        "{failed}"
+    );
+    assert!(standin.requests().is_empty());
+
+    name_the_model("other");
+    let shown = ok(&bench.write(&["--yes"]));
+    assert!(shown.contains("\"The storm\" with other"), "{shown}");
+    assert!(shown.contains("\"The bell\" with local"), "{shown}");
+    let models: Vec<String> = asked(&standin)
+        .iter()
+        .map(|request| request["model"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(models, ["qwen3", "llama3.3"]);
 }
 
 #[test]

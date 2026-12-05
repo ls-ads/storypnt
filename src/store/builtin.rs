@@ -1124,6 +1124,14 @@ pub const KINDS: &[KindSeed] = &[
         levels: true,
         ceilings: false,
         tail: &[
+            // Which model drafts the scene, where the author has chosen one;
+            // otherwise the run's, or one chosen for its content levels in
+            // providers.ini. (GEN-016)
+            line(
+                "model",
+                "model",
+                "the model that drafts it, by its name in providers.ini",
+            ),
             notes("notes to the model for this scene"),
             hidden(line("current", "current version", "kept by storypnt")),
         ],

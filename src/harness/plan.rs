@@ -494,8 +494,8 @@ impl<'s> Planner<'s> {
         run_model: &str,
         problems: &mut Vec<String>,
     ) -> String {
-        if let Some(named) = line.slot.scene.as_ref().and_then(|scene| world.text(scene, "model")) {
-            let named = named.trim();
+        let named = line.slot.scene.as_ref().and_then(|scene| world.text(scene, "model"));
+        if let Some(named) = named.map(str::trim).filter(|named| !named.is_empty()) {
             if self.model(named).is_some() {
                 return named.to_string();
             }

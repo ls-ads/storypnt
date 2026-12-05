@@ -494,7 +494,7 @@ fn the_file_says_what_it_is_and_which_format() {
     // The four letters `spnt`.
     assert_eq!(count(&conn, "PRAGMA application_id"), 0x7370_6E74);
     assert_eq!(count(&conn, "PRAGMA user_version"), i64::from(FORMAT));
-    assert_eq!(FORMAT, 2);
+    assert_eq!(FORMAT, 3);
 }
 
 #[test]

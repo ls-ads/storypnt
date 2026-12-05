@@ -1,4 +1,4 @@
-//! The tables of a story file, format 2.
+//! The tables of a story file, format 3.
 //!
 //! The format is meant to be read by other programs too, so it is kept plain:
 //! every table is `STRICT`, which makes SQLite turn away a value of the wrong
@@ -8,7 +8,7 @@
 
 /// The number stored in the file's `user_version`. It rises whenever these
 /// tables change, and a file with a higher number is refused. (FILE-003)
-pub const FORMAT: i32 = 2;
+pub const FORMAT: i32 = 3;
 
 /// Stored in the file's `application_id`, so a story can be told from any
 /// other SQLite database: the four letters `spnt`.
@@ -295,14 +295,15 @@ CREATE TABLE run (
 ) STRICT;
 
 -- One step of a run: draft, revise, seam, extract or check one scene.
---   state: waiting, done, failed, skipped.
+--   state: waiting, done, failed, stopped (by the author or the run's
+--          limit, in the middle of the answer), skipped.
 CREATE TABLE run_step (
     run_seq    INTEGER NOT NULL REFERENCES run(seq),
     n          INTEGER NOT NULL,
     job        TEXT NOT NULL,
     scene_id   TEXT NOT NULL,
     model      TEXT NOT NULL,
-    state      TEXT NOT NULL CHECK (state IN ('waiting', 'done', 'failed', 'skipped')),
+    state      TEXT NOT NULL CHECK (state IN ('waiting', 'done', 'failed', 'stopped', 'skipped')),
     tokens_in  INTEGER NOT NULL DEFAULT 0,
     tokens_out INTEGER NOT NULL DEFAULT 0,
     cost       INTEGER NOT NULL DEFAULT 0,

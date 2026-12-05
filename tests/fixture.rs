@@ -17,10 +17,11 @@ use common::Folder;
 use rusqlite::{Connection, OpenFlags};
 use storypnt::model::{Id, Side, Value};
 use storypnt::plot;
-use storypnt::tools::{AUTHOR, Story};
+use storypnt::tools::{AUTHOR, NewRun, StepEnd, Story};
 
 const FORMAT_1: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/format-1.storypnt");
 const FORMAT_2: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/format-2.storypnt");
+const FORMAT_3: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/format-3.storypnt");
 
 fn object(story: &mut Story, kind_key: &str, name: &str) -> Id {
     let world = story.world().unwrap();
@@ -69,7 +70,7 @@ fn a_format_1_story_is_upgraded_with_its_old_self_kept_and_nothing_lost() {
     let mut story = Story::open(&path).unwrap();
     assert_eq!(
         story.take_notice().as_deref(),
-        Some("upgraded to story format 2; the file as it was is kept as carried.format-1.storypnt")
+        Some("upgraded to story format 3; the file as it was is kept as carried.format-1.storypnt")
     );
     // Said once.
     assert_eq!(story.take_notice(), None);
@@ -87,6 +88,12 @@ fn a_format_1_story_is_upgraded_with_its_old_self_kept_and_nothing_lost() {
     let world = story.world().unwrap();
     assert_eq!(world.story().map(|it| world.name(&it.id)), Some("carried"));
     assert_eq!(shown(&mut story, &mira, "over_time"), "static");
+    // And what format 3 added: a scene can say which model writes it.
+    assert!(
+        world
+            .field_by_key(&world.kind_by_key("scene").unwrap().id, "model")
+            .is_some()
+    );
 
     // The history came too. The last change made on the other machine had
     // been undone there, and redo still brings it back here...
@@ -100,10 +107,10 @@ fn a_format_1_story_is_upgraded_with_its_old_self_kept_and_nothing_lost() {
 
     story.close().unwrap();
     assert_eq!(folder.names(), ["carried.format-1.storypnt", "carried.storypnt"]);
-    // The copy is the story as it was, still format 1; the story is format 2
+    // The copy is the story as it was, still format 1; the story is format 3
     // and opens again without another upgrade.
     assert_eq!(format_of(&folder.file("carried.format-1.storypnt")), 1);
-    assert_eq!(format_of(&path), 2);
+    assert_eq!(format_of(&path), 3);
     let mut again = Story::open(&path).unwrap();
     assert_eq!(again.take_notice(), None);
     again.close().unwrap();
@@ -111,25 +118,92 @@ fn a_format_1_story_is_upgraded_with_its_old_self_kept_and_nothing_lost() {
 }
 
 #[test]
-fn a_story_made_on_another_machine_opens_here_with_nothing_lost() {
+fn a_format_2_story_is_upgraded_with_its_old_self_kept_and_nothing_lost() {
     let folder = Folder::new();
     let path = folder.file("carried.storypnt");
     std::fs::copy(FORMAT_2, &path).unwrap();
     let mut story = Story::open(&path).unwrap();
+    assert_eq!(
+        story.take_notice().as_deref(),
+        Some("upgraded to story format 3; the file as it was is kept as carried.format-2.storypnt")
+    );
+
+    // What format 3 added: a scene can say which model writes it, and a
+    // step of a run can end stopped part way through its answer.
+    let world = story.world().unwrap();
+    assert!(
+        world
+            .field_by_key(&world.kind_by_key("scene").unwrap().id, "model")
+            .is_some()
+    );
+    let run = story
+        .start_run(&NewRun {
+            model: "local",
+            scope: "book",
+            limit_tokens: 1_000,
+            limit_cost: 0,
+            estimate: 0,
+            steps: &[("draft", "a scene", "local")],
+        })
+        .unwrap();
+    let stopped = StepEnd {
+        state: "stopped",
+        tokens_in: 10,
+        tokens_out: 5,
+        cost: 0,
+        version: None,
+        note: "you stopped it",
+    };
+    story.end_step(run.seq, 1, &stopped).unwrap();
+    assert_eq!(story.run_steps(run.seq).unwrap()[0].state, "stopped");
+
+    holds_what_the_fixture_made(&mut story);
+    story.close().unwrap();
+    assert_eq!(folder.names(), ["carried.format-2.storypnt", "carried.storypnt"]);
+    assert_eq!(format_of(&folder.file("carried.format-2.storypnt")), 2);
+    assert_eq!(format_of(&path), 3);
+}
+
+#[test]
+fn a_story_made_on_another_machine_opens_here_with_nothing_lost() {
+    let folder = Folder::new();
+    let path = folder.file("carried.storypnt");
+    std::fs::copy(FORMAT_3, &path).unwrap();
+    let mut story = Story::open(&path).unwrap();
     assert_eq!(story.take_notice(), None);
 
-    let mira = object(&mut story, "character", "Mira Castellan");
-    let oswin = object(&mut story, "character", "Oswin Hale");
-    assert_eq!(shown(&mut story, &mira, "want"), "to find her brother");
-    assert_eq!(shown(&mut story, &mira, "over_time"), "dynamic");
-    assert_eq!(shown(&mut story, &mira, "warmth"), "3");
+    // A run stopped part way, and a scene that names its model.
+    let runs = story.runs().unwrap();
+    assert_eq!(runs.len(), 1);
+    assert_eq!((runs[0].state.as_str(), runs[0].tokens_in), ("stopped", 2_400));
+    let steps = story.run_steps(runs[0].seq).unwrap();
+    let states: Vec<&str> = steps.iter().map(|step| step.state.as_str()).collect();
+    assert_eq!(states, ["done", "stopped"]);
+    let world = story.world().unwrap();
+    let scene = world.entries(&world.kind_by_key("scene").unwrap().id)[0].id.clone();
+    assert_eq!(shown(&mut story, &scene, "model"), "local");
+
+    holds_what_the_fixture_made(&mut story);
+    story.close().unwrap();
+    assert_eq!(folder.names(), ["carried.storypnt"]);
+}
+
+/// What `make_the_fixture` made, from format 2 on: a cast, a relationship,
+/// a plot, prose in versions, a draft, state versions and a history with a
+/// branch. Last of all it goes to that branch.
+fn holds_what_the_fixture_made(story: &mut Story) {
+    let mira = object(story, "character", "Mira Castellan");
+    let oswin = object(story, "character", "Oswin Hale");
+    assert_eq!(shown(story, &mira, "want"), "to find her brother");
+    assert_eq!(shown(story, &mira, "over_time"), "dynamic");
+    assert_eq!(shown(story, &mira, "warmth"), "3");
 
     // A relationship, held each way.
     let world = story.world().unwrap();
     let pair = world.relationships_of(&mira)[0].clone();
     assert_eq!(world.relationships_of(&oswin), std::slice::from_ref(&pair));
-    assert_eq!(shown_on(&mut story, &pair, "trust", Side::AB), "2");
-    assert_eq!(shown_on(&mut story, &pair, "trust", Side::BA), "8");
+    assert_eq!(shown_on(story, &pair, "trust", Side::AB), "2");
+    assert_eq!(shown_on(story, &pair, "trust", Side::BA), "8");
 
     // The plot: two chapters, three events, an impact that moves a field.
     let world = story.world().unwrap();
@@ -142,9 +216,9 @@ fn a_story_made_on_another_machine_opens_here_with_nothing_lost() {
             "Mira finds the letter"
         ]
     );
-    let lie = object(&mut story, "event", "Oswin lies about the letter");
-    let found = object(&mut story, "event", "Mira finds the letter");
-    let warmth = field(&mut story, &mira, "warmth");
+    let lie = object(story, "event", "Oswin lies about the letter");
+    let found = object(story, "event", "Mira finds the letter");
+    let warmth = field(story, &mira, "warmth");
     let world = story.world().unwrap();
     let told = plot::telling(&world);
     let before = plot::standing(&world, &mira, &lie, &told);
@@ -173,13 +247,10 @@ fn a_story_made_on_another_machine_opens_here_with_nothing_lost() {
     let other = branches.iter().find(|branch| !branch.current).unwrap();
     assert_eq!(other.end.label, "want on Mira Castellan");
     story.go_to_change(other.end.seq).unwrap();
-    assert_eq!(shown(&mut story, &mira, "want"), "to go home");
-
-    story.close().unwrap();
-    assert_eq!(folder.names(), ["carried.storypnt"]);
+    assert_eq!(shown(story, &mira, "want"), "to go home");
 }
 
-/// Makes the format 2 fixture. Run once, by hand, on purpose:
+/// Makes the format 3 fixture. Run once, by hand, on purpose:
 ///
 ///     cargo test --test fixture -- --ignored
 ///
@@ -188,7 +259,7 @@ fn a_story_made_on_another_machine_opens_here_with_nothing_lost() {
 #[test]
 #[ignore = "makes the fixture file; run by hand when a new format needs one"]
 fn make_the_fixture() {
-    let mut story = Story::create(Path::new(FORMAT_2)).unwrap();
+    let mut story = Story::create(Path::new(FORMAT_3)).unwrap();
     let world = story.world().unwrap();
     let kind = |key: &str| world.kind_by_key(key).unwrap().id.clone();
     let set = |story: &mut Story, object: &Id, key: &str, text: &str| {
@@ -258,5 +329,32 @@ fn make_the_fixture() {
     story.make_draft("first look").unwrap();
     story.make_state_version("the plot").unwrap();
     set(&mut story, &oswin, "fear", "being found out");
+
+    // Format 3: a scene that names its model, and a run stopped part way.
+    let scene = story.world().unwrap().entries(&kind("scene"))[0].id.clone();
+    set(&mut story, &scene, "model", "local");
+    let run = story
+        .start_run(&NewRun {
+            model: "local",
+            scope: "book",
+            limit_tokens: 20_000,
+            limit_cost: 0,
+            estimate: 0,
+            steps: &[("draft", fall.as_str(), "local"), ("draft", lie.as_str(), "local")],
+        })
+        .unwrap();
+    let ended = |state, tokens_out, note| StepEnd {
+        state,
+        tokens_in: 1_200,
+        tokens_out,
+        cost: 0,
+        version: None,
+        note,
+    };
+    story.end_step(run.seq, 1, &ended("done", 300, "120 words")).unwrap();
+    story
+        .end_step(run.seq, 2, &ended("stopped", 80, "you stopped it"))
+        .unwrap();
+    story.set_run_state(run.seq, "stopped", "you stopped it").unwrap();
     story.close().unwrap();
 }

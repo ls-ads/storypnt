@@ -223,6 +223,11 @@ alone unless you name them. A stale scene whose own events have not
 changed is revised in place, or only its opening rewritten, rather than
 written again.
 
+A run uses the model marked `default = yes` in `providers.ini`, or the
+first, unless `--model NAME` names another. A scene can name its own in
+its `model` field, and a model with `above = violence 3` takes every
+scene whose violence goes past band 3.
+
 ## Writing prose
 
 A scene is plain text, so any editor will do. storypnt reads a little

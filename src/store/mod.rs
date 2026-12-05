@@ -174,7 +174,7 @@ impl Store {
     fn upgrade(&mut self, path: &Path, format: i32) -> Result<(), String> {
         let copy = upgrade::copy_path(path, format);
         self.keep_copy(&copy)?;
-        match self.upgrade_from_1(&title_from(path)) {
+        match self.upgrade_from_older(&title_from(path)) {
             Ok(true) => {}
             // Another storypnt opening the same story upgraded it first.
             Ok(false) => {
