@@ -27,7 +27,8 @@ pub struct VersionRow {
     pub made: i64,
     /// The state version current when it was made.
     pub state_version: i64,
-    /// Of the brief it was written from; empty for the author's own.
+    /// Of the brief for the scene when it was made; empty for a version
+    /// made before storypnt kept briefs.
     pub fingerprint: String,
     pub based_on: Option<Id>,
     pub words: i64,

@@ -1,5 +1,5 @@
 //! How fast storypnt is on a big story, measured. (PERF-001, PERF-004,
-//! PERF-006, PERF-007)
+//! PERF-006, PERF-007, PERF-008)
 //!
 //! A big story, of 2,000 objects with 500,000 words, is made through the calls an
 //! agent makes, then opened, and keys are timed with the screen drawn after
@@ -18,6 +18,7 @@ use common::Folder;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+use storypnt::compile::Book as Briefs;
 use storypnt::model::{Id, Side, Value};
 use storypnt::tools::{AUTHOR, Story};
 use storypnt::tui::App;
@@ -44,17 +45,19 @@ fn prose(scene: usize) -> String {
 }
 
 /// Make the big story: 300 characters, 150 places, 20 arcs, 25 chapters of
-/// 20 events, an impact on each event, and a scene of 1,000 words telling
-/// each event. With the story itself and its topics, 2,007 objects.
+/// 20 events with three people in each, an impact on each event, and a scene
+/// of 1,000 words telling each event. With the story itself and its topics,
+/// 2,007 objects.
 fn build(story: &mut Story) {
     let world = story.world().unwrap();
     let kind = |key: &str| world.kind_by_key(key).unwrap().id.clone();
     let field = |kind_key: &str, key: &str| world.field_by_key(&kind(kind_key), key).unwrap().id.clone();
     let chapter_field = field("event", "chapter");
-    let (magnitude, tension, arcs, amount) = (
+    let (magnitude, tension, arcs, who, amount) = (
         field("event", "magnitude"),
         field("event", "tension"),
         field("event", "arcs"),
+        field("event", "who"),
         field("impact", "amount"),
     );
     let characters: Vec<Id> = (0..300)
@@ -88,6 +91,14 @@ fn build(story: &mut Story) {
             story
                 .set_text(&event, &arcs, Side::Both, &format!("Arc {}", n % 20))
                 .unwrap();
+            // The one the event's impact falls on, and two more.
+            let people = format!(
+                "Character {}, Character {}, Character {}",
+                n % 50,
+                (n * 7) % 300,
+                (n * 13) % 300
+            );
+            story.set_text(&event, &who, Side::Both, &people).unwrap();
             events.push(event.clone());
             last = Some(event);
         }
@@ -219,6 +230,26 @@ fn a_story_of_2000_objects_and_500000_words_stays_quick() {
         "a change written, flush included: fastest {:.2?}, middle {:.2?}, 9 in 10 within {:.2?}, slowest {:.2?}",
         writes[0], writes[20], writes[36], writes[39]
     );
+
+    // PERF-008: one scene's brief, the book's order worked out first as it
+    // is for each brief shown; then every brief of the book, each given the
+    // end of the scene before it.
+    let world = story.world().unwrap();
+    let started = Instant::now();
+    let book = Briefs::new(&world);
+    let middle = book.scenes().len() / 2;
+    assert!(book.brief(middle, None).unwrap().text().contains("Character"));
+    within("one scene's brief", started.elapsed(), Duration::from_millis(10));
+    let started = Instant::now();
+    let book = Briefs::new(&world);
+    let mut before: Option<String> = None;
+    for (at, slot) in book.scenes().iter().enumerate() {
+        assert!(book.brief(at, before.as_deref()).is_some());
+        let id = slot.scene.clone().or_else(|| slot.events.first().cloned()).unwrap();
+        before = story.prose(&id).unwrap().map(|(_, text)| text);
+    }
+    assert_eq!(book.scenes().len(), CHAPTERS * EVENTS_PER_CHAPTER);
+    within("every brief of the book", started.elapsed(), Duration::from_secs(1));
     story.close().unwrap();
 
     // PERF-001: from opening the file to the first screen drawn.

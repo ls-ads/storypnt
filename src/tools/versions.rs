@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::compile::{self, Brief, Change};
 use crate::model::{Id, Side, Value};
 use crate::plot;
 use crate::store::{DraftRow, NewVersion, Picture, Slot, VersionRow, differences};
@@ -211,6 +212,14 @@ impl Story {
             return Ok(None);
         }
         let state_version = self.store.state_versions()?.last().map_or(0, |row| row.number);
+        // The brief as it stands as the prose is kept, whoever wrote it: what
+        // the scene's staleness is measured from. (D-014, TEXT-004)
+        let brief = self.brief(&scene)?.map(|brief| brief.text()).unwrap_or_default();
+        let fingerprint = if brief.is_empty() {
+            String::new()
+        } else {
+            compile::fingerprint(&brief)
+        };
         self.change(|recorder, world| {
             let current = built_in_field(world, "scene", "current")?;
             let row = recorder.store().insert_version(&NewVersion {
@@ -219,8 +228,8 @@ impl Story {
                 writer,
                 name,
                 state_version,
-                brief: "",
-                fingerprint: "",
+                brief: &brief,
+                fingerprint: &fingerprint,
                 based_on: world.text(&scene, "current").map(Id::new).as_ref(),
                 words: count_words(&text),
                 tokens_in: 0,
@@ -231,6 +240,30 @@ impl Story {
             let label = format!("version {} of {}", row.number, world.name(&scene));
             Ok((Some(row), label))
         })
+    }
+
+    /// The brief a writer would be given for a scene now: `target` is the
+    /// scene or an event it tells. `None` when it is not in the book.
+    /// (GEN-002)
+    pub fn brief(&mut self, target: &Id) -> Result<Option<Brief>, String> {
+        let world = self.world()?;
+        let book = compile::Book::new(&world);
+        let Some(at) = book.position(target) else {
+            return Ok(None);
+        };
+        let before = match at.checked_sub(1).and_then(|before| book.scenes().get(before)) {
+            Some(slot) => self.current_text(&world, slot)?,
+            None => None,
+        };
+        Ok(book.brief(at, before.as_deref()))
+    }
+
+    /// The text of a scene's current version, found from its slot.
+    fn current_text(&self, world: &World, slot: &plot::Slot) -> Result<Option<String>, String> {
+        match slot.scene.as_ref().and_then(|scene| world.text(scene, "current")) {
+            Some(current) => self.store.version_text(&Id::new(current)),
+            None => Ok(None),
+        }
     }
 
     /// The current version of a scene's prose and its text, if it has one.
@@ -334,7 +367,9 @@ impl Story {
         })
     }
 
-    /// The book's scenes in reading order, each with its current version.
+    /// The book's scenes in reading order, each with its current version
+    /// and, if the brief it would get now differs from the one it was
+    /// written from, how. (TEXT-004)
     pub fn scene_lines(&mut self) -> Result<Vec<SceneLine>, String> {
         let world = self.world()?;
         let mut versions: HashMap<Id, VersionRow> = self
@@ -343,18 +378,36 @@ impl Story {
             .into_iter()
             .map(|row| (row.id.clone(), row))
             .collect();
-        let told = plot::telling(&world);
-        Ok(plot::scenes(&world, &told)
-            .into_iter()
-            .map(|slot| {
-                let version = slot
-                    .scene
-                    .as_ref()
-                    .and_then(|scene| world.text(scene, "current"))
-                    .and_then(|current| versions.remove(&Id::new(current)));
-                SceneLine { slot, version }
-            })
-            .collect())
+        let book = compile::Book::new(&world);
+        let mut lines: Vec<SceneLine> = Vec::new();
+        for (at, slot) in book.scenes().iter().enumerate() {
+            let version = slot
+                .scene
+                .as_ref()
+                .and_then(|scene| world.text(scene, "current"))
+                .and_then(|current| versions.remove(&Id::new(current)));
+            let mut stale = Vec::new();
+            // A version kept before storypnt kept briefs has nothing to be
+            // measured against, so it is never called stale.
+            if let Some(version) = version.as_ref().filter(|version| !version.fingerprint.is_empty()) {
+                let before = match lines.last().and_then(|line| line.version.as_ref()) {
+                    Some(previous) => self.store.version_text(&previous.id)?,
+                    None => None,
+                };
+                if let Some(brief) = book.brief(at, before.as_deref())
+                    && brief.fingerprint() != version.fingerprint
+                {
+                    let kept = self.store.version_brief(&version.id)?.unwrap_or_default();
+                    stale = brief.changes_since(&kept);
+                }
+            }
+            lines.push(SceneLine {
+                slot: slot.clone(),
+                version,
+                stale,
+            });
+        }
+        Ok(lines)
     }
 
     /// Every version of one scene, oldest first.
@@ -374,6 +427,9 @@ pub struct SceneLine {
     pub slot: plot::Slot,
     /// Its current prose, if it has any yet.
     pub version: Option<VersionRow>,
+    /// How the scene's brief has changed since its current version was
+    /// written: empty unless the scene is stale.
+    pub stale: Vec<Change>,
 }
 
 /// One difference between two pictures, in words.

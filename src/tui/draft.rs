@@ -53,6 +53,8 @@ pub struct DraftPane {
     height: usize,
     /// The cursor is in the pane on the right, reading.
     pub reading: bool,
+    /// The pane on the right shows a scene's brief, not its prose.
+    pub brief: bool,
     pub pager: Pager,
     /// What the pager was last loaded for, so it is read again only when
     /// the cursor moves to something else or the story changes.
@@ -72,6 +74,7 @@ impl DraftPane {
             top: 0,
             height: 0,
             reading: false,
+            brief: false,
             pager: Pager::default(),
             paged: None,
         };
@@ -389,8 +392,12 @@ impl DraftPane {
 
     /// Where a scene stands: `planned` (no prose yet), `drafted` (a model
     /// or agent wrote the current version), `edited` (the author did), or
-    /// `final` (the author is done with it).
+    /// `final` (the author is done with it); and `STALE` over any of them
+    /// when its brief has changed since its prose was written. (TEXT-004)
     pub fn status(&self, scene: &SceneLine) -> &'static str {
+        if !scene.stale.is_empty() {
+            return "STALE";
+        }
         if scene.slot.scene.as_ref().is_some_and(|id| self.world.flag(id, "final")) {
             return "final";
         }
@@ -518,6 +525,7 @@ impl DraftPane {
                     let colour = match status {
                         "planned" => theme.overlay,
                         "final" => theme.green,
+                        "STALE" => theme.peach,
                         _ => theme.subtext,
                     };
                     buf.set_stringn(sx, y, status, status_width, Style::new().fg(colour));

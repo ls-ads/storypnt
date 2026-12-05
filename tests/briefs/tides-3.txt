@@ -1,0 +1,96 @@
+# HOW TO WRITE IT
+Write the prose of one scene of this book, and only the prose: no title, no heading, nothing before or after it.
+The text may carry these marks and no others: *words* for emphasis; a line holding only *** for a break inside the scene; > at the start of each line of a quoted block, such as a letter or a sign; | at the start of each line of verse.
+What follows is guidance for you, and none of it is shown to the reader: the names and numbers of settings never reach the page, and nor does anything the reader is not yet to learn.
+Nobody knows a name before it has been given: people meeting for the first time do not use each other's names.
+
+# THE STORY
+title: Tides
+logline: A lighthouse keeper holds on to her light while the town sells it off.
+premise (for you, not the page: it may give away what the reader has yet to learn):
+    Mira keeps the light at Gull Head.
+    Oswin forged the letter that closes it.
+genre: quiet historical
+point of view: close third
+tense: past
+spelling: English (UK)
+themes: what is owed, pride
+length of the book: about 3,000 words
+
+# STYLE
+Each setting: its number on its scale, then what that means.
+pace 4 (0–10): steady
+dialogue 3 (0–10): sparing
+sentences: about 14 words each, most within 6 of that
+paragraphs: about 4 sentences each
+never use: "heart pounded"; "little did"
+from the author: Keep the sea in every scene.
+
+# THE WORLD
+The tide law
+  sort: law
+  details:
+    Nobody crosses the flats after the second bell.
+
+# PEOPLE IN THIS SCENE
+Pell
+  role: minor
+  pronouns: she
+  age: 15
+Mira Castellan
+  role: protagonist
+  pronouns: she
+  age: 34
+  voice (a manner to catch, never lines to copy): clipped; never apologises
+  want: to keep the light
+  fear: deep water
+  agency 7 (0–10): makes things happen
+  warmth 5 (0–10): friendly enough (since "The stair gives way")
+
+# PLACES
+The lighthouse
+  smells: lamp oil and salt
+
+# THINGS
+The ledger
+  what: the keeper's book of every night's oil
+  held by: Mira Castellan
+
+# THIS SCENE
+where in the book: scene 3 of 3, in the chapter "Low Water" of the part "Spring"
+length: about 834 words
+paragraphs in this scene: about 3 sentences each
+
+# THE EVENTS, IN ORDER
+1. Pell finds the ledger
+  where: The lighthouse
+  who: Pell, Mira Castellan
+  magnitude 4 (0–10): notable
+
+# WHO KNOWS WHAT
+- The stair is rotten
+  Mira Castellan knows it (saw it).
+  Not known to: Pell.
+  The reader already knows it.
+- The Board sent the letter (untrue)
+  Mira Castellan believes it, wrongly.
+  It is not so: the narration never tells it as true, though it may show the belief.
+
+# TECHNIQUES AT WORK
+- The forged letter: paid off in this scene
+  kind: dramatic irony
+  about: The letter is forged
+  intensity 7 (0–10): strong
+  subtlety 5 (0–10): deft
+
+# LIMITS ON WHAT IS SHOWN
+Each line is the most the prose may show here, never something it has to show.
+- sex at most 3 (on page, not explicit), set on the story; held to 1 (kissing), for the reason below
+- violence at most 3 (graphic), set on the story; held to 2 (on page, not graphic) by the ceiling on the story
+- Sexual content: nothing beyond kissing in this scene, because not everyone in it is recorded as an adult: Pell.
+Subjects some readers like to be warned about, and how each is handled:
+- death of a parent: only mentioned, in "Pell finds the ledger"
+
+# BEFORE THIS SCENE
+The scene before told: "Oswin lies about the letter".
+Since then, off the page and to be reported: "The storm passes".

@@ -1,5 +1,6 @@
 //! The Draft view's keys: the manuscript tree on the left, the scene under
-//! the cursor to read on the right. (TEXT-001, EDIT-002)
+//! the cursor to read on the right, or its brief. (TEXT-001, TEXT-004,
+//! EDIT-002, GEN-002)
 
 use ratatui::crossterm::event::KeyCode;
 
@@ -13,13 +14,16 @@ use crate::world::thousands;
 pub(super) const HELP_DRAFT: &str = "\
 The manuscript: parts, chapters and scenes, with words against targets.
 A scene is planned (no prose yet), drafted (a model or agent wrote it),
-edited (you wrote it) or final.
+edited (you wrote it) or final; STALE when its brief has changed since
+its prose was written, and the pane on the right says what changed.
 
   j  k             down, up; on the right, scroll
   l  h             open a part or chapter, or step in; step out, or fold
   Enter            read the scene on the right; on a chapter, fold it
   Tab              the other pane
   e                write the scene in your editor: saving makes a version
+  b                the brief: what a writer is told for the scene; b again
+                   goes back to the prose
   v                the scene's versions: Enter makes one current
   s                mark the scene final, or not
   J  K             on a part or chapter: move it later, earlier
@@ -32,6 +36,7 @@ impl App {
                 KeyCode::Tab | KeyCode::BackTab | KeyCode::Char('h') | KeyCode::Left => self.draft.reading = false,
                 KeyCode::Char('e') => self.edit_scene(),
                 KeyCode::Char('y') => self.copy_scene(),
+                KeyCode::Char('b') => self.toggle_brief(),
                 _ => {}
             }
             return;
@@ -51,6 +56,7 @@ impl App {
             },
             KeyCode::Tab | KeyCode::BackTab => self.draft_read(),
             KeyCode::Char('e') => self.edit_scene(),
+            KeyCode::Char('b') => self.toggle_brief(),
             KeyCode::Char('v') => self.scene_versions(),
             KeyCode::Char('s') => self.toggle_final(),
             KeyCode::Char('J') => self.move_book_object(times as i64),
@@ -70,18 +76,56 @@ impl App {
         self.draft.reading = true;
     }
 
+    /// `b`: the pane on the right shows the brief for each scene, or the
+    /// prose again.
+    fn toggle_brief(&mut self) {
+        self.draft.brief = !self.draft.brief;
+        self.draft.paged = None;
+        self.load_pager();
+        if self.draft.brief && self.draft.scene().is_none() {
+            self.say("on a scene, the pane on the right shows its brief");
+        }
+    }
+
     /// Fill the pane on the right for what the cursor is on: a scene's
-    /// current prose, or a part's or chapter's summary.
+    /// current prose or its brief, or a part's or chapter's summary.
     pub(super) fn load_pager(&mut self) {
         let Some(row) = self.draft.row().cloned() else { return };
         if self.draft.paged.as_ref() == Some(&row) {
             return;
         }
+        if self.draft.brief
+            && matches!(row, Row::Scene(..))
+            && let Some(target) = self.draft.scene().and_then(|scene| scene.slot.id().cloned())
+        {
+            let (text, footer) = match self.story.brief(&target) {
+                Ok(Some(brief)) => {
+                    let text = brief.text();
+                    let footer = format!(
+                        "the brief · {} words · b shows the prose",
+                        thousands(crate::tools::count_words(&text))
+                    );
+                    (text, footer)
+                }
+                Ok(None) => (String::new(), "this scene has no brief".to_string()),
+                Err(error) => (String::new(), error),
+            };
+            self.draft.pager.load_plain(text, footer);
+            self.draft.paged = Some(row);
+            return;
+        }
+        let mut note = String::new();
         let (text, footer) = match &row {
             Row::Scene(..) => {
                 let Some(scene) = self.draft.scene().cloned() else {
                     return;
                 };
+                if let Some(first) = scene.stale.first() {
+                    note = match scene.stale.len() {
+                        1 => format!("stale: {}", first.summary()),
+                        n => format!("stale: {} · and {} more · b shows the brief", first.summary(), n - 1),
+                    };
+                }
                 let target = scene.slot.id().cloned();
                 let prose = match &target {
                     Some(target) => self.story.prose(target),
@@ -118,6 +162,7 @@ impl App {
             _ => (String::new(), String::new()),
         };
         self.draft.pager.load(text, footer);
+        self.draft.pager.note = note;
         self.draft.paged = Some(row);
     }
 

@@ -1410,7 +1410,10 @@ fn a_scene_is_written_in_the_editor_read_in_the_pane_and_kept_as_versions() {
     assert_eq!(session.app.view(), View::Draft);
     assert!(session.lists("scenes in no chapter"));
     session.keys("jj");
-    assert_eq!(session.status(), "Enter read · e write · v versions · s final · ? keys");
+    assert_eq!(
+        session.status(),
+        "Enter read · e write · b brief · v versions · s final · ? keys"
+    );
     assert!(session.shows("Not written yet."));
     assert!(session.line("1 The stair gives way").contains("planned"));
 
@@ -1430,7 +1433,7 @@ fn a_scene_is_written_in_the_editor_read_in_the_pane_and_kept_as_versions() {
     session.keys("\n");
     assert_eq!(
         session.status(),
-        "j k scroll · e edit in your editor · Tab back · ? keys"
+        "j k scroll · e edit in your editor · b brief · Tab back · ? keys"
     );
     session.keys("e");
     session.write_in_editor("The stair gave way under her, and she fell.\n");
@@ -1534,7 +1537,10 @@ fn the_draft_shows_word_targets_shares_of_them_and_where_they_do_not_add_up() {
         "targets below: 1,000 words short · J K move · Enter fold · ? keys"
     );
     session.keys("j");
-    assert_eq!(session.status(), "Enter read · e write · v versions · s final · ? keys");
+    assert_eq!(
+        session.status(),
+        "Enter read · e write · b brief · v versions · s final · ? keys"
+    );
 }
 
 #[test]
@@ -1571,6 +1577,64 @@ fn a_prose_field_and_a_definition_are_written_in_the_editor() {
     let renamed = request.text.replace("plural: Places", "plural: Locations");
     session.app.edited(request, Ok(renamed));
     assert!(session.line("Locations").contains(" 1 "));
+}
+
+#[test]
+fn b_shows_the_brief_and_a_stale_scene_says_what_changed() {
+    let mut session = Session::made(|story| {
+        let world = story.world().unwrap();
+        let character = world.kind_by_key("character").unwrap().id.clone();
+        let event = world.kind_by_key("event").unwrap().id.clone();
+        let who = world.field_by_key(&event, "who").unwrap().id.clone();
+        story.add_object(&character, "Mira Castellan").unwrap();
+        let fall = story.add_event_near(None, true, "The stair gives way").unwrap();
+        story.set_text(&fall, &who, Side::Both, "Mira Castellan").unwrap();
+        story
+            .save_prose(&fall, "The stair gave way under her.", AUTHOR, "")
+            .unwrap();
+    });
+    session.keys("gtgtjj");
+    assert!(session.line("1 The stair gives way").contains("edited"));
+    assert_eq!(
+        session.status(),
+        "Enter read · e write · b brief · v versions · s final · ? keys"
+    );
+
+    // b: the brief, line by line, headings without their marks.
+    session.keys("b");
+    assert!(session.lists("HOW TO WRITE IT"));
+    assert!(session.shows("the brief · "));
+    // Read on the right, it scrolls to its end like prose.
+    session.keys("	G");
+    assert!(session.lists("THE EVENTS, IN ORDER"), "{:#?}", session.screen());
+    session.keys("	");
+    assert!(!session.shows("The stair gave way under her."));
+    session.keys("b");
+    assert!(session.shows("The stair gave way under her."));
+
+    // An agent changes what Mira wants, which her scene's brief reads.
+    let mut agent = Story::open(&session.path).unwrap();
+    let world = agent.world().unwrap();
+    let character = world.kind_by_key("character").unwrap().id.clone();
+    let want = world.field_by_key(&character, "want").unwrap().id.clone();
+    let mira = world.objects_of(&character).next().unwrap().id.clone();
+    agent.set_text(&mira, &want, Side::Both, "to keep the light").unwrap();
+    agent.close().unwrap();
+    session.keys("k");
+    session.keys("j");
+    assert!(session.line("1 The stair gives way").contains("STALE"));
+    // Why, under the prose, wrapped to the pane.
+    let screen = session.screen().join(
+        "
+",
+    );
+    assert!(screen.contains("stale: people in this scene:"), "{screen}");
+    assert!(screen.contains("Mira Castellan: want: to keep"), "{screen}");
+
+    // Undo takes the change back, and the scene is fresh again.
+    session.keys("u");
+    assert!(session.line("1 The stair gives way").contains("edited"));
+    assert!(!session.shows("stale:"));
 }
 
 // ---- the author's own fields and kinds (D-031) ----

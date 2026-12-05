@@ -283,8 +283,11 @@ impl App {
     }
 
     fn draft_hint(&self) -> String {
+        if self.draft.reading && self.draft.brief {
+            return "j k scroll · b the prose · Tab back · ? keys".to_string();
+        }
         if self.draft.reading {
-            return "j k scroll · e edit in your editor · Tab back · ? keys".to_string();
+            return "j k scroll · e edit in your editor · b brief · Tab back · ? keys".to_string();
         }
         let movable = matches!(
             self.draft.row(),
@@ -303,7 +306,10 @@ impl App {
             return format!("targets below: {} words {way} · {keys}", thousands(amount));
         }
         match self.draft.row() {
-            Some(DraftRow::Scene(..)) => "Enter read · e write · v versions · s final · ? keys".to_string(),
+            Some(DraftRow::Scene(..)) if self.draft.brief => {
+                "Enter read · b the prose · e write · v versions · ? keys".to_string()
+            }
+            Some(DraftRow::Scene(..)) => "Enter read · e write · b brief · v versions · s final · ? keys".to_string(),
             _ if movable => "J K move · Enter fold · l h open, close · ? keys".to_string(),
             _ => "j k move · ? keys".to_string(),
         }

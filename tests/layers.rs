@@ -82,3 +82,31 @@ fn only_the_store_speaks_sql() {
         }
     }
 }
+
+/// A brief is worked out from the story alone (D-016): the compiler opens no
+/// file, reads no clock, runs nothing and asks nothing of the store, so one
+/// story always gives one brief and the golden tests can pin it down.
+#[test]
+fn the_brief_compiler_reads_nothing_but_the_story() {
+    let sources = sources();
+    let (_, source) = sources
+        .iter()
+        .find(|(name, _)| name == "compile.rs")
+        .expect("compile.rs was not found");
+    for line in code(source) {
+        for reach in [
+            "std::fs",
+            "std::io",
+            "std::env",
+            "std::process",
+            "std::time",
+            "SystemTime",
+            "Instant",
+            "crate::store",
+            "crate::tools",
+            "rand::",
+        ] {
+            assert!(!line.contains(reach), "compile.rs reaches past the story: {line}");
+        }
+    }
+}

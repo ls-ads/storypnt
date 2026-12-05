@@ -179,7 +179,9 @@ CREATE TABLE edit (
 -- removed (D-014); which one is current is the scene's `current` value,
 -- so undo reaches it like any other change.
 --   writer:   author, model or agent; name says which model or agent.
---   brief:    what the writer was given, word for word ('' for the author).
+--   brief:    the scene's brief when the version was made, word for word:
+--             what a model or agent was given, and for the author's own
+--             what they would have been ('' if made before briefs were).
 --   fingerprint: of the brief, to tell when a scene has gone stale.
 --   based_on: the version this one was made from, if any.
 --   cost:     what it cost, in millionths of a dollar.

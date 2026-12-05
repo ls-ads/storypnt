@@ -3,6 +3,9 @@
 //! in italics, a quoted block set in, verse kept line by line and a scene
 //! break centred. Nothing here edits; `e` hands the text to the author's
 //! editor. (EDIT-001)
+//!
+//! A brief is read here too, line by line as written rather than as prose:
+//! its lines and indents carry its shape. (GEN-002)
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -15,8 +18,12 @@ use crate::prose::{self, Block, Span};
 #[derive(Default)]
 pub struct Pager {
     text: String,
+    /// The text is read line by line as written, not as prose.
+    plain: bool,
     /// A line under the text: which version this is, and its length.
     pub footer: String,
+    /// A line above the footer, in a warning colour: why a scene is stale.
+    pub note: String,
     /// The first line drawn.
     top: usize,
     /// How many lines fitted when last drawn, and how many there were.
@@ -25,13 +32,22 @@ pub struct Pager {
 }
 
 impl Pager {
-    /// Show `text`. The place read to is kept when it is the same text.
+    /// Show `text` as prose. The place read to is kept when it is the
+    /// same text.
     pub fn load(&mut self, text: String, footer: String) {
         if text != self.text {
             self.top = 0;
         }
         self.text = text;
+        self.plain = false;
         self.footer = footer;
+        self.note = String::new();
+    }
+
+    /// Show `text` line by line as it is written: a brief.
+    pub fn load_plain(&mut self, text: String, footer: String) {
+        self.load(text, footer);
+        self.plain = true;
     }
 
     pub fn is_empty(&self) -> bool {
@@ -47,9 +63,11 @@ impl Pager {
         self.top = self.top.saturating_add_signed(delta).min(last);
     }
 
+    /// Put `line` at the top, or the end of the text if it is past it:
+    /// `G` asks for the last line as the largest number there is.
     pub fn go_to(&mut self, line: usize) {
-        self.top = 0;
-        self.scroll(line as isize);
+        let last = self.total.saturating_sub(self.height.max(1));
+        self.top = line.min(last);
     }
 
     pub fn half_page(&self) -> isize {
@@ -61,7 +79,21 @@ impl Pager {
             return;
         }
         let room = area.width.saturating_sub(2) as usize;
-        let footer_lines = usize::from(!self.footer.is_empty() && area.height > 2) * 2;
+        // Under the text, after a blank line: the note, wrapped to three
+        // lines at most, then the footer.
+        let mut below: Vec<(String, _)> = lay_out_plain(&self.note, room)
+            .into_iter()
+            .take(NOTE_LINES)
+            .map(|line| (line.runs.into_iter().map(|(words, _)| words).collect(), theme.peach))
+            .collect();
+        if !self.footer.is_empty() {
+            below.push((self.footer.clone(), theme.overlay));
+        }
+        let footer_lines = if !below.is_empty() && area.height as usize > below.len() + 1 {
+            below.len() + 1
+        } else {
+            0
+        };
         let height = (area.height as usize).saturating_sub(footer_lines);
         if self.is_empty() {
             buf.set_stringn(
@@ -72,7 +104,11 @@ impl Pager {
                 Style::new().fg(theme.overlay),
             );
         } else {
-            let lines = lay_out(&self.text, room);
+            let lines = if self.plain {
+                lay_out_plain(&self.text, room)
+            } else {
+                lay_out(&self.text, room)
+            };
             self.total = lines.len();
             self.height = height;
             self.top = self.top.min(self.total.saturating_sub(height.max(1)));
@@ -82,11 +118,17 @@ impl Pager {
                     Set::Quoted => theme.subtext,
                     Set::Break => theme.overlay,
                     Set::Plain => theme.text,
+                    Set::Heading => theme.blue,
                 };
                 let mut x = area.x + 1 + line.indent as u16;
                 for (words, emphasis) in &line.runs {
                     let left = (area.x + 1 + room as u16).saturating_sub(x) as usize;
                     let style = Style::new().fg(colour);
+                    let style = if line.set == Set::Heading {
+                        style.add_modifier(Modifier::BOLD)
+                    } else {
+                        style
+                    };
                     let style = if *emphasis {
                         style.add_modifier(Modifier::ITALIC)
                     } else {
@@ -97,9 +139,11 @@ impl Pager {
             }
         }
         if footer_lines > 0 {
-            let y = area.bottom() - 1;
-            let shown = text::fit(&text::clean(&self.footer, 400), room);
-            buf.set_stringn(area.x + 1, y, shown, room, Style::new().fg(theme.overlay));
+            for (n, (line, colour)) in below.iter().enumerate() {
+                let y = area.bottom() - (below.len() - n) as u16;
+                let shown = text::fit(&text::clean(line, 400), room);
+                buf.set_stringn(area.x + 1, y, shown, room, Style::new().fg(*colour));
+            }
         }
     }
 }
@@ -112,6 +156,8 @@ pub enum Set {
     Quoted,
     /// A scene break.
     Break,
+    /// A heading in a brief.
+    Heading,
 }
 
 /// One line as the pane shows it.
@@ -133,6 +179,9 @@ impl Shown {
         }
     }
 }
+
+/// The most lines a note under the text may take.
+const NOTE_LINES: usize = 3;
 
 /// How far a quoted block and verse are set in.
 const QUOTE_INDENT: usize = 4;
@@ -185,6 +234,34 @@ pub fn lay_out(text: &str, width: usize) -> Vec<Shown> {
                 });
             }
         }
+    }
+    lines
+}
+
+/// `text` line by line as written, for a brief: each line kept and wrapped
+/// at spaces, what wraps set in under the line's own start, and a line
+/// starting `# ` shown as a heading without its mark. Nothing is read as
+/// emphasis: a brief shows the marks it describes.
+pub fn lay_out_plain(text: &str, width: usize) -> Vec<Shown> {
+    let width = width.max(1);
+    let mut lines = Vec::new();
+    for line in text.lines() {
+        let line = text::clean(line, usize::MAX);
+        let (line, set) = match line.strip_prefix("# ") {
+            Some(heading) => (heading.to_string(), Set::Heading),
+            None => (line, Set::Plain),
+        };
+        let words = line.trim_start();
+        if words.is_empty() {
+            lines.push(Shown::blank());
+            continue;
+        }
+        let indent = (line.len() - words.len()).min(width / 2);
+        let spans = [Span {
+            text: words.to_string(),
+            emphasis: false,
+        }];
+        lines.extend(fill(&spans, width, indent, set));
     }
     lines
 }
@@ -330,6 +407,25 @@ mod tests {
         assert_eq!((lines[2].indent, lines[2].set), (QUOTE_INDENT, Set::Quoted));
         assert_eq!((lines[4].indent, lines[4].set), ((30 - 9) / 2, Set::Break));
         assert_eq!(lines[6].indent, VERSE_INDENT);
+    }
+
+    #[test]
+    fn a_brief_keeps_its_lines_and_indents_and_shows_no_marks() {
+        let text = "# THE STORY\ntitle: Tides\n\nMira\n  voice: short; *never* says sorry";
+        let lines = lay_out_plain(text, 24);
+        assert_eq!(
+            words_of(&lines),
+            [
+                "THE STORY",
+                "title: Tides",
+                "",
+                "Mira",
+                "voice: short; *never*",
+                "says sorry"
+            ]
+        );
+        assert_eq!(lines[0].set, Set::Heading);
+        assert_eq!((lines[4].indent, lines[5].indent), (2, 2));
     }
 
     #[test]

@@ -1,0 +1,106 @@
+# HOW TO WRITE IT
+Write the prose of one scene of this book, and only the prose: no title, no heading, nothing before or after it.
+The text may carry these marks and no others: *words* for emphasis; a line holding only *** for a break inside the scene; > at the start of each line of a quoted block, such as a letter or a sign; | at the start of each line of verse.
+What follows is guidance for you, and none of it is shown to the reader: the names and numbers of settings never reach the page, and nor does anything the reader is not yet to learn.
+Nobody knows a name before it has been given: people meeting for the first time do not use each other's names.
+
+# THE STORY
+title: Tides
+logline: A lighthouse keeper holds on to her light while the town sells it off.
+premise (for you, not the page: it may give away what the reader has yet to learn):
+    Mira keeps the light at Gull Head.
+    Oswin forged the letter that closes it.
+genre: quiet historical
+point of view: close third
+tense: past
+spelling: English (UK)
+themes: what is owed, pride
+length of the book: about 3,000 words
+
+# STYLE
+Each setting: its number on its scale, then what that means.
+pace 4 (0–10): steady
+dialogue 3 (0–10): sparing
+sentences: about 14 words each, most within 6 of that
+paragraphs: about 4 sentences each
+never use: "heart pounded"; "little did"
+from the author: Keep the sea in every scene.
+
+# THE WORLD
+The tide law
+  sort: law
+  details:
+    Nobody crosses the flats after the second bell.
+
+# PEOPLE IN THIS SCENE
+Mira Castellan (the point of view)
+  role: protagonist
+  pronouns: she
+  age: 34
+  voice (a manner to catch, never lines to copy): clipped; never apologises
+  want: to keep the light
+  fear: deep water
+  agency 7 (0–10): makes things happen
+  warmth 3 (0–10): wary, lets few in
+Oswin Hale
+  role: ally
+  pronouns: he
+  age: late forties
+  adult: yes
+  honesty 2 (0–10): bends the truth
+
+# BETWEEN THEM
+Mira Castellan and Oswin Hale
+  kind: old friends
+  trust, Mira → Oswin 8 (0–10): a great deal
+  trust, Oswin → Mira 6 (0–10): some
+
+# PLACES
+The Salt Stair
+  sort: a stone stair down the cliff
+  sights: seven landings, the sixth one cracked
+  danger 6 (0–10): risky for the careless
+
+# THINGS
+The ledger
+  what: the keeper's book of every night's oil
+  held by: Mira Castellan
+
+# ARCS
+Mira holds on
+  summary: Mira refuses to let the light go dark
+
+# THIS SCENE
+where in the book: scene 1 of 3, in the chapter "The Letter" of the part "Spring"
+title: The fall
+point of view: Mira Castellan. Keep to what Mira Castellan can see, hear, feel, think or recall: the narration knows no more than Mira Castellan does.
+length: about 1,200 words
+place: The Salt Stair
+time of day: first light
+goal: to reach the boat
+from the author: End on the sound of the stone hitting the water.
+
+# THE EVENTS, IN ORDER
+1. The stair gives way
+  where: The Salt Stair
+  who: Mira Castellan, Oswin Hale
+  arcs: Mira holds on
+  magnitude 6 (0–10): notable
+  tension 7 (0–10): gripping
+  it touches Mira Castellan: worse off by 2; she cannot climb; warmth: +2
+
+# WHO KNOWS WHAT
+- The stair is rotten
+  Mira Castellan knows it (saw it).
+  Not known to: Oswin Hale.
+  The reader learns it here: leave no doubt of it.
+- The letter is forged
+  Oswin Hale knows it.
+  Not known to: Mira Castellan.
+  The reader is not to learn it here, not even by a hint.
+
+# LIMITS ON WHAT IS SHOWN
+Each line is the most the prose may show here, never something it has to show.
+- sex at most 3 (on page, not explicit), set on the story
+- violence at most 3 (graphic), set on the story; held to 2 (on page, not graphic) by the ceiling on the story
+- violence at most 3 (graphic), set on the event "The stair gives way"; held to 2 (on page, not graphic) by the ceiling on the story

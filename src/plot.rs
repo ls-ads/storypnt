@@ -302,6 +302,32 @@ fn sides_of(world: &World, impact: &Id, each_way: bool) -> Vec<Side> {
 /// event that happens no later. Nothing static changes: not a static
 /// character or relationship, nor a field held static. (WORLD-009, D-030)
 pub fn standing(world: &World, object: &Id, event: &Id, telling: &[Id]) -> HashMap<(Id, Side), Standing> {
+    let rank = if world.is_dynamic(object) {
+        story_ranks(world, telling)
+    } else {
+        HashMap::new()
+    };
+    standing_ranked(world, object, event, &rank)
+}
+
+/// Each event's place in story time, for `standing_ranked`.
+pub fn story_ranks(world: &World, telling: &[Id]) -> HashMap<Id, usize> {
+    story_time(world, telling)
+        .into_iter()
+        .enumerate()
+        .map(|(rank, id)| (id, rank))
+        .collect()
+}
+
+/// `standing`, given each event's place in story time already worked out:
+/// for a caller asking about many objects at the same point, as a brief
+/// does, so the order is worked out once and not for every object.
+pub fn standing_ranked(
+    world: &World,
+    object: &Id,
+    event: &Id,
+    rank: &HashMap<Id, usize>,
+) -> HashMap<(Id, Side), Standing> {
     let mut state: HashMap<(Id, Side), Standing> = HashMap::new();
     let Some(found) = world.object(object) else {
         return state;
@@ -318,8 +344,6 @@ pub fn standing(world: &World, object: &Id, event: &Id, telling: &[Id]) -> HashM
     if !world.is_dynamic(object) {
         return state;
     }
-    let order = story_time(world, telling);
-    let rank: HashMap<&Id, usize> = order.iter().enumerate().map(|(rank, id)| (id, rank)).collect();
     let Some(limit) = rank.get(event).copied() else {
         return state;
     };

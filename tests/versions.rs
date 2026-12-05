@@ -185,3 +185,70 @@ fn the_book_lists_its_scenes_in_order_with_their_current_prose() {
 fn words_are_counted_as_a_reader_counts_them() {
     assert_eq!(count_words("Mira's well-worn coat, torn — and the stair."), 7);
 }
+
+/// A scene goes stale when the brief it would be given now differs from the
+/// one kept with its current version, and says what moved. A change its
+/// brief does not read leaves it alone, and undo makes it fresh again.
+/// (TEXT-004, D-014)
+#[test]
+fn a_scene_goes_stale_when_what_its_brief_reads_changes() {
+    let folder = Folder::new();
+    let (mut story, mira, want) = story_with_mira(&folder);
+    let world = story.world().unwrap();
+    let event = world.kind_by_key("event").unwrap().id.clone();
+    let who = world.field_by_key(&event, "who").unwrap().id.clone();
+    let character = world.kind_by_key("character").unwrap().id.clone();
+    let finds = story.add_event_near(None, true, "Mira finds the letter").unwrap();
+    story.set_text(&finds, &who, Side::Both, "Mira Castellan").unwrap();
+    let lies = story.add_event_near(Some(&finds), true, "Oswin lies").unwrap();
+    story
+        .save_prose(&finds, "The letter was in the drawer.", AUTHOR, "")
+        .unwrap();
+    story.save_prose(&lies, "He lied.", AUTHOR, "").unwrap();
+    let stale = |story: &mut Story| -> Vec<Vec<String>> {
+        let lines = story.scene_lines().unwrap();
+        lines
+            .iter()
+            .map(|line| line.stale.iter().map(|change| change.summary()).collect())
+            .collect()
+    };
+    let fresh: Vec<Vec<String>> = vec![vec![], vec![]];
+    assert_eq!(stale(&mut story), fresh);
+    // The brief is kept with the version, whoever wrote it.
+    let (version, _) = story.prose(&finds).unwrap().unwrap();
+    let brief = story.brief(&finds).unwrap().unwrap();
+    assert_eq!(version.fingerprint, brief.fingerprint());
+
+    // Someone in no scene's brief changes nothing.
+    story.add_object(&character, "Bram").unwrap();
+    assert_eq!(stale(&mut story), fresh);
+
+    // What Mira wants is in the first scene's brief, and only there.
+    story.set_text(&mira, &want, Side::Both, "to keep the light").unwrap();
+    let now = stale(&mut story);
+    assert_eq!(
+        now[0],
+        ["people in this scene: Mira Castellan: want: to keep the light"]
+    );
+    assert!(now[1].is_empty());
+
+    // The second scene's brief quotes the end of the first, so rewriting
+    // the first makes the second stale at the seam; the first, written
+    // from its brief as it now stands, is fresh.
+    story
+        .save_prose(&finds, "The letter was not in the drawer.", AUTHOR, "")
+        .unwrap();
+    let now = stale(&mut story);
+    assert!(now[0].is_empty(), "{now:?}");
+    assert_eq!(
+        now[1],
+        ["before this scene: It ended: The letter was not in the drawer."]
+    );
+
+    // Undo puts the first version back: the first is stale again, as it
+    // was, and the seam the second was written from is back.
+    story.undo().unwrap();
+    let now = stale(&mut story);
+    assert_eq!(now[0].len(), 1);
+    assert!(now[1].is_empty(), "{now:?}");
+}
