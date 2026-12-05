@@ -1,7 +1,9 @@
-//! The tools an agent is given. They are few and general, since every
-//! kind is data: one tool lists objects of any kind, one reads any object,
-//! one asks for any change (AGENT-009). They read through `read` and change
-//! the story only by asking the `Agent`, which keeps the rules.
+//! The tools an agent is given: an agent over MCP, and a model the author
+//! talks to in the Run view, alike (GEN-008). They are few and general,
+//! since every kind is data: one tool lists objects of any kind, one reads
+//! any object, one asks for any change (AGENT-009). They read through
+//! `read` and change the story only by asking the `Agent`, which keeps the
+//! rules.
 //!
 //! Every answer is plain text, bounded in size, and a long list comes a
 //! page at a time (AGENT-007). Story text in an answer is marked as the
@@ -12,7 +14,7 @@ use serde_json::{Value as Json, json};
 
 use crate::policy::{Agent, Proposed, asked_from_json};
 
-use super::read;
+mod read;
 
 /// What the agent is told when it connects.
 pub const INSTRUCTIONS: &str = "\

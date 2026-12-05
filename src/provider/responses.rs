@@ -4,10 +4,16 @@
 //! part the input, so every call starts with the same text, which is what
 //! OpenAI's cache keeps without being asked. Nothing is stored at OpenAI
 //! (`store: false`).
+//!
+//! In a talk, the model's turn is said back as the items of output it
+//! sent, and the tools' answers as `function_call_output` items. Since
+//! nothing is stored, its reasoning comes back sealed
+//! (`reasoning.encrypted_content`), to be handed back with the rest.
 
 use serde_json::{Value as Json, json};
 
-use super::{About, Ask, Ending, Format, Got, Key, Model, Reader, Request, Sse, in_path, number};
+use super::talk::arguments;
+use super::{About, Ask, Ending, Format, Got, Key, Model, Reader, Request, Said, Sse, Talk, ToolCall, in_path, number};
 
 pub(super) struct Responses;
 
@@ -25,6 +31,50 @@ impl Format for Responses {
             "instructions": ask.stable,
             "input": ask.varying,
             "max_output_tokens": ask.max_output,
+        });
+        Request {
+            url: format!("{}/responses", model.url),
+            headers: headers(key),
+            body: Some(body),
+        }
+    }
+
+    fn talk(&self, model: &Model, key: Option<&Key>, talk: &Talk) -> Request {
+        let tools: Vec<Json> = talk
+            .tools
+            .iter()
+            .map(|tool| {
+                json!({
+                    "type": "function",
+                    "name": tool.name,
+                    "description": tool.description,
+                    "parameters": tool.schema,
+                    "strict": false,
+                })
+            })
+            .collect();
+        let mut input: Vec<Json> = Vec::new();
+        for said in &talk.said {
+            match said {
+                Said::Author(text) => input.push(json!({"role": "user", "content": text})),
+                Said::Model(turn) => input.extend(turn.as_array().into_iter().flatten().cloned()),
+                Said::Results(results) => {
+                    for result in results {
+                        input
+                            .push(json!({"type": "function_call_output", "call_id": result.id, "output": result.text}));
+                    }
+                }
+            }
+        }
+        let body = json!({
+            "model": model.id,
+            "stream": true,
+            "store": false,
+            "include": ["reasoning.encrypted_content"],
+            "instructions": talk.system,
+            "input": input,
+            "tools": tools,
+            "max_output_tokens": talk.max_output,
         });
         Request {
             url: format!("{}/responses", model.url),
@@ -55,6 +105,8 @@ impl Format for Responses {
 struct Answer {
     /// What the model said instead of writing, if it refused.
     refusal: String,
+    /// The items of output, each once it is whole.
+    items: Vec<Json>,
 }
 
 impl Reader for Answer {
@@ -67,8 +119,26 @@ impl Reader for Answer {
         match kind {
             "response.output_text.delta" => got.text.push_str(text("delta")),
             "response.refusal.delta" => self.refusal.push_str(text("delta")),
+            "response.output_item.done" => {
+                if let Some(item) = data.get("item") {
+                    self.take(item, got);
+                }
+            }
             "response.completed" => {
                 read_usage(&data, got);
+                // A server that sends no item on its own still lists them
+                // all in the finished response.
+                if self.items.is_empty() {
+                    for item in data
+                        .pointer("/response/output")
+                        .and_then(Json::as_array)
+                        .into_iter()
+                        .flatten()
+                    {
+                        self.take(item, got);
+                    }
+                }
+                got.turn = Json::Array(self.items.clone());
                 got.end = Some(match self.refusal.trim() {
                     "" => Ending::Finished,
                     refusal => Ending::Refused(refusal.to_string()),
@@ -103,6 +173,20 @@ impl Reader for Answer {
             _ => {}
         }
         Ok(())
+    }
+}
+
+impl Answer {
+    /// Keep one whole item of output, and the tool it asks for, if any.
+    fn take(&mut self, item: &Json, got: &mut Got) {
+        if item["type"] == "function_call" {
+            got.calls.push(ToolCall {
+                id: item["call_id"].as_str().unwrap_or_default().to_string(),
+                name: item["name"].as_str().unwrap_or_default().to_string(),
+                arguments: arguments(item["arguments"].as_str().unwrap_or_default()),
+            });
+        }
+        self.items.push(item.clone());
     }
 }
 

@@ -60,12 +60,14 @@ fn faces_reach_the_story_only_through_tools() {
     assert!(checked >= 5, "the faces were not found");
 }
 
-/// The agents' face holds a `policy::Agent` and nothing else (D-017,
-/// AGENT-004): a tool that could name a `Story` could step past the rules.
+/// The agents' face, and the tools an agent or a talking model is given,
+/// hold a `policy::Agent` and nothing else (D-017, AGENT-004, GEN-008): a
+/// tool that could name a `Story` could step past the rules.
 #[test]
 fn the_agents_face_reaches_the_story_only_through_policy() {
     let mut checked = 0;
-    for (name, source) in sources().iter().filter(|(name, _)| name.starts_with("mcp/")) {
+    let agents = |name: &str| name.starts_with("mcp/") || name.starts_with("toolbox/");
+    for (name, source) in sources().iter().filter(|(name, _)| agents(name)) {
         checked += 1;
         for line in code(source) {
             for past in [

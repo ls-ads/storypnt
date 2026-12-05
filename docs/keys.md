@@ -176,11 +176,28 @@ a run works, its answer shows under its steps as it arrives.
 | `l` `h` | The steps, the runs. Right and Left do the same. |
 | `Enter` | On a run, its steps. On a step, its scene, in Draft; on the step of a `premise` run, Review. |
 | `r` | Carry on the run under the cursor where it stopped. |
-| `Ctrl-c` | Stop the run at work. The call ends at once, and nothing of the answer it was writing is kept. |
+| `t` | Talk the story over with a model: what the talk sends and may cost shows first. Once a talk is open, say something more in it. |
+| `T` | Read the whole talk. |
+| `Ctrl-c` | Stop the run at work, or the model answering in a talk. The call ends at once, and nothing of the answer it was writing is kept. |
 
 `:run` plans a run by name: `:run book`, `:run stale`, `:run chapter` NAME,
 `:run part` NAME, `:run scene` NAME, or `:run premise` for a starting state
 from the premise. `r` and `R` in Draft plan them too.
+
+## A talk
+
+`t` in Run, or `:talk`, offers a talk with a model in a box over the
+screen: the model and who runs it, what the first call should cost, and
+where the talk stops. Nothing is sent until you press `y`.
+
+| Key | What it does |
+|---|---|
+| `y` | Begin the talk, and open the line for what to say. It must be pressed by itself. |
+| `m` | Offer the talk with the next model set up. |
+| `Esc` | Leave: nothing is sent. `q`, `n` and `Ctrl-c` do the same. |
+
+What you say goes when you press `Enter`, and the answer shows under the
+talk's steps as it comes. [Models](models.md#talk-with-a-model) says more.
 
 ## A run's plan
 
@@ -261,6 +278,7 @@ A colon opens a line at the bottom for a command. `Enter` runs it, and
 | `:files off` | Stop keeping the files in step. The files stay. |
 | `:export` [FORMAT] [FILE] | Write the book, as `storypnt export` does: Markdown, unless a format or the file's ending says otherwise. |
 | `:run` [WHAT] | Plan a model run: `book` (the default), `stale`, `premise`, or `chapter`, `part` or `scene` and a name. The name may be in quotes. |
+| `:talk` [MODEL] [$LIMIT] | Offer to talk the story over with a model: the one named, or the usual one, stopping at the limit named, or at $2. |
 | `:direct` on, or off | Let agents write to this story directly, on this machine only, or make them propose again. |
 | `:world` `:plot` `:draft-view` `:runs` `:review` | Go to that view. `:1` to `:5` do the same. |
 | `:help` | The keys of the pane in focus, as `?` shows them. `:h` does the same. |

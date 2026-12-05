@@ -318,6 +318,14 @@ first, unless `--model NAME` names another. A scene can name its own in
 its `model` field, and a model with `above = violence 3` takes every
 scene whose violence goes past band 3.
 
+You can also talk the story over with a model: `t` in the Run view, or
+`:talk` with a model's name. It reads the story and asks for changes
+through the same tools an agent has, so what it wants changed waits in
+Review. As with a run, a box says what the talk may cost before anything
+is sent, it stops at a limit ($2 unless you name another), and `Ctrl-c`
+stops it answering. See
+[docs/models.md](docs/models.md#talk-with-a-model).
+
 ## Writing prose
 
 A scene is plain text, so any editor will do. storypnt reads a little

@@ -105,6 +105,8 @@ pub(crate) fn call(
         ending,
         sent,
         tools: turn.told(),
+        calls: Vec::new(),
+        turn: Json::Null,
     }
 }
 

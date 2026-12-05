@@ -60,6 +60,12 @@ impl Story {
         self.store.run_steps(seq)
     }
 
+    /// Add a step to a run that grows as it goes, as a talk does: one more
+    /// call, waiting. Gives back its number. (GEN-008)
+    pub fn add_step(&mut self, run: i64, job: &str, scene: &str, model: &str) -> Result<i64, String> {
+        self.store.add_step(run, job, scene, model)
+    }
+
     /// Record how a step ended and what it spent, in the step and the run
     /// together.
     pub fn end_step(&mut self, run: i64, n: i64, end: &StepEnd<'_>) -> Result<(), String> {

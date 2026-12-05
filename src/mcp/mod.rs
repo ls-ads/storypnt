@@ -15,8 +15,6 @@
 //! the protocol, so a note for a person goes to standard error.
 
 mod prompts;
-mod read;
-mod tools;
 
 use std::io::{self, BufRead, Write};
 use std::path::Path;
@@ -24,6 +22,7 @@ use std::path::Path;
 use serde_json::{Value as Json, json};
 
 use crate::policy::{Agent, Trust};
+use crate::toolbox as tools;
 
 /// The 2025 revisions, newest first: a client asking for one of these gets
 /// it, and one asking for anything else gets the newest.

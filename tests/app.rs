@@ -29,14 +29,15 @@ use ratatui::buffer::CellWidth;
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 use ratatui::style::{Color, Modifier};
 use rusqlite::Connection;
-use standin::{Piece, Reply, Standin, answer, data};
+use serde_json::json;
+use standin::{Piece, Reply, Standin, answer, asks_for, data};
 use storypnt::config;
-use storypnt::harness::{self, Report};
+use storypnt::harness::{self, Report, talk};
 use storypnt::model::{Id, Side, Value};
 use storypnt::policy::{Agent, Asked, Target, Trust};
 use storypnt::tools::{AUTHOR, DefinitionTarget, Story};
 use storypnt::tui::theme::Theme;
-use storypnt::tui::{App, EditRequest, Request, View, Work};
+use storypnt::tui::{App, EditRequest, Request, TalkWork, View, Work};
 use storypnt::workcopy::Places;
 
 /// One author at one terminal with one story.
@@ -165,6 +166,7 @@ impl Session {
             Some(Request::Edit(request)) => request,
             Some(Request::Copy(text)) => panic!("asked to copy {text:?}, not to edit"),
             Some(Request::Work(work)) => panic!("asked to set run {} to work, not to edit", work.run),
+            Some(Request::Talk(work)) => panic!("asked to set talk {} to work, not to edit", work.turn.run),
             None => panic!("nothing was handed to the editor"),
         }
     }
@@ -181,6 +183,7 @@ impl Session {
             Some(Request::Copy(text)) => Some(text),
             Some(Request::Edit(_)) => panic!("asked to edit, not to copy"),
             Some(Request::Work(work)) => panic!("asked to set run {} to work, not to copy", work.run),
+            Some(Request::Talk(work)) => panic!("asked to set talk {} to work, not to copy", work.turn.run),
             None => None,
         }
     }
@@ -4393,4 +4396,170 @@ fn review_m_keeps_the_steps_the_author_left_out() {
         "{:#?}",
         session.screen()
     );
+}
+
+// ---- talks with a model (GEN-008, SAFE-003, SAFE-005) ----
+
+/// The turn of a talk the app asked the main loop to set to work.
+fn talk_asked_for(session: &mut Session) -> TalkWork {
+    match session.app.take_request() {
+        Some(Request::Talk(work)) => *work,
+        _ => panic!("no turn of a talk was set to work"),
+    }
+}
+
+/// The lines of the box that offers a talk.
+fn offered(session: &mut Session) -> Vec<String> {
+    let lines = session.boxed("talk about the story?");
+    lines.iter().map(|line| line.trim().to_string()).collect()
+}
+
+/// Take `work`'s turn here, as the main loop's thread would, and hand the
+/// app all it heard, then its end.
+fn take_turn(session: &mut Session, work: TalkWork) {
+    let mut said = work.said;
+    let mut heard = Vec::new();
+    let ended = talk::take_turn(&work.turn, &mut said, Duration::from_secs(5), &mut |told| {
+        heard.push(told)
+    });
+    for told in heard {
+        session.app.on_heard(told);
+    }
+    session.app.talk_over(work.turn.run, said, ended);
+}
+
+#[test]
+fn t_offers_a_talk_and_only_a_y_pressed_by_itself_begins_it() {
+    let standin = Standin::start(vec![
+        asks_for("read", json!({"object": "The stair gives way"})),
+        answer(&["Mira falls ", "six floors."], "stop"),
+    ]);
+    let mut session = with_a_model(&standin);
+    session.keys("gtgtgt");
+    assert_eq!(session.app.view(), View::Run);
+
+    // t: what a talk sends and may cost, open over the screen. Nothing has
+    // gone anywhere.
+    session.keys("t");
+    let offer = offered(&mut session);
+    assert!(offer[0].starts_with("With local: llama3.3"), "{offer:#?}");
+    assert!(offer.contains(&"It runs on this machine: nothing you say leaves it.".to_string()));
+    assert!(offer.contains(&"What the model asks to change waits in Review.".to_string()));
+    session.keys("\x1b");
+    assert_eq!(session.status(), "no talk begun: nothing was sent");
+
+    // A y that arrives with other keys is pasted text, not an answer.
+    session.keys("t");
+    session.burst("yes");
+    assert_eq!(
+        session.status(),
+        "only a y pressed by itself begins a talk; ignored the 2 keys that came with y"
+    );
+    assert!(session.app.take_request().is_none());
+
+    // y: the talk begins, as a run of its own, and asks what to say.
+    session.keys("y");
+    assert!(session.shows("say to local:"), "{:#?}", session.screen());
+    assert!(session.line("1  talk with").contains("open"));
+    assert!(standin.requests().is_empty());
+    session.keys("What happens on the stair?\n");
+    let work = talk_asked_for(&mut session);
+    assert_eq!(work.turn.words, "What happens on the stair?");
+    assert!(session.shows("talk with local · answering"));
+    assert_eq!(session.right(), "talk 1");
+    session.keys("t");
+    assert_eq!(session.status(), "local is answering: Ctrl-c stops it");
+
+    // The answer, under the talk's steps, with the tool the model used.
+    take_turn(&mut session, work);
+    assert_eq!(session.status(), "answered · t says more · T reads the whole talk");
+    assert_eq!(standin.requests().len(), 2);
+    for shown in [
+        "you: What happens on the stair?",
+        "· read The stair gives way",
+        "Mira falls six floors.",
+    ] {
+        assert!(session.shows(shown), "{shown}: {:#?}", session.screen());
+    }
+    assert!(session.lists("used read"));
+    assert!(session.lists("answered"));
+
+    // T: the whole talk, to read back.
+    session.keys("T");
+    let read = session.boxed("talk 1 with local");
+    assert!(
+        read.iter().any(|line| line.contains("Mira falls six floors.")),
+        "{read:#?}"
+    );
+    session.keys("\x1b");
+
+    // t again says more in the same talk.
+    session.keys("t");
+    assert!(session.shows("say to local:"));
+}
+
+#[test]
+fn ctrl_c_stops_the_model_answering_in_a_talk() {
+    let standin = Standin::start(vec![Reply::Stream(vec![Piece::Silent])]);
+    let mut session = with_a_model(&standin);
+    session.keys("gtgtgtty");
+    session.keys("Hello?\n");
+    let work = talk_asked_for(&mut session);
+    let stop = work.turn.stop.clone();
+    session.ctrl('c');
+    assert_eq!(session.status(), "stopping run 1: the call in flight ends now");
+    assert!(stop.pulled());
+    take_turn(&mut session, work);
+    assert_eq!(session.status(), "talk 1 stopped: you stopped it");
+    assert!(session.shows("(stopped: you stopped it)"), "{:#?}", session.screen());
+    // The talk is still open: what was said stays said.
+    session.keys("t");
+    assert!(session.shows("say to local:"));
+}
+
+#[test]
+fn an_agent_program_is_not_talked_with_in_the_run_view() {
+    let standin = Standin::start(Vec::new());
+    let mut session = with_a_model(&standin);
+    let ini = "[sub]\napi = agent\ncommand = claude-agent-acp\n";
+    session.app.using_models(config::models(&config::parse(ini)).unwrap());
+    session.keys("gtgtgtt");
+    assert!(session.status().contains("storypnt mcp"), "{}", session.status());
+    assert!(!session.shows("talk about the story?"));
+    session.keys(":talk sub\n");
+    assert!(
+        session.status().starts_with("sub is an agent program"),
+        "{}",
+        session.status()
+    );
+}
+
+#[test]
+fn talk_names_the_model_and_the_limit() {
+    let standin = Standin::start(Vec::new());
+    let mut session = with_a_model(&standin);
+    let ini = format!(
+        "[local]\napi = compatible\nmodel = llama3.3\nurl = {0}/v1\n\n[far]\napi = compatible\nmodel = qwen3\nurl = https://models.example.com/v1\nprice_in = 1\nprice_out = 2\n",
+        standin.url
+    );
+    session.app.using_models(config::models(&config::parse(&ini)).unwrap());
+    session.keys(":talk far $5\n");
+    let offer = offered(&mut session);
+    assert!(offer[0].starts_with("With far: qwen3"), "{offer:#?}");
+    assert!(
+        offer.contains(&"The talk stops at 1,000,000 tokens or $5.00, whichever comes first.".to_string()),
+        "{offer:#?}"
+    );
+    // m: the next model that can be given tools.
+    session.keys("m");
+    assert!(offered(&mut session)[0].starts_with("With local: llama3.3"));
+    session.keys("\x1b");
+    session.keys(":talk far $five\n");
+    assert_eq!(
+        session.status(),
+        "$five is not an amount of dollars: :talk MODEL $2 holds a talk to $2"
+    );
+    session.keys(":talk nobody\n");
+    assert_eq!(session.status(), "providers.ini sets up no model called nobody");
+    assert!(standin.requests().is_empty());
 }

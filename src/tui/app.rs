@@ -21,6 +21,7 @@ mod marks;
 mod plot;
 mod review;
 mod run;
+mod talk;
 mod world;
 
 use std::collections::{HashMap, VecDeque};
@@ -38,6 +39,7 @@ use super::plan_box::PlanBox;
 use super::plot::PlotPane;
 use super::review::ReviewPane;
 use super::run::RunPane;
+use super::talk::TalkBox;
 use super::text;
 use super::theme::Theme;
 use crate::config::Configured;
@@ -48,6 +50,7 @@ use crate::workcopy::{Places, WorkingCopy};
 use crate::world::{World, thousands};
 
 pub use run::Work;
+pub use talk::TalkWork;
 use world::{Focus, WorldView};
 
 /// The most digits a count may have. Five is already more lines than fit.
@@ -100,6 +103,8 @@ pub enum Request {
     Copy(String),
     /// Set a run to work on a thread of its own. (PERF-002)
     Work(Work),
+    /// Set a turn of a talk to work on a thread of its own. (GEN-008)
+    Talk(Box<TalkWork>),
 }
 
 /// Text to open in the author's editor, and what to do with what comes back.
@@ -237,6 +242,9 @@ enum Goal {
         proposal: Id,
         n: usize,
     },
+    // ---- Run ----
+    /// What the author says to the model in the talk open here.
+    Talk,
 }
 
 struct Prompt {
@@ -260,6 +268,8 @@ pub struct App {
     run: RunPane,
     /// A run's plan, open for the author's yes. (SAFE-003)
     plan_box: Option<PlanBox>,
+    /// A talk offered, open for the author's yes. (SAFE-003, GEN-008)
+    talk_box: Option<TalkBox>,
     /// The models a test gives, to plan with instead of `providers.ini`.
     models_given: Option<Vec<Configured>>,
     /// The models set up, with what their vendors said of them, asked once
@@ -334,6 +344,7 @@ impl App {
             review: ReviewPane::default(),
             run: RunPane::default(),
             plan_box: None,
+            talk_box: None,
             models_given: None,
             said: Vec::new(),
             quit_after_run: false,
@@ -690,6 +701,9 @@ impl App {
         if self.plan_box.is_some() {
             return self.on_plan_key(key);
         }
+        if self.talk_box.is_some() {
+            return self.on_talk_box_key(key);
+        }
         if let Some(overlay) = &mut self.overlay {
             let scrolled = match (key.code, Chord::of(key.modifiers)) {
                 (KeyCode::Char('j'), Chord::Plain) | (KeyCode::Down, _) => overlay.scroll(1),
@@ -950,6 +964,7 @@ impl App {
                 }
             }
             Goal::Command => self.run_command(&typed),
+            Goal::Talk => self.say_to_model(&typed),
             goal => self.answer(goal, &typed, Vec::new()),
         }
     }
@@ -1519,8 +1534,8 @@ Everywhere
   :find TEXT       search every name, value and scene; Enter goes there
   :                a command: :version :versions :compare :draft :drafts
                    :branches :kind :define :knows :content :stale
-                   :checks :authorship :files :export :run
-  Ctrl-c           stop a run at work
+                   :checks :authorship :files :export :run :talk
+  Ctrl-c           stop a run at work, or a model answering in a talk
   ?                this list
   q                quit; every change is already saved (a run at work
                    is stopped first)";

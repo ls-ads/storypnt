@@ -236,3 +236,20 @@ pub fn answer(pieces: &[&str], finish: &str) -> Reply {
     events.push(data("[DONE]"));
     Reply::Stream(events)
 }
+
+/// An answer in the Chat Completions format that asks for `tool` with
+/// `arguments`, as a model in a talk does.
+pub fn asks_for(tool: &str, arguments: serde_json::Value) -> Reply {
+    let chunk = |delta: serde_json::Value, finish: Option<&str>| {
+        data(&json!({"id": "c1", "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}).to_string())
+    };
+    let call = json!({"index": 0, "id": format!("call_{tool}"), "type": "function",
+        "function": {"name": tool, "arguments": arguments.to_string()}});
+    Reply::Stream(vec![
+        chunk(json!({"role": "assistant", "content": ""}), None),
+        chunk(json!({"tool_calls": [call]}), None),
+        chunk(json!({}), Some("tool_calls")),
+        data(r#"{"id":"c1","choices":[],"usage":{"prompt_tokens":1200,"completion_tokens":300}}"#),
+        data("[DONE]"),
+    ])
+}

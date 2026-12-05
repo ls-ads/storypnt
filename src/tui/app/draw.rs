@@ -36,6 +36,9 @@ impl App {
         if let Some(plan_box) = &mut self.plan_box {
             plan_box.draw(frame, main, &self.theme);
         }
+        if let Some(talk_box) = &self.talk_box {
+            talk_box.draw(frame, main, &self.theme);
+        }
         if let Some((picker, _)) = &self.picker {
             picker.draw(frame, main, &self.theme);
         }

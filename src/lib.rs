@@ -18,6 +18,9 @@
 //! - `harness` — model runs storypnt makes itself: planned and priced
 //!   first, then worked through step by step on a thread of their own,
 //!   through `tools` like any face.
+//! - `toolbox` — the tools an agent is given, over MCP or as the model
+//!   the author talks to in the Run view: their list, and running one
+//!   through a `policy::Agent`.
 //! - `policy` — what agents may do, and the only way they reach a story:
 //!   their changes wait for the author unless the author lets them write
 //!   directly, and the author's own prose stays current.
@@ -95,6 +98,7 @@ pub mod provider;
 pub mod shape;
 pub mod store;
 pub mod targets;
+pub mod toolbox;
 pub mod tools;
 pub mod tui;
 pub mod values;

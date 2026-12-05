@@ -32,7 +32,7 @@ use crate::tools::{AUTHOR, ModelUse, NewRun, RunBegan, StepEnd, StepRow, Story, 
 
 /// How often, at most, the text of an answer is passed on as it arrives:
 /// about 30 times a second, which is as often as a face redraws. (PERF-005)
-const TEXT_EVERY: Duration = Duration::from_millis(33);
+pub(super) const TEXT_EVERY: Duration = Duration::from_millis(33);
 
 /// The fewest tokens a call is allowed to write, so that a short scene is
 /// not cut off by a tight estimate.
@@ -135,6 +135,9 @@ pub fn work(
     let _held = hold::hold(path, run)?;
     let story = Story::open(path)?;
     let row = story.run_row(run)?.ok_or_else(|| format!("there is no run {run}"))?;
+    if Scope::from_key(&row.scope) == Some(Scope::Talk) {
+        return Err(format!("run {run} is a talk, and a talk is not carried on"));
+    }
     let steps = story.run_steps(run)?;
     let began = match story.run_began(run)? {
         Some(began) => began,
@@ -1005,7 +1008,7 @@ impl Worker<'_> {
 /// came back, as the limits counted them while it ran. A call that never
 /// reached the vendor, or that the vendor refused outright, used nothing.
 /// (SAFE-004)
-fn used(answer: &Answer, planned: &Usage, came: u64) -> Usage {
+pub(super) fn used(answer: &Answer, planned: &Usage, came: u64) -> Usage {
     let said = answer.usage;
     let cut_short = matches!(answer.ending, Ending::Stopped | Ending::Failed(_));
     let said_nothing = said.input == 0 && said.output == 0;

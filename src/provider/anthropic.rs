@@ -4,10 +4,16 @@
 //! prompt cache; the scene's own part is the one message. The answer's
 //! thinking, where the model thinks, is not text and is passed over, but
 //! it is counted in the output, as it is billed.
+//!
+//! In a talk, the model's turns are said back as the content blocks it
+//! sent, its thinking and the signatures on it included, and the tools'
+//! answers as `tool_result` blocks. The end of what has been said is
+//! marked for the cache too, so each call reads the talk so far from it.
 
 use serde_json::{Value as Json, json};
 
-use super::{About, Ask, Ending, Format, Got, Key, Model, Reader, Request, Sse, in_path, number};
+use super::talk::arguments;
+use super::{About, Ask, Ending, Format, Got, Key, Model, Reader, Request, Said, Sse, Talk, ToolCall, in_path, number};
 
 /// The version of the API these requests are written for.
 const VERSION: &str = "2026-10-21";
@@ -44,6 +50,62 @@ impl Format for Anthropic {
         }
     }
 
+    fn talk(&self, model: &Model, key: Option<&Key>, talk: &Talk) -> Request {
+        let tools: Vec<Json> = talk
+            .tools
+            .iter()
+            .map(|tool| json!({"name": tool.name, "description": tool.description, "input_schema": tool.schema}))
+            .collect();
+        let mut messages: Vec<Json> = Vec::new();
+        for said in &talk.said {
+            match said {
+                Said::Author(text) => from_author(&mut messages, json!({"type": "text", "text": text})),
+                // A turn with nothing in it is not one Anthropic takes back.
+                Said::Model(turn) if turn.as_array().is_some_and(|blocks| !blocks.is_empty()) => {
+                    messages.push(json!({"role": "assistant", "content": turn}));
+                }
+                Said::Model(_) => {}
+                Said::Results(results) => {
+                    for result in results {
+                        let answered = json!({
+                            "type": "tool_result",
+                            "tool_use_id": result.id,
+                            "content": result.text,
+                            "is_error": result.failed,
+                        });
+                        from_author(&mut messages, answered);
+                    }
+                }
+            }
+        }
+        // Everything said so far begins the next call too: marking where it
+        // ends lets that call read it from the cache.
+        if let Some(last) = messages
+            .last_mut()
+            .and_then(|message| message["content"].as_array_mut())
+            .and_then(|content| content.last_mut())
+        {
+            last["cache_control"] = json!({"type": "ephemeral"});
+        }
+        let body = json!({
+            "model": model.id,
+            "max_tokens": talk.max_output,
+            "stream": true,
+            "system": [{
+                "type": "text",
+                "text": talk.system,
+                "cache_control": {"type": "ephemeral"},
+            }],
+            "tools": tools,
+            "messages": messages,
+        });
+        Request {
+            url: format!("{}/v1/messages", model.url),
+            headers: Anthropic::headers(key),
+            body: Some(body),
+        }
+    }
+
     fn reader(&self) -> Box<dyn Reader> {
         Box::new(Answer::default())
     }
@@ -65,6 +127,19 @@ impl Format for Anthropic {
     }
 }
 
+/// Add `block` to the author's side of the talk: to the last message, when
+/// it is on that side already, since Anthropic wants the sides to take
+/// turns.
+fn from_author(messages: &mut Vec<Json>, block: Json) {
+    if let Some(last) = messages.last_mut().filter(|message| message["role"] == "user")
+        && let Some(content) = last["content"].as_array_mut()
+    {
+        content.push(block);
+        return;
+    }
+    messages.push(json!({"role": "user", "content": [block]}));
+}
+
 /// One answer as its events arrive.
 #[derive(Default)]
 struct Answer {
@@ -72,6 +147,47 @@ struct Answer {
     stop_reason: Option<String>,
     /// The vendor's explanation of a refusal, where it gives one.
     explained: Option<String>,
+    /// The answer's content blocks, in order, as they arrive.
+    blocks: Vec<Block>,
+}
+
+/// One content block as it arrives: text, thinking, or a request for a
+/// tool.
+#[derive(Default)]
+struct Block {
+    /// As `content_block_start` gave it.
+    start: Json,
+    /// What its deltas have added: its text, its thinking, or the JSON of
+    /// a tool's input, in pieces.
+    added: String,
+    /// The signature on thinking, which comes last.
+    signature: Option<String>,
+}
+
+impl Block {
+    /// The block whole, as it is said back.
+    fn whole(&self) -> Json {
+        let mut block = self.start.clone();
+        let grown = |field: &str| format!("{}{}", self.start[field].as_str().unwrap_or_default(), self.added);
+        match self.start["type"].as_str() {
+            Some("text") => block["text"] = Json::String(grown("text")),
+            Some("thinking") => {
+                block["thinking"] = Json::String(grown("thinking"));
+                if let Some(signature) = &self.signature {
+                    block["signature"] = Json::String(signature.clone());
+                }
+            }
+            Some("tool_use") => {
+                // Anthropic takes back only an object as a tool's input.
+                block["input"] = match arguments(&self.added) {
+                    Json::Object(input) => Json::Object(input),
+                    _ => json!({}),
+                };
+            }
+            _ => {}
+        }
+        block
+    }
 }
 
 impl Reader for Answer {
@@ -80,17 +196,57 @@ impl Reader for Answer {
             return Ok(());
         };
         let kind = data.get("type").and_then(Json::as_str).unwrap_or_default();
+        let index = data.get("index").and_then(Json::as_u64).unwrap_or(0) as usize;
         match kind {
             "message_start" => {
                 if let Some(usage) = data.pointer("/message/usage") {
                     read_usage(usage, got);
                 }
             }
+            "content_block_start" => {
+                if self.blocks.len() <= index {
+                    self.blocks.resize_with(index + 1, Block::default);
+                }
+                self.blocks[index].start = data.get("content_block").cloned().unwrap_or(Json::Null);
+            }
             "content_block_delta" => {
-                if data.pointer("/delta/type").and_then(Json::as_str) == Some("text_delta")
-                    && let Some(text) = data.pointer("/delta/text").and_then(Json::as_str)
+                let delta = data.get("delta").cloned().unwrap_or(Json::Null);
+                let piece = |name: &str| delta.get(name).and_then(Json::as_str).unwrap_or_default();
+                let block = self.blocks.get_mut(index);
+                match delta.get("type").and_then(Json::as_str) {
+                    Some("text_delta") => {
+                        got.text.push_str(piece("text"));
+                        if let Some(block) = block {
+                            block.added.push_str(piece("text"));
+                        }
+                    }
+                    Some("thinking_delta") => {
+                        if let Some(block) = block {
+                            block.added.push_str(piece("thinking"));
+                        }
+                    }
+                    Some("input_json_delta") => {
+                        if let Some(block) = block {
+                            block.added.push_str(piece("partial_json"));
+                        }
+                    }
+                    Some("signature_delta") => {
+                        if let Some(block) = block {
+                            block.signature = Some(piece("signature").to_string());
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            "content_block_stop" => {
+                if let Some(block) = self.blocks.get(index)
+                    && block.start["type"] == "tool_use"
                 {
-                    got.text.push_str(text);
+                    got.calls.push(ToolCall {
+                        id: block.start["id"].as_str().unwrap_or_default().to_string(),
+                        name: block.start["name"].as_str().unwrap_or_default().to_string(),
+                        arguments: arguments(&block.added),
+                    });
                 }
             }
             "message_delta" => {
@@ -106,7 +262,10 @@ impl Reader for Answer {
                     read_usage(usage, got);
                 }
             }
-            "message_stop" => got.end = Some(self.ending()),
+            "message_stop" => {
+                got.turn = Json::Array(self.blocks.iter().map(Block::whole).collect());
+                got.end = Some(self.ending());
+            }
             "error" => {
                 let message = data
                     .pointer("/error/message")

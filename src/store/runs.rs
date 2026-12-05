@@ -212,6 +212,24 @@ impl Store {
         Ok(rows.into_iter().next())
     }
 
+    /// Add a step, waiting, after the last of a run whose steps are not
+    /// known at its start, as a talk's are not: a step for each call, made
+    /// as it is made. Gives back its number.
+    pub fn add_step(&self, run: i64, job: &str, scene: &str, model: &str) -> Result<i64, String> {
+        let n: i64 = self
+            .first(
+                "SELECT COALESCE(MAX(n), 0) + 1 FROM run_step WHERE run_seq = ?1",
+                [run],
+                |row| row.get(0),
+            )?
+            .unwrap_or(1);
+        self.run(
+            "INSERT INTO run_step (run_seq, n, job, scene_id, model, state) VALUES (?1, ?2, ?3, ?4, ?5, 'waiting')",
+            params![run, n, job, scene, model],
+        )?;
+        Ok(n)
+    }
+
     /// Record how a step ended, and add what it used to its own spending
     /// and the run's: a step tried twice has cost both tries.
     pub fn end_step(&self, run: i64, n: i64, end: &StepEnd<'_>) -> Result<(), String> {

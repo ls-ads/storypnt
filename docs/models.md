@@ -606,6 +606,54 @@ is one change, which one `u` takes back. What you had made already is
 kept, and built around. A change the story cannot take is left out, and
 the step's note says why.
 
+## Talk with a model
+
+`t` in the Run view lets you talk the story over with a model: ask it
+about the story, ask it for ideas, or ask it to change something. It reads
+what it needs through the tools an agent has, listed in
+[Agents](agents.md#tools), and is held to the same rules. Whatever it asks
+to change waits in Review under its name and `in a talk`, such as
+`opus, in a talk`, unless `:direct on` lets agents write to this story
+directly. Prose it keeps for a scene is a version marked as the model's.
+
+First a box says which model it is and who runs it, what its first call
+should cost, and where the talk stops: at a million tokens or $2,
+whichever comes first. Nothing is sent until you press `y` by itself. `m`
+offers the talk with the next model set up, and `Esc` leaves it.
+
+Then a line opens at the bottom. Type what to say, and `Enter` sends it.
+The answer shows under the talk's steps as it arrives, with a line for
+each tool the model uses, such as `· read Bram`. `t` says more, and `T`
+reads the whole talk from its start. `Ctrl-c` stops the model answering:
+the call ends at once, and what you said stays said.
+
+`:talk` offers one from any view:
+
+| Command | The talk |
+|---|---|
+| `:talk` | With the model marked `default = yes`, or else the first set up. |
+| `:talk NAME` | With the model called NAME in `providers.ini`. |
+| `:talk NAME $5` | With that model, stopping at $5 in place of $2. |
+
+What to know about a talk:
+
+- It is a run of its own, listed in the Run view as `talk with` and the
+  model's name. Each call is a step of it, with what the call did and
+  spent: `used read, propose`, or `answered`.
+- One thing you say can take several calls: the model reads, asks for a
+  change, then answers. After 16 calls in a row with no answer, the talk
+  stops and waits for you to say how to go on.
+- Each call sends the whole talk so far, so calls cost more as a talk
+  grows. storypnt asks a vendor that caches to keep what was sent before,
+  which costs less to send again.
+- What was said lasts as long as storypnt is open. What came of it stays
+  in the story: the changes in Review and the prose in Draft. A talk is
+  never carried on: `t` begins another once storypnt has started again.
+- A talk is with one model from its first word to its last. `:talk` with
+  another begins another talk, and the open one ends.
+- An agent program is not talked with here: it works on the story through
+  `storypnt mcp`, as [Agents](agents.md) describes.
+
 ## Subscriptions
 
 A paid subscription to Claude, ChatGPT, Gemini or GitHub Copilot can draft

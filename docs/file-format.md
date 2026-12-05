@@ -231,6 +231,9 @@ does not hold yet, `check` reads it against the scene's limits and the
 story's records, and `outline` offers a starting state from the story's
 premise. A run and its steps are saved as they go, so a run that was
 stopped or killed carries on where it was, and each records what it spent.
+A talk with a model in the Run view is a run as well, with the scope
+`talk` and a `talk` step for each call the model made. What was said in it
+is not in the file, and a talk is never carried on.
 
 **Proposals.** A change an agent asks for waits in `proposal` until you
 apply it or reject it, and so does what a model offers from a reading or
@@ -468,7 +471,7 @@ removed.
 | `id` | TEXT | The run's id. |
 | `started` | INTEGER | When it started. |
 | `model` | TEXT | The model it writes with where a scene names none, by its name in `providers.ini`. |
-| `scope` | TEXT | What it covers: `book`, `stale`, `premise`, or `scene`, `chapter` or `part` and an id. |
+| `scope` | TEXT | What it covers: `book`, `stale`, `premise`, or `scene`, `chapter` or `part` and an id; `talk` for a talk. |
 | `state` | TEXT | `running`, `stopped`, `done` or `failed`; the table allows `planned` too. |
 | `limit_tokens` | INTEGER | The most tokens it may spend; 0 for no limit. |
 | `limit_cost` | INTEGER | The most it may cost, in millionths of a dollar; 0 for no limit. |
@@ -484,15 +487,15 @@ removed.
 |---|---|---|
 | `run_seq` | INTEGER | The run. |
 | `n` | INTEGER | Its place in the run, counted from 1. |
-| `job` | TEXT | `draft`, `seam`, `revise`, `keep`, `extract`, `check` or `outline`, as "Runs" above describes. |
-| `scene_id` | TEXT | The scene; the event it tells, if it has no object yet; the story's own object, for `outline`. |
+| `job` | TEXT | `draft`, `seam`, `revise`, `keep`, `extract`, `check`, `outline` or `talk`, as "Runs" above describes. |
+| `scene_id` | TEXT | The scene; the event it tells, if it has no object yet; the story's own object, for `outline`; empty for `talk`. |
 | `model` | TEXT | The model that does it, by its name in `providers.ini`. |
 | `state` | TEXT | `waiting`, `done`, `failed`, `stopped` part way through the answer, or `skipped`. |
 | `tokens_in` | INTEGER | Tokens sent, over every try. |
 | `tokens_out` | INTEGER | Tokens received, over every try. |
 | `cost` | INTEGER | What it cost over every try, in millionths of a dollar. |
 | `version_id` | TEXT | The version it kept or read; NULL if none. |
-| `note` | TEXT | How it went, in words; for a `check`, a line to sum up and then one for each finding. |
+| `note` | TEXT | How it went, in words; for a `check`, a line to sum up and then one for each finding; for a `talk`, the tools the call used, or `answered`. |
 
 ## Reading a story with sqlite3
 

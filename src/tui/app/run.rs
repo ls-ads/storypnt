@@ -40,11 +40,17 @@ While a run works, its answer shows under its steps as it arrives.
   Tab  l  h        the steps, the runs
   Enter            on a step: its scene, in Draft
   r                carry on the run under the cursor where it stopped
-  Ctrl-c           stop the run at work: the call ends at once, and
-                   nothing of the answer it was writing is kept
+  t                talk the story over with a model: what it may cost
+                   shows first; once the talk is open, t says something
+  T                read the whole talk
+  Ctrl-c           stop the run at work, or the model answering: the
+                   call ends at once, and nothing of the answer it was
+                   writing is kept
   :run             plan a run: :run book, :run stale, :run chapter NAME,
                    :run part NAME, :run scene NAME (r and R in Draft),
-                   or :run premise for a starting state from the premise";
+                   or :run premise for a starting state from the premise
+  :talk            begin another talk: :talk MODEL with another model,
+                   :talk MODEL $5 to hold it to $5 rather than $2";
 
 impl App {
     /// Plan runs with `models` rather than those in `providers.ini`: what
@@ -55,7 +61,7 @@ impl App {
 
     /// The models set up, read afresh each time a run is planned, so a
     /// change to `providers.ini` counts without starting storypnt again.
-    fn models(&self) -> Result<Vec<Configured>, String> {
+    pub(super) fn models(&self) -> Result<Vec<Configured>, String> {
         match &self.models_given {
             Some(models) => Ok(models.clone()),
             None => config::load().map(|models| harness::with_what_vendors_said(models, &self.said)),
@@ -81,6 +87,8 @@ impl App {
             KeyCode::Enter if self.run.on_steps => self.run_go_to_scene(),
             KeyCode::Enter => self.run.on_steps = true,
             KeyCode::Char('r') => self.carry_on_run(),
+            KeyCode::Char('t') => self.talk_key(),
+            KeyCode::Char('T') => self.read_talk(),
             _ => {}
         }
     }
@@ -191,6 +199,16 @@ impl App {
             self.say("no runs yet: r in Draft plans one");
             return;
         };
+        if run.scope == Scope::Talk.key() {
+            let said = match self.run.talk.as_ref().is_some_and(|talk| talk.run == run.seq) {
+                true => format!("run {} is the talk open here: t says something in it", run.seq),
+                false => format!(
+                    "run {} is a talk, and a talk is not carried on: :talk begins another",
+                    run.seq
+                ),
+            };
+            return self.say(said);
+        }
         if let Some(live) = &self.run.live {
             let busy = format!("run {} is at work: Ctrl-c stops it", live.run);
             self.say(busy);
@@ -469,9 +487,12 @@ impl App {
         Some(live.run)
     }
 
-    /// The bottom line's word for a run at work: `run 3 2/12`.
+    /// The bottom line's word for a run at work: `run 3 2/12`, or `talk 4`.
     pub(super) fn run_badge(&self) -> String {
+        let talking = |run: i64| self.run.talk.as_ref().is_some_and(|talk| talk.run == run);
         match &self.run.live {
+            Some(live) if talking(live.run) && live.stopping => format!("talk {} stopping", live.run),
+            Some(live) if talking(live.run) => format!("talk {}", live.run),
             Some(live) if live.stopping => format!("run {} stopping", live.run),
             Some(live) if live.progress.is_empty() => format!("run {}", live.run),
             Some(live) => format!("run {} {}", live.run, live.progress),

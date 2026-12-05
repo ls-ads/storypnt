@@ -38,6 +38,10 @@ pub enum Scope {
     /// No scene: a starting state for the story, from its premise, offered
     /// in Review. (GEN-011)
     Premise,
+    /// No scene: the author talking the story over with a model, a call
+    /// at a time. Nothing is planned for it, and nothing carries it on.
+    /// (GEN-008)
+    Talk,
 }
 
 impl Scope {
@@ -51,6 +55,7 @@ impl Scope {
             Scope::Book => "book".to_string(),
             Scope::Stale => "stale".to_string(),
             Scope::Premise => "premise".to_string(),
+            Scope::Talk => "talk".to_string(),
         }
     }
 
@@ -62,6 +67,7 @@ impl Scope {
             _ if key == "book" => Some(Scope::Book),
             _ if key == "stale" => Some(Scope::Stale),
             _ if key == "premise" => Some(Scope::Premise),
+            _ if key == "talk" => Some(Scope::Talk),
             _ => None,
         }
     }
@@ -75,6 +81,7 @@ impl Scope {
             Scope::Book => "the book".to_string(),
             Scope::Stale => "the stale scenes".to_string(),
             Scope::Premise => "a starting state from the premise".to_string(),
+            Scope::Talk => "a talk about the story".to_string(),
         }
     }
 
@@ -90,7 +97,7 @@ impl Scope {
                 .is_some_and(|chapter| world.reference(chapter, "part").as_ref() == Some(id)),
             Scope::Book => true,
             Scope::Stale => !line.stale.is_empty(),
-            Scope::Premise => false,
+            Scope::Premise | Scope::Talk => false,
         }
     }
 }
@@ -429,6 +436,12 @@ pub fn plan(story: &mut Story, scope: Scope, models: &[Configured], model: Optio
 /// Plan carrying on a run that stopped: its steps that did not finish,
 /// estimated afresh from the story as it stands. (GEN-005)
 pub fn plan_resume(story: &mut Story, run: &RunRow, models: &[Configured]) -> Result<Plan, String> {
+    if Scope::from_key(&run.scope) == Some(Scope::Talk) {
+        return Err(format!(
+            "run {} is a talk, and a talk is not carried on: in the Run view, t begins another",
+            run.seq
+        ));
+    }
     let steps = story.run_steps(run.seq)?;
     let mut planner = Planner::new(story, models)?;
     let (world, lines) = planner.read()?;
@@ -530,7 +543,8 @@ pub fn unfinished(state: &str) -> bool {
 /// to carry on.
 pub fn unfinished_run(story: &Story) -> Result<Option<RunRow>, String> {
     for run in story.runs()? {
-        if run.state == "done" {
+        // A talk is not carried on: what was said lasted only while it went.
+        if run.state == "done" || Scope::from_key(&run.scope) == Some(Scope::Talk) {
             continue;
         }
         if story.run_steps(run.seq)?.iter().any(|step| unfinished(&step.state)) {

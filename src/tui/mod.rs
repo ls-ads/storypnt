@@ -26,6 +26,7 @@ mod plot;
 mod review;
 mod run;
 mod sheet;
+mod talk;
 mod text;
 pub mod theme;
 mod tree;
@@ -41,13 +42,14 @@ use std::time::{Duration, Instant};
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{self, Event};
 
-pub use app::{App, EditRequest, Request, View, Work};
+pub use app::{App, EditRequest, Request, TalkWork, View, Work};
 use editor::Outcome;
 
 use crate::config::{self, Configured};
+use crate::harness::talk::{Ended, Heard};
 use crate::harness::{self, Report};
 use crate::policy::Trust;
-use crate::provider;
+use crate::provider::{self, Said};
 use crate::tools::Story;
 use crate::workcopy::Places;
 
@@ -73,6 +75,11 @@ enum Message {
     Run(Report),
     /// A run's thread has ended: with an error if the run could not go on.
     RunOver(i64, Result<(), String>),
+    /// What a turn of a talk at work says: words, or a tool used.
+    Talk(Heard),
+    /// A turn's thread has ended: what has been said in the talk now, and
+    /// how the turn ended, or why it could not go on.
+    TalkOver(i64, Vec<Said>, Result<Ended, String>),
     /// A run's thread failed on a fault in storypnt itself. The loop fails
     /// with it, as it would on a fault of its own.
     RunFault(Box<dyn Any + Send>),
@@ -215,6 +222,8 @@ fn take_turns(
             // can be drawn.
             Message::Run(report) => app.on_report(report),
             Message::RunOver(run, outcome) => app.run_over(run, outcome),
+            Message::Talk(heard) => app.on_heard(heard),
+            Message::TalkOver(run, said, ended) => app.talk_over(run, said, ended),
             Message::RunFault(fault) => panic::resume_unwind(fault),
             Message::VendorsSaid(models) => app.vendors_said(models),
         }
@@ -231,7 +240,7 @@ fn let_run_end(app: &mut App, inbox: &Receiver<Message>) {
     let until = Instant::now() + RUN_ENDS_WITHIN;
     while let Some(left) = until.checked_duration_since(Instant::now()) {
         match inbox.recv_timeout(left) {
-            Ok(Message::RunOver(ended, _)) if ended == run => return,
+            Ok(Message::RunOver(ended, _) | Message::TalkOver(ended, ..)) if ended == run => return,
             Ok(_) => {}
             Err(_) => return,
         }
@@ -273,6 +282,7 @@ fn serve(
 ) -> Result<(), String> {
     match request {
         Request::Work(work) => set_to_work(app, work, inbox),
+        Request::Talk(work) => set_to_talk(app, *work, inbox),
         Request::Copy(text) => {
             // OSC 52: the terminal puts the text on the system clipboard. A
             // terminal that does not know the sequence ignores it.
@@ -326,6 +336,32 @@ fn set_to_work(app: &mut App, work: Work, inbox: &Sender<Message>) {
     });
     if let Err(error) = spawned {
         app.run_over(run, Err(format!("it could not be set to work: {error}")));
+    }
+}
+
+/// Set a turn of a talk to work on a thread of its own, as a run is. What
+/// has been said goes with it, and comes back when it ends, grown by the
+/// turn.
+fn set_to_talk(app: &mut App, work: TalkWork, inbox: &Sender<Message>) {
+    let run = work.turn.run;
+    // Kept here too, should the thread not start.
+    let said = work.said.clone();
+    let inbox = inbox.clone();
+    let spawned = thread::Builder::new().name(format!("talk {run}")).spawn(move || {
+        let worked = panic::catch_unwind(AssertUnwindSafe(|| {
+            let mut said = work.said;
+            let ended = harness::talk::take_turn(&work.turn, &mut said, provider::WAIT, &mut |heard| {
+                let _ = inbox.send(Message::Talk(heard));
+            });
+            (said, ended)
+        }));
+        let _ = match worked {
+            Ok((said, ended)) => inbox.send(Message::TalkOver(run, said, ended)),
+            Err(fault) => inbox.send(Message::RunFault(fault)),
+        };
+    });
+    if let Err(error) = spawned {
+        app.talk_over(run, said, Err(format!("it could not be set to work: {error}")));
     }
 }
 

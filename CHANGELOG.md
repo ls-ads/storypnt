@@ -354,6 +354,20 @@ This project follows [Semantic Versioning](https://semver.org/).
   asking. `config check` starts the program and sees that it is signed in,
   and a missing API key names the program that drafts on the vendor's
   subscription instead.
+- Talking the story over with a model, in the Run view: `t`, or `:talk`
+  with a model's name and a limit in dollars. A box says which model it is,
+  who runs it, what the first call should cost and where the talk stops,
+  and nothing is sent until `y`. The model reads the story and asks for
+  changes through the tools an agent has over MCP, held to the same rules,
+  so what it asks for waits in Review under its name and `in a talk`. Its
+  answer shows under the talk's steps as it arrives, with a line for each
+  tool it used, and `T` reads the whole talk. A talk is a run: each call
+  is a step with what it spent, it stops at a million tokens or $2 unless
+  told otherwise, and `Ctrl-c` ends the call at once. Every call sends the
+  talk back to the vendor exactly as it was, the model's own reasoning
+  included, for all four APIs. What was said lasts while storypnt is open,
+  and a talk is never carried on. An agent program is pointed to
+  `storypnt mcp` instead.
 - Documentation, as Markdown pages in `docs/`: installing storypnt, a
   first story from an empty file to an ebook, writing, books, models,
   agents, every key, the command line (the man page again, for the web),

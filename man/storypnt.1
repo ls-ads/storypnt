@@ -415,8 +415,8 @@ marks what is under the cursor and
 .B \(aqa
 goes back to it.
 .B Ctrl\-c
-stops a model run at once, and nothing of the answer it was writing is
-kept.
+stops a model run, or a model answering in a talk, at once, and nothing of
+the answer it was writing is kept.
 .B q
 quits; every change is already saved.
 .PP
@@ -437,6 +437,18 @@ checks it,
 compares two of its versions word by word, and
 .B v
 lists its versions.
+.PP
+In Run,
+.B t
+talks the story over with a model, after showing what the talk sends and
+may cost and waiting for
+.BR y .
+The model reads the story and asks for changes through the tools an agent
+has, and whatever it asks to change waits in Review.
+.B t
+again says more, and
+.B T
+reads the whole talk.
 .SS Commands on the : line
 .TP
 .BI :find " text"
@@ -513,6 +525,10 @@ or
 or
 .B scene
 and a name.
+.TP
+.BR :talk " [\fImodel\fP] [\fI$limit\fP]"
+Offer to talk the story over with a model: the model named, or the
+default, stopping at the limit named, or at $2.
 .TP
 .BR ":direct on" | off
 Let agents write to this story directly, on this machine only, or make

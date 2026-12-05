@@ -16,6 +16,12 @@
 //! connection, the stream, stopping, telling an ending apart) is here and
 //! in `http`, the same for all four (MODEL-003).
 //!
+//! A model is asked in one of two ways. `call` sends a brief and gives
+//! back the text written to it, with no tools of any kind (GEN-009).
+//! `converse` carries on a talk with the author, in which the model may
+//! ask for the tools storypnt offers it (GEN-008); the types of a talk are
+//! in `talk.rs`.
+//!
 //! A fifth way in, `agent`, reaches no vendor itself: it runs the vendor's
 //! own agent program, which does, on the author's subscription (MODEL-002).
 //! It is in `agent.rs`, and only `call` and `about` here know it is not
@@ -39,6 +45,7 @@ mod http;
 pub mod key;
 pub mod prices;
 mod responses;
+mod talk;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -49,6 +56,7 @@ use serde_json::Value as Json;
 pub use agent::program_name;
 pub use key::{Key, KeySource};
 pub use prices::{Prices, Source};
+pub use talk::{Said, Talk, Tool, ToolCall, ToolResult};
 
 /// How long one read of an answer may wait before the worker looks at its
 /// stop. Long, because before the answer's head arrives running out of
@@ -313,6 +321,26 @@ pub struct Answer {
     /// and each one it used without asking, as it named them. Empty for
     /// any other model. (GEN-009)
     pub tools: Vec<String>,
+    /// In a talk, the tools the model asked for, in order. (GEN-008)
+    pub calls: Vec<ToolCall>,
+    /// In a talk, the model's turn as its vendor sent it, to be said back
+    /// unchanged; `Null` when the answer did not finish.
+    pub turn: Json,
+}
+
+impl Answer {
+    /// An answer with nothing in it, that ended as `ending`.
+    fn empty(ending: Ending, sent: bool) -> Answer {
+        Answer {
+            text: String::new(),
+            usage: Usage::default(),
+            ending,
+            sent,
+            tools: Vec::new(),
+            calls: Vec::new(),
+            turn: Json::Null,
+        }
+    }
 }
 
 /// The way to stop a call from another thread. Pulling it shuts the
@@ -396,6 +424,10 @@ pub(crate) struct Got {
     pub usage: Usage,
     /// How the vendor said the answer ended, once it has.
     pub end: Option<Ending>,
+    /// The tools the model asked for, once each request is whole.
+    pub calls: Vec<ToolCall>,
+    /// The model's turn in the vendor's own form, once the answer ends.
+    pub turn: Json,
 }
 
 /// One wire format. Adding a vendor that speaks none of the four means
@@ -404,6 +436,8 @@ pub(crate) struct Got {
 pub(crate) trait Format: Sync {
     /// The request that asks `model` for `ask`, as a stream.
     fn ask(&self, model: &Model, key: Option<&Key>, ask: &Ask) -> Request;
+    /// The request that carries on `talk`, offering its tools, as a stream.
+    fn talk(&self, model: &Model, key: Option<&Key>, talk: &Talk) -> Request;
     /// A fresh reader for one answer's events.
     fn reader(&self) -> Box<dyn Reader>;
     /// The request that asks the vendor about the model, if it can be asked.
@@ -438,44 +472,69 @@ pub fn call(
     let Some(format) = model.wire.format() else {
         return agent::call(model, ask, stop, wait, on_text);
     };
-    let request = format.ask(model, key, ask);
+    stream(model, format, &format.ask(model, key, ask), stop, wait, on_text)
+}
+
+/// Carry on `talk` with `model`, handing each piece of text to `on_text`
+/// as it arrives, as `call` does. The model may answer by asking for
+/// tools: they are in the answer's `calls`, and its turn, to be said back
+/// once the tools have answered, in its `turn`. (GEN-008)
+///
+/// An agent program is not given storypnt's tools this way: one is given
+/// none at all (GEN-009), and works on a story through `storypnt mcp`.
+pub fn converse(
+    model: &Model,
+    key: Option<&Key>,
+    talk: &Talk,
+    stop: &Stop,
+    wait: Duration,
+    on_text: &mut dyn FnMut(&str, &Usage),
+) -> Answer {
+    let Some(format) = model.wire.format() else {
+        let message = format!(
+            "{} is an agent program, which is given no tools: it can work on the story through storypnt mcp instead",
+            model.name
+        );
+        return Answer::empty(
+            Ending::Failed(Failure {
+                message,
+                before_answer: false,
+            }),
+            false,
+        );
+    };
+    stream(model, format, &format.talk(model, key, talk), stop, wait, on_text)
+}
+
+/// Send `request` to `model` and read the answer as `format` writes it,
+/// until it ends or `stop` is pulled.
+fn stream(
+    model: &Model,
+    format: &dyn Format,
+    request: &Request,
+    stop: &Stop,
+    wait: Duration,
+    on_text: &mut dyn FnMut(&str, &Usage),
+) -> Answer {
     let mut reader = format.reader();
     let mut got = Got::default();
     let failed = |message: String, before_answer: bool| Ending::Failed(Failure { message, before_answer });
 
     let agent = http::agent(wait, model.is_local());
     if !stop.hold(&agent) {
-        return Answer {
-            text: String::new(),
-            usage: Usage::default(),
-            ending: Ending::Stopped,
-            sent: false,
-            tools: Vec::new(),
-        };
+        return Answer::empty(Ending::Stopped, false);
     }
-    let opened = http::open(&agent, &request, model);
+    let opened = http::open(&agent, request, model);
     let mut stream = match opened {
         Ok(stream) => stream,
         Err(error) if stop.pulled() => {
             stop.let_go();
-            return Answer {
-                text: String::new(),
-                usage: Usage::default(),
-                ending: Ending::Stopped,
-                sent: error.before_answer,
-                tools: Vec::new(),
-            };
+            return Answer::empty(Ending::Stopped, error.before_answer);
         }
         Err(error) => {
             stop.let_go();
             let before_answer = error.before_answer;
-            return Answer {
-                text: String::new(),
-                usage: Usage::default(),
-                ending: failed(error.message, before_answer),
-                sent: before_answer,
-                tools: Vec::new(),
-            };
+            return Answer::empty(failed(error.message, before_answer), before_answer);
         }
     };
 
@@ -530,12 +589,16 @@ pub fn call(
     // Dropping the stream closes the connection, if the vendor has not.
     drop(stream);
     stop.let_go();
+    // Only a finished turn is said back: one cut short is not whole.
+    let finished = ending == Ending::Finished;
     Answer {
         text: got.text,
         usage: got.usage,
         ending,
         sent: true,
         tools: Vec::new(),
+        calls: if finished { got.calls } else { Vec::new() },
+        turn: if finished { got.turn } else { Json::Null },
     }
 }
 

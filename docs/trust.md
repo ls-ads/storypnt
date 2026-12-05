@@ -78,6 +78,8 @@ a run stops it straight away.
 - An agent works through `storypnt mcp`, and only through the tools listed
   in [agents](agents.md). Its changes to the world and the plot are
   proposals: they wait in Review, where you apply or reject each one.
+- A model you talk with in the Run view has those tools and no others, and
+  is held to the same rules, under its own name and `in a talk`.
 - `:direct on` lets agents change one story directly. That choice is not
   kept in the story file: it is kept in storypnt's own folder on your
   machine, for that story at that place on disk. A story file you are given
@@ -99,6 +101,9 @@ a run stops it straight away.
   nowhere else: the brief for each step, and what the story's tools give
   back to that step's model. `b` in Draft
   shows the exact brief a scene's writer is given.
+- In a talk, each call sends the model you chose in its box everything
+  said in the talk so far: your words, its answers, and what the story's
+  tools gave it. Nothing goes until you press `y`, and again `Enter`.
 - storypnt reports nothing about you or your use of it: there is no
   telemetry, analytics, crash reporting or checking for updates. Only the
   code that calls a model can open a network
@@ -133,6 +138,9 @@ out of its environment, so that it cannot bill one by the token.
   estimate. A run that reaches its limit stops and tells you so.
 - `Ctrl-c` in Run ends the call at once: the connection is closed, so the
   vendor stops writing and stops charging. Nothing of that answer is kept.
+- A talk shows what its first call should cost before anything is sent,
+  and stops at a million tokens or $2 unless `:talk` names another limit.
+  Each call is held to what is left, as a run's is.
 - An estimate is only an estimate. Prices come from storypnt's own table,
   which you can override for any model in `providers.ini`.
 - A run on a subscription costs nothing storypnt can count, so a limit in

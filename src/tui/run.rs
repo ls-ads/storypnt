@@ -1,7 +1,8 @@
 //! The Run view: every run of a model through the story, the newest
 //! first; the steps of the run under the cursor, each with how it ended
 //! and what it spent; and below them, while that run works, its answer as
-//! it arrives, or else what the step under the cursor came to. (GEN-007,
+//! it arrives, or else what the step under the cursor came to. A talk
+//! open here shows under its steps instead, as it goes. (GEN-007, GEN-008,
 //! MODEL-007, PERF-005)
 
 use ratatui::buffer::Buffer;
@@ -9,6 +10,7 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
 
 use super::pager::{Pager, lay_out_plain};
+use super::talk::TalkPane;
 use super::text;
 use super::theme::Theme;
 use crate::harness::{self, Scope};
@@ -66,6 +68,8 @@ pub struct RunPane {
     height: usize,
     step_height: usize,
     pub live: Option<Live>,
+    /// The talk open in this storypnt, if one is. (GEN-008)
+    pub talk: Option<TalkPane>,
 }
 
 impl RunPane {
@@ -85,6 +89,9 @@ impl RunPane {
         self.titles = steps
             .iter()
             .map(|step| match world.name(&Id::new(&step.scene)) {
+                // A call in a talk is about no one scene: what it did says
+                // more.
+                _ if step.job == harness::talk::JOB => step.note.clone(),
                 "" => "no longer in the book".to_string(),
                 name => format!("\"{name}\""),
             })
@@ -126,6 +133,14 @@ impl RunPane {
 
     pub fn step(&self) -> Option<&StepRow> {
         self.steps.get(self.step_cursor)
+    }
+
+    /// Whether the run under the cursor is the talk open here.
+    pub fn showing_talk(&self) -> bool {
+        match (&self.talk, self.run()) {
+            (Some(talk), Some(run)) => talk.run == run.seq,
+            _ => false,
+        }
     }
 
     /// Whether the run under the cursor is the one at work here.
@@ -192,6 +207,8 @@ impl RunPane {
         match self.live.as_ref().filter(|live| live.run == run.seq) {
             Some(live) if live.stopping => "stopping",
             Some(_) => "at work",
+            // The talk open here waits for the author between turns.
+            None if self.talk.as_ref().is_some_and(|talk| talk.run == run.seq) => "open",
             None => &run.state,
         }
     }
@@ -242,18 +259,18 @@ impl RunPane {
             return;
         }
         self.step_top = in_view(self.step_cursor, self.step_top, self.step_height);
-        let at_work = self
-            .live
-            .as_ref()
-            .filter(|live| self.run().is_some_and(|run| run.seq == live.run))
-            .and_then(|live| live.step);
+        let showing_live = self.showing_live();
+        let at_work = self.live.as_ref().filter(|_| showing_live).and_then(|live| live.step);
         for at in self.step_top..(self.step_top + self.step_height).min(self.steps.len()) {
             let y = area.y + (at - self.step_top) as u16;
             if at == self.step_cursor {
                 buf.set_style(Rect::new(area.x, y, area.width, 1), theme.cursor_style(focused));
             }
             let step = &self.steps[at];
-            let state = match at_work == Some(step.n) && step.state == "waiting" {
+            // A talk's calls come one at a time, so the one waiting is the
+            // one at work.
+            let working = at_work == Some(step.n) || showing_live && step.job == harness::talk::JOB;
+            let state = match working && step.state == "waiting" {
                 true => "at work",
                 false => step.state.as_str(),
             };
@@ -278,6 +295,14 @@ impl RunPane {
 
     /// The title of the pane under the steps.
     pub fn below_title(&self) -> String {
+        if let Some(talk) = self.talk.as_ref().filter(|_| self.showing_talk()) {
+            let with = format!("talk with {}", talk.model.model.name);
+            return match &self.live {
+                Some(live) if live.run == talk.run && live.stopping => format!("{with} · stopping"),
+                Some(live) if live.run == talk.run => format!("{with} · answering"),
+                _ => with,
+            };
+        }
         match &self.live {
             Some(live) if self.showing_live() && !live.doing.is_empty() => live.doing.clone(),
             Some(_) if self.showing_live() => "starting".to_string(),
@@ -288,11 +313,18 @@ impl RunPane {
         }
     }
 
-    /// Under the steps: the answer arriving, while the run under the
-    /// cursor is at work here; else what the step under the cursor came
-    /// to, and the run with it.
+    /// Under the steps: the talk, when the run under the cursor is the one
+    /// open here; the answer arriving, while the run under the cursor is at
+    /// work here; else what the step under the cursor came to, and the run
+    /// with it.
     pub fn draw_below(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme) {
         if area.width < 3 || area.height == 0 {
+            return;
+        }
+        if self.showing_talk()
+            && let Some(talk) = &mut self.talk
+        {
+            talk.shown.draw(area, buf, "", theme);
             return;
         }
         if self.showing_live()
@@ -309,7 +341,10 @@ impl RunPane {
         let room = area.width.saturating_sub(2) as usize;
         let mut lines: Vec<(String, Color)> = Vec::new();
         if let Some((step, title)) = self.step().zip(self.titles.get(self.step_cursor)) {
-            let ended = format!("{} {title} with {}: {}", step.job, step.model, step.state);
+            let ended = match step.job == harness::talk::JOB {
+                true => format!("call {} of the talk, with {}: {}", step.n, step.model, step.state),
+                false => format!("{} {title} with {}: {}", step.job, step.model, step.state),
+            };
             lines.push((ended, state_colour(&step.state, theme)));
             if !step.note.is_empty() {
                 lines.push((step.note.clone(), theme.text));
@@ -342,6 +377,11 @@ impl RunPane {
                 ));
             }
             lines.push((format!("{spent}."), theme.subtext));
+            if run.scope == Scope::Talk.key() {
+                let kept = "What was said lasted only while that storypnt was open: what came of it is \
+                            in Review and Draft.";
+                lines.push((kept.to_string(), theme.subtext));
+            }
         }
         let mut y = area.y;
         for (line, colour) in lines {
@@ -360,9 +400,14 @@ impl RunPane {
     }
 }
 
-/// What a run covers, in words: `the chapter "Low Water"`.
+/// What a run covers, in words: `the chapter "Low Water"`, or for a talk,
+/// who it is with.
 fn scope_words(run: &RunRow, world: &World) -> String {
-    Scope::from_key(&run.scope).map_or_else(|| run.scope.clone(), |scope| scope.described(world))
+    match Scope::from_key(&run.scope) {
+        Some(Scope::Talk) => format!("talk with {}", run.model),
+        Some(scope) => scope.described(world),
+        None => run.scope.clone(),
+    }
 }
 
 /// What a run spent, for a sentence: money only where it cost any.
@@ -400,6 +445,7 @@ fn state_colour(state: &str, theme: &Theme) -> Color {
         "failed" => theme.red,
         "stopped" | "stopping" => theme.peach,
         "running" | "at work" => theme.mauve,
+        "open" => theme.blue,
         "skipped" => theme.overlay,
         _ => theme.subtext,
     }
