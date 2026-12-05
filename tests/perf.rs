@@ -355,9 +355,11 @@ fn a_story_of_2000_objects_and_500000_words_stays_quick() {
     screen.keys("\n");
 
     // The Draft view, with 500 scenes and their words against targets.
+    // Which are stale is worked out again from every brief, as after any
+    // change while it is shown, so this is that change's cost too.
     let started = Instant::now();
     screen.keys("gt");
-    eprintln!("Draft shown in {:.2?}", started.elapsed());
+    within("Draft shown", started.elapsed(), Duration::from_millis(250));
     within(
         "Draft: move the cursor",
         screen.worst("jk", 5),

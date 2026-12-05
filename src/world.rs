@@ -6,7 +6,7 @@
 //! only part that touches the story file, and that is done by `tools`.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use crate::model::{Entry, Field, Id, Kind, NOT_A_CHOICE, Shape, Sheet, SheetRow, Side, Value, ref_ids};
 
@@ -68,6 +68,11 @@ pub struct World {
     index: Arc<HashMap<Id, usize>>,
     by_kind: Arc<HashMap<Id, Vec<usize>>>,
     names: Arc<HashMap<Id, String>>,
+    /// For each reference field and each object it points at, the objects
+    /// pointing there, in world order. Worked out the first time it is
+    /// asked for, as a brief asks for impacts and knowledge dozens of
+    /// times; a world made after a change starts without it.
+    pointing: OnceLock<HashMap<(Id, Id), Vec<Id>>>,
 }
 
 /// The fields, beyond its name field, that an object of each kind is named
@@ -598,11 +603,50 @@ impl World {
     /// The objects that point at `object` through a field with this key:
     /// the impacts of an event, the knowledge of a fact.
     pub fn pointing_at(&self, kind_key: &str, field_key: &str, object: &Id) -> Vec<Id> {
-        self.objects_of_key(kind_key)
-            .into_iter()
-            .filter(|other| self.reference(&other.id, field_key).as_ref() == Some(object))
-            .map(|other| other.id.clone())
-            .collect()
+        let Some(kind) = self.kind_by_key(kind_key) else {
+            return Vec::new();
+        };
+        let Some(field) = self.field_by_key(&kind.id, field_key) else {
+            return Vec::new();
+        };
+        if !self.contains(object) {
+            return Vec::new();
+        }
+        if !matches!(field.shape, Shape::Ref(_)) {
+            // A field of any other shape is read object by object, as it
+            // always was; only references are indexed.
+            return self
+                .objects_of(&kind.id)
+                .filter(|other| self.reference(&other.id, field_key).as_ref() == Some(object))
+                .map(|other| other.id.clone())
+                .collect();
+        }
+        let pointing = self.pointing.get_or_init(|| self.work_out_pointing());
+        pointing
+            .get(&(field.id.clone(), object.clone()))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// Every object a reference field points at, with what points there.
+    fn work_out_pointing(&self) -> HashMap<(Id, Id), Vec<Id>> {
+        let mut pointing: HashMap<(Id, Id), Vec<Id>> = HashMap::new();
+        for object in &self.objects {
+            for field in self.fields(&object.kind) {
+                if !matches!(field.shape, Shape::Ref(_)) {
+                    continue;
+                }
+                if let Some(target) = object.value(&field.id, Side::Both).and_then(Value::text)
+                    && !target.is_empty()
+                {
+                    pointing
+                        .entry((field.id.clone(), Id::new(target)))
+                        .or_default()
+                        .push(object.id.clone());
+                }
+            }
+        }
+        pointing
     }
 
     /// Every live object, in kind order.

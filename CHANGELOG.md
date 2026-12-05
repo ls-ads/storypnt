@@ -308,3 +308,7 @@ This project follows [Semantic Versioning](https://semver.org/).
   look, and the error says which version holds it.
 - Prose saved with a byte order mark at its start is kept without it, so
   the working copy does not take it in again as a save no one made.
+- On a story of 500 scenes the Draft view comes up, and keeps up with each
+  change while it is shown, in under a tenth of a second rather than half
+  a second: the impacts of an event and the knowledge of a fact are found
+  from an index instead of by reading every one in the story.
