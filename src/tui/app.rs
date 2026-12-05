@@ -15,6 +15,7 @@ mod command;
 mod draft;
 mod draw;
 mod files;
+mod find;
 mod marks;
 mod plot;
 mod review;
@@ -204,6 +205,11 @@ enum Goal {
         origin: usize,
     },
     Command,
+    /// A line of the list `:find` gives: one of `found`.
+    Found {
+        pattern: String,
+        found: Vec<crate::find::Found>,
+    },
     Branch,
     StateVersion,
     BookDraft,
@@ -941,6 +947,12 @@ impl App {
                     self.draft_select_chapter(&Id::new(chapter));
                 }
             }
+            Goal::Found { pattern, found } => {
+                let at = picked.value.and_then(|at| at.parse::<usize>().ok());
+                if let Some(hit) = at.and_then(|at| found.into_iter().nth(at)) {
+                    self.go_to_found(hit, pattern);
+                }
+            }
             Goal::SetValue { object, field, side } => {
                 let value = picked.value.map(crate::model::Value::Text);
                 let set = self.story.set_value(&object, &field, side, value);
@@ -1379,6 +1391,7 @@ Everywhere
   u  Ctrl-r        undo, redo          (earlier sessions too)
   g-  g+           every state the story was in, across branches
   ma  'a           mark what is under the cursor as a; go back to it
+  :find TEXT       search every name, value and scene; Enter goes there
   :                a command: :version :versions :compare :draft :drafts
                    :branches :kind :define :knows :content :stale
                    :files :export

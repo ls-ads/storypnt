@@ -140,7 +140,7 @@ This project follows [Semantic Versioning](https://semver.org/).
   book as it stands, and carries its number. Parts and chapters become
   headings, scenes are parted by scene breaks, and scenes with no prose
   yet are left out and counted. A book of 500,000 words exports in about
-  55 ms.
+  30 ms.
 - Comparing versions: `c` in Draft shows a scene's current version against
   the newest of its others, word by word, the words taken out struck
   through and those put in underlined; `c` in the list of versions compares
@@ -168,6 +168,13 @@ This project follows [Semantic Versioning](https://semver.org/).
 - Several processes writing to one story at once, the author's and three
   agents', lose nothing and keep one line of history: `tests/processes.rs`
   runs them.
+- `:find TEXT` searches the whole story at once: every name, every value
+  on a sheet, and the current prose of every scene, read as it is on the
+  page, so a phrase is found across line breaks and emphasis. It lists
+  names first, then values, then scenes in the order the book tells them,
+  each with the words around the match. Enter goes to the field on its
+  sheet, or into the scene at the match, and `n` goes on from there. A
+  story of 500,000 words is searched in about 15 ms.
 
 ### Changed
 

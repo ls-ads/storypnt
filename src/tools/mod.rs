@@ -18,6 +18,7 @@ mod compare;
 mod define;
 mod edit;
 mod export;
+mod find;
 mod order;
 mod proposals;
 mod versions;

@@ -281,6 +281,23 @@ fn a_story_of_2000_objects_and_500000_words_stays_quick() {
         started.elapsed(),
         Duration::from_millis(2_000),
     );
+
+    // PERF-006: one search through every name, value and scene's prose,
+    // for a word in every scene and for one in a single name. The world is
+    // read first, as it is whenever the story is shown.
+    story.world().unwrap();
+    let started = Instant::now();
+    let found = story.find("mira and").unwrap();
+    within(
+        "find a phrase in every scene",
+        started.elapsed(),
+        Duration::from_millis(50),
+    );
+    assert_eq!(found.len(), CHAPTERS * EVENTS_PER_CHAPTER);
+    let started = Instant::now();
+    let found = story.find("Character 299").unwrap();
+    within("find a name", started.elapsed(), Duration::from_millis(50));
+    assert!(!found.is_empty());
     story.close().unwrap();
 
     // PERF-001: from opening the file to the first screen drawn.

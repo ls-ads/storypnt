@@ -61,9 +61,20 @@ fn source(line: &str) -> Source<'_> {
 }
 
 /// Three or more of one of `*`, `-` or `_`, with nothing else but spaces.
+/// Every line is asked, so a line of words is answered at its first letter.
 fn is_scene_break(trimmed: &str) -> bool {
-    let marks: Vec<char> = trimmed.chars().filter(|c| *c != ' ').collect();
-    marks.len() >= 3 && ['*', '-', '_'].contains(&marks[0]) && marks.iter().all(|c| *c == marks[0])
+    let mut marks = trimmed.chars().filter(|c| *c != ' ');
+    let Some(first) = marks.next().filter(|c| ['*', '-', '_'].contains(c)) else {
+        return false;
+    };
+    let mut count = 1;
+    for c in marks {
+        if c != first {
+            return false;
+        }
+        count += 1;
+    }
+    count >= 3
 }
 
 /// A scene's text as blocks.
@@ -134,6 +145,13 @@ pub fn parse(text: &str) -> Vec<Block> {
 /// The runs of a line or paragraph, with its emphasis found and its
 /// escapes taken out.
 pub fn spans(text: &str) -> Vec<Span> {
+    // Most prose has no marks at all, and reads as it is written: a
+    // search through the whole book reads every paragraph of it.
+    if !text.contains(['*', '_', '\\']) {
+        let mut found = Vec::new();
+        push(&mut found, text.to_string(), false);
+        return found;
+    }
     let chars: Vec<char> = text.chars().collect();
     let mut found: Vec<Span> = Vec::new();
     let mut plain = String::new();

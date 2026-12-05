@@ -12,8 +12,8 @@ use crate::tui::text;
 use crate::world::{World, thousands};
 
 /// Every command, for the message that answers one not known.
-const COMMANDS: &str = ":version :versions :compare :draft :drafts :branches :kind :define :knows :content \
-                        :stale :files :export :direct :world :plot :draft-view :review :q";
+const COMMANDS: &str = ":find :version :versions :compare :draft :drafts :branches :kind :define :knows \
+                        :content :stale :files :export :direct :world :plot :draft-view :review :q";
 
 impl App {
     pub(super) fn run_command(&mut self, typed: &str) {
@@ -30,6 +30,7 @@ impl App {
             "draft-view" | "3" => self.show_view(View::Draft),
             "review" | "5" => self.show_view(View::Review),
             "direct" => self.set_direct(rest),
+            "find" => self.find(rest),
             "files" => self.files(rest),
             "export" => self.export(rest),
             "kind" => {

@@ -173,6 +173,19 @@ impl Store {
         })
     }
 
+    /// The text of every scene's current version, by scene, in one query:
+    /// a search through all the prose wants it at once, and asking scene
+    /// by scene would cost a query each. (PERF-006)
+    pub fn current_texts(&self) -> Result<Vec<(Id, String)>, String> {
+        self.list(
+            "SELECT version.scene_id, version.text FROM value
+             JOIN version ON version.id = value.value AND version.scene_id = value.object_id
+             WHERE value.field_id IN (SELECT id FROM field WHERE key = 'current')",
+            [],
+            |row| Ok((Id(row.get(0)?), row.get(1)?)),
+        )
+    }
+
     // ---- the state ----
 
     /// The state as it stands: every object ever made (present or not, so

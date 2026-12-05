@@ -10,6 +10,7 @@ use ratatui::widgets::{Block, Clear};
 
 use super::text;
 use super::theme::Theme;
+use crate::find::matches;
 
 /// A box of text, scrolled with `j` and `k` when it is taller than the
 /// screen. Any other key closes it.
@@ -284,21 +285,10 @@ pub fn pane(frame: &mut Frame, area: Rect, title: &str, focused: bool, theme: &T
     inner
 }
 
-/// Whether `line` holds `pattern`, as `/` matches: ignoring case unless the
-/// pattern has a capital letter in it, as vim's `smartcase` does.
-pub fn matches(line: &str, pattern: &str) -> bool {
-    if pattern.is_empty() {
-        return false;
-    }
-    if pattern.chars().any(char::is_uppercase) {
-        line.contains(pattern)
-    } else {
-        line.to_lowercase().contains(&pattern.to_lowercase())
-    }
-}
-
 /// The next line after `from` (or before it, going backwards) that holds
 /// `pattern`, going round past the end. `from` itself is looked at last.
+/// Lines match as `:find` matches, case ignored unless the pattern has a
+/// capital letter in it.
 pub fn next_match(lines: &[String], from: usize, pattern: &str, forwards: bool) -> Option<usize> {
     let count = lines.len();
     if count == 0 {
@@ -318,14 +308,6 @@ pub fn next_match(lines: &[String], from: usize, pattern: &str, forwards: bool) 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_search_ignores_case_unless_it_has_a_capital() {
-        assert!(matches("Ada Voss", "ada"));
-        assert!(matches("Ada Voss", "Ada"));
-        assert!(!matches("ada voss", "Ada"));
-        assert!(!matches("anything", ""));
-    }
 
     #[test]
     fn a_search_goes_round_the_end_and_finds_its_own_line_last() {

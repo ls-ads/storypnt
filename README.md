@@ -98,6 +98,13 @@ them. Review is view 5: 4 is kept for the view that will run models.
   you apply it (`a`) or reject it (`x`); `e` changes a value first and `A`
   takes everything one agent asked for. Once applied, `u` undoes it as it
   undoes anything else. See "For your AI agent".
+- **Search.** `/` finds as you type in the pane you are in, and `n` and
+  `N` go on. `:find TEXT` looks through the whole story at once: every
+  name, every value, and the prose of every scene as it reads on the
+  page, so a phrase is found across line breaks and emphasis. It lists
+  what it finds with the words around each; `Enter` goes to the field on
+  its sheet, or into the scene at the match. Case counts only when you
+  type a capital.
 - **Nothing to save, nothing lost.** Every change is written to the file as
   you make it. Undo goes all the way back to the empty story, and still
   does after you quit and come back. Change something while changes are
@@ -133,7 +140,7 @@ them. Review is view 5: 4 is kept for the view that will run models.
 | `J` `K` | Move an event, a chapter or a part later or earlier. |
 | `e` | Write it in your editor. |
 | `dd` | Delete. In the plot, cut: `p` and `P` put it back. |
-| `/` `n` `N` | Search, and the next and previous match. |
+| `/` `n` `N` | Search the pane, and the next and previous match. `:find` searches the whole story. |
 | `u` `Ctrl-r` | Undo and redo. |
 | `g-` `g+` | Every state the story was in, across branches. |
 | `ma` `'a` | Mark what is under the cursor as `a`, and go back to it from anywhere. |

@@ -34,6 +34,8 @@
 //!   back: the format of `storypnt dump` and `storypnt load`. Pure.
 //! - `export` — the book as Markdown, plain text or HTML, from a draft.
 //!   Pure.
+//! - `find` — one search through every name, value and scene's prose, and
+//!   the matching `/` shares with it. Pure.
 //! - `names` — the names storypnt gives files, from cleaned titles.
 //! - `prose` — prose as it is kept: plain text with a small part of
 //!   Markdown, read into paragraphs, quotes, verse and scene breaks. Pure.
@@ -58,6 +60,7 @@ pub mod content;
 pub mod diff;
 pub mod dump;
 pub mod export;
+pub mod find;
 pub mod folders;
 pub mod history;
 pub mod mcp;

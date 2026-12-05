@@ -2589,6 +2589,85 @@ fn slash_searches_the_pane_as_it_is_typed() {
     assert!(session.status().starts_with("mood: "));
 }
 
+/// `:find` looks through every name, value and scene's prose at once and
+/// lists what holds it: names, then values, then scenes in the order the
+/// book tells them. Enter goes there. (PERF-006)
+#[test]
+fn find_lists_every_name_value_and_scene_that_holds_it() {
+    let mut session = Session::made(|story| {
+        let (character, place) = (kind(story, "character"), kind(story, "place"));
+        let want = field(story, "character", "want");
+        let mira = story.add_object(&character, "Mira Castellan").unwrap();
+        story
+            .set_text(&mira, &want, Side::Both, "To learn who cast the bell")
+            .unwrap();
+        story.add_object(&place, "The Bell Tower").unwrap();
+        let ring = story.add_event_near(None, true, "The bell rings").unwrap();
+        let flood = story.add_event_near(Some(&ring), true, "The quay floods").unwrap();
+        story
+            .save_prose(&ring, "The bell rang twice. Then the bell rang again.", AUTHOR, "")
+            .unwrap();
+        // Long, so the reader must move to show the match; wrapped by an
+        // editor, with emphasis inside the phrase looked for.
+        let mut long = String::new();
+        for n in 0..40 {
+            long.push_str(&format!("Paragraph {n} of the flood, which goes on.\n\n"));
+        }
+        long.push_str("No one had\nrung the *bell* since\nthe storm.\n");
+        story.save_prose(&flood, &long, AUTHOR, "").unwrap();
+    });
+    session.keys(":find bell\n");
+    let listed: Vec<String> = session
+        .boxed("\"bell\" in")
+        .iter()
+        .map(|line| line.trim().to_string())
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            "The Bell Tower · place",
+            "The bell rings · event",
+            "Mira Castellan · want: To learn who cast the bell",
+            // Cut to fit the box.
+            "The bell rings · prose, 2 times: The bell rang twice. Then the bell rang ag…",
+            // The paragraph the match is in, with the lines an editor
+            // wrapped run together.
+            "The quay floods · prose: No one had rung the bell since the storm.",
+            "",
+            "j k move · Enter choose · Esc leave",
+        ],
+        "{}",
+        session.screen().join("\n")
+    );
+    assert!(session.shows("\"bell\" in 2 names, 1 value and 2 scenes"));
+
+    // Enter on a value: its sheet, with the cursor on the field.
+    session.keys("jj\n");
+    assert_eq!(session.app.view(), View::World);
+    assert!(session.shows("Mira Castellan · character"));
+    assert!(session.status().starts_with("want: "), "{}", session.status());
+
+    // On prose: the scene read in Draft, at the match, found as it reads
+    // across the line breaks and the emphasis.
+    session.keys(":find rung the bell since\n");
+    assert!(session.shows("\"rung the bell since\" in 1 scene"));
+    session.keys("\n");
+    assert_eq!(session.app.view(), View::Draft);
+    assert!(session.shows("rung the bell since"));
+    assert!(!session.shows("Paragraph 0 "));
+
+    // A capital letter makes case count, as it does for `/`.
+    session.keys(":find Bell\n");
+    assert!(session.shows("\"Bell\" in 1 name"));
+    session.keys("\x1b:find\n");
+    assert_eq!(
+        session.status(),
+        "find what? :find TEXT looks through every name, value and scene"
+    );
+    session.keys(":find nowhere at all\n");
+    assert_eq!(session.status(), "not in any name, value or scene: nowhere at all");
+}
+
 #[test]
 fn y_copies_what_is_under_the_cursor() {
     let mut session = Session::with_two_objects();
@@ -2647,7 +2726,7 @@ fn state_versions_and_drafts_are_made_compared_and_gone_back_to_on_the_colon_lin
     assert!(
         session
             .status()
-            .starts_with("not a command: frobnicate · the commands are :version")
+            .starts_with("not a command: frobnicate · the commands are :find :version")
     );
     session.keys(":q\n");
     assert!(session.app.quit);

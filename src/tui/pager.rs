@@ -18,6 +18,7 @@ use ratatui::style::{Modifier, Style};
 use super::text;
 use super::theme::Theme;
 use crate::diff::{self, Piece, Token};
+use crate::find::matches;
 use crate::prose::{self, Block, Span};
 
 #[derive(Default)]
@@ -35,6 +36,10 @@ pub struct Pager {
     total: usize,
     /// How wide the lines were when last drawn.
     width: usize,
+    /// What to bring to the top when next drawn: only then are the lines
+    /// laid out at the pane's width, so only then is it known which line
+    /// holds it.
+    seek: Option<String>,
 }
 
 /// How the text is read.
@@ -56,6 +61,7 @@ impl Pager {
         if text != self.text {
             self.top = 0;
         }
+        self.seek = None;
         self.text = text;
         self.reads = Reads::Prose;
         self.footer = footer;
@@ -126,6 +132,12 @@ impl Pager {
         self.top
     }
 
+    /// Bring the first line that holds `pattern` to the top, once the text
+    /// is drawn. `:find` goes into a scene this way.
+    pub fn seek(&mut self, pattern: &str) {
+        self.seek = Some(pattern.to_string());
+    }
+
     /// The words of each line as last drawn: what `/` searches while
     /// reading. A line's number is where `go_to` takes it.
     pub fn search_lines(&self) -> Vec<String> {
@@ -169,6 +181,12 @@ impl Pager {
             self.total = lines.len();
             self.height = height;
             self.width = room;
+            if let Some(pattern) = self.seek.take() {
+                let words = |line: &Shown| line.runs.iter().map(|(words, _)| words.as_str()).collect::<String>();
+                if let Some(at) = lines.iter().position(|line| matches(&words(line), &pattern)) {
+                    self.top = at;
+                }
+            }
             self.top = self.top.min(self.total.saturating_sub(height.max(1)));
             for (at, line) in lines.iter().skip(self.top).take(height).enumerate() {
                 let y = area.y + at as u16;
