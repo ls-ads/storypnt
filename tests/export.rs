@@ -158,15 +158,19 @@ fn every_export_is_of_a_draft_and_one_draft_serves_until_the_book_changes() {
     let mut book = Book::new();
     let first = book.export(Format::Markdown);
     assert_eq!((first.draft, first.new_draft), (1, true));
-    assert!(one(&first).contains("storypnt: \"draft 1\""));
+    assert!(
+        one(&first).contains("storypnt: \"draft 1 · state 1\""),
+        "{}",
+        one(&first)
+    );
     let again = book.export(Format::Html);
     assert_eq!((again.draft, again.new_draft), (1, false));
     assert_eq!(book.story.drafts().unwrap().len(), 1);
     assert_eq!(book.story.drafts().unwrap()[0].label, "exported as Markdown");
 
+    // New prose is a new draft of the same state.
     let tide = book.story.world().unwrap().called("The tide turns")[0].clone();
     book.story.save_prose(&tide, "The tide turned.", AUTHOR, "").unwrap();
-    book.story.make_state_version("before the end").unwrap();
     let changed = book.export(Format::Text);
     assert_eq!((changed.draft, changed.new_draft), (2, true));
     assert!(one(&changed).starts_with("The Salt Stair: a \"novel\"\ndraft 2 · state 1\n"));
@@ -212,7 +216,7 @@ fn a_story_with_no_prose_exports_its_title_and_says_so() {
     let folder = Folder::new();
     let mut story = Story::create(&folder.file("empty.storypnt")).unwrap();
     let exported = story.export(Format::Text, "empty").unwrap();
-    assert_eq!(one(&exported), "empty\ndraft 1\n");
+    assert_eq!(one(&exported), "empty\ndraft 1 · state 1\n");
     assert_eq!(
         exported.told(Path::new("empty-draft-1.txt"))[1],
         "no scene has prose yet, so it holds only the title"

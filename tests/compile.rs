@@ -410,3 +410,120 @@ fn nobody_under_age_is_in_a_scene_that_goes_past_kissing_whatever_is_set() {
     book.set(&pell, "adult", "yes");
     assert!(!book.briefs()[1].contains("nothing beyond kissing"));
 }
+
+// ---- review of M2: defects found, each shown by a test that fails ----
+
+/// Pell's sheet gives her age as 15. Setting her adult flag as well must
+/// not lift the hold: the flag stands in only for an age that cannot be
+/// read as a number, and an agent can propose it. (SAFE-011, D-035)
+#[test]
+fn review_the_adult_flag_does_not_outweigh_an_age_under_eighteen() {
+    let mut book = tides();
+    let pell = book.story.world().unwrap().objects_of_key("character")[2].id.clone();
+    let story = book.story_id();
+    book.set(&story, "sex", "5");
+    book.set(&pell, "adult", "yes");
+    let brief = &book.briefs()[1];
+    assert!(brief.contains("nothing beyond kissing in this scene"), "{brief}");
+}
+
+/// "12,5" is twelve and a half where a comma is the decimal mark, not 125.
+/// An age that is not plainly 18 or more is no record of being an adult.
+/// (SAFE-011)
+#[test]
+fn review_an_age_written_with_a_decimal_comma_is_not_an_adult_age() {
+    let mut book = tides();
+    let pell = book.story.world().unwrap().objects_of_key("character")[2].id.clone();
+    let story = book.story_id();
+    book.set(&story, "sex", "5");
+    book.set(&pell, "age", "12,5");
+    let brief = &book.briefs()[1];
+    assert!(brief.contains("nothing beyond kissing in this scene"), "{brief}");
+}
+
+/// The book opens on the divorce, when Ada and Bram are forty and
+/// forty-one; its second chapter goes back thirty years to the day they
+/// meet at school. Their sheets give their ages at the opening, and nothing
+/// gives an age for the earlier scene, so that scene is kept to kissing.
+/// (SAFE-011, D-035)
+#[test]
+fn review_a_flashback_before_the_opening_does_not_borrow_the_ages_at_the_opening() {
+    let mut book = Book::new();
+    let story = book.story_id();
+    book.set(&story, "sex", "4");
+    let ada = book.add("character", "Ada Voss");
+    book.set(&ada, "age", "40");
+    let bram = book.add("character", "Bram Okafor");
+    book.set(&bram, "age", "41");
+    book.add("chapter", "Now");
+    book.add("chapter", "Then");
+    let divorce = book.event("The divorce");
+    for (key, text) in [("chapter", "Now"), ("who", "Ada Voss, Bram Okafor"), ("time", "100")] {
+        book.set(&divorce, key, text);
+    }
+    let school = book.event("They meet at school");
+    for (key, text) in [("chapter", "Then"), ("who", "Ada Voss, Bram Okafor"), ("time", "70")] {
+        book.set(&school, key, text);
+    }
+    let briefs = book.briefs();
+    assert_eq!(briefs.len(), 2);
+    assert!(briefs[1].contains("nothing beyond kissing"), "{}", briefs[1]);
+}
+
+/// Mira is dynamic, and her language level is an ordinary field: the fall
+/// raises it from 0 to 3. The second scene comes after the fall, so its
+/// brief should give her 3, as she is there, not the 0 she starts with.
+/// (GEN-003, GEN-015)
+#[test]
+fn review_a_content_level_an_event_has_moved_is_told_as_it_stands() {
+    let mut book = tides();
+    let world = book.story.world().unwrap();
+    let mira = world.objects_of_key("character")[0].id.clone();
+    let fall = world.called("The stair gives way")[0].clone();
+    drop(world);
+    book.set(&mira, "language", "0");
+    book.impact(&fall, &mira, "0", "she swears now", Some(("language", "3")));
+    let brief = &book.briefs()[1];
+    assert!(
+        brief.contains("- language at most 3 (strong), set on Mira Castellan"),
+        "{brief}"
+    );
+}
+
+/// A level of 4 set on Mira and Oswin's relationship should reach a scene
+/// both of them are in, as a level set on either of them does. (GEN-015,
+/// D-035)
+#[test]
+fn review_a_relationships_content_level_reaches_the_scenes_it_is_in() {
+    let mut book = tides();
+    let world = book.story.world().unwrap();
+    let pair = world.objects_of_key("relationship")[0].id.clone();
+    drop(world);
+    book.set(&pair, "sex", "4");
+    let brief = &book.briefs()[0];
+    let limits = brief.split("# LIMITS ON WHAT IS SHOWN").nth(1).unwrap();
+    assert!(limits.contains("sex at most 4 (explicit)"), "{brief}");
+}
+
+/// A group named in an event comes into the scene with its members, and
+/// the brief lists them. Pell, fifteen, sings in the choir the event names,
+/// so the scene is kept to kissing as if she were named in it herself.
+/// (SAFE-011)
+#[test]
+fn review_a_minor_in_a_group_the_scene_names_keeps_it_to_kissing() {
+    let mut book = Book::new();
+    let story = book.story_id();
+    book.set(&story, "sex", "5");
+    let mira = book.add("character", "Mira Castellan");
+    book.set(&mira, "age", "34");
+    let pell = book.add("character", "Pell");
+    book.set(&pell, "age", "15");
+    let choir = book.add("group", "The choir");
+    book.set(&choir, "members", "Pell");
+    let night = book.event("After the concert");
+    book.set(&night, "who", "Mira Castellan");
+    book.set(&night, "groups", "The choir");
+    let brief = &book.briefs()[0];
+    assert!(brief.contains("Pell"), "{brief}");
+    assert!(brief.contains("nothing beyond kissing"), "{brief}");
+}

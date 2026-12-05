@@ -50,24 +50,8 @@ impl Story {
     pub(super) fn make_state_version_by(&mut self, who: &str, label: &str) -> Result<Option<i64>, String> {
         let label = crate::values::one_line(label);
         let world = self.world()?;
-        self.store.transaction(|store| {
-            let picture = store.picture()?;
-            let versions = store.state_versions()?;
-            let before = match versions.last() {
-                Some(last) => store.state_picture(last.number)?,
-                None => Picture::new(),
-            };
-            // Prose written since is the book's, not the state's.
-            if !versions.is_empty()
-                && differences(&state_only(&world, &before), &state_only(&world, &picture)).is_empty()
-            {
-                return Ok(None);
-            }
-            let head = store.head()?;
-            store
-                .insert_state_version(&label, who, head, &before, &picture)
-                .map(Some)
-        })
+        self.store
+            .transaction(|store| new_state_version(store, &world, who, &label))
     }
 
     pub fn state_versions(&self) -> Result<Vec<StateVersion>, String> {
@@ -107,7 +91,8 @@ impl Story {
             None => self.store.picture()?,
         };
         let world = self.world()?;
-        let (before, after) = (state_only(&world, &before), state_only(&world, &after));
+        let book = prose_scenes(&world, &[&before, &after]);
+        let (before, after) = (state_only(&world, &before, &book), state_only(&world, &after, &book));
         let mut found = Vec::new();
         for (slot, value) in differences(&before, &after) {
             found.push(describe(&world, self, &before, &slot, value.as_ref())?);
@@ -135,7 +120,8 @@ impl Story {
         let target = self.store.state_picture(number)?;
         self.change(|recorder, world| {
             let now = recorder.store().picture()?;
-            let found = differences(&state_only(world, &now), &state_only(world, &target));
+            let book = prose_scenes(world, &[&now, &target]);
+            let found = differences(&state_only(world, &now, &book), &state_only(world, &target, &book));
             let coming_or_going: HashSet<&Id> = found
                 .iter()
                 .filter_map(|(slot, _)| match slot {
@@ -278,13 +264,10 @@ impl Story {
     /// fingerprint: what the scene's staleness is measured from. (D-014,
     /// TEXT-004) Both empty for a scene not in the book.
     pub(super) fn brief_kept(&mut self, scene: &Id) -> Result<(String, String), String> {
-        let brief = self.brief(scene)?.map(|brief| brief.text()).unwrap_or_default();
-        let fingerprint = if brief.is_empty() {
-            String::new()
-        } else {
-            compile::fingerprint(&brief)
-        };
-        Ok((brief, fingerprint))
+        Ok(match self.brief(scene)? {
+            Some(brief) => (brief.text(), brief.fingerprint()),
+            None => (String::new(), String::new()),
+        })
     }
 
     /// The brief a writer would be given for a scene now: `target` is the
@@ -375,13 +358,20 @@ impl Story {
         self.draft(label, true)
     }
 
+    /// A draft records the state version it was made from, so when the
+    /// story has changed since the newest one, or none was ever made, a
+    /// state version is made first, labelled with the draft. Two drafts
+    /// either side of a change then never claim the same state. (D-029)
     fn draft(&mut self, label: &str, reuse: bool) -> Result<(i64, bool), String> {
         let label = crate::values::one_line(label);
         let cached = self.cache.clone();
+        let who = self.who.clone();
         let (made, read) = self.store.transaction(|store| {
             // Read with the write lock held, so the draft is the book as the
             // file has it, whatever another process wrote a moment ago.
             let (world, read) = super::world_under_lock(store, cached)?;
+            let next = store.drafts()?.last().map_or(1, |draft| draft.number + 1);
+            new_state_version(store, &world, &who, &format!("draft {next}"))?;
             let state_version = store.state_versions()?.last().map_or(0, |row| row.number);
             let versions: HashMap<Id, VersionRow> =
                 store.versions()?.into_iter().map(|row| (row.id.clone(), row)).collect();
@@ -496,23 +486,44 @@ impl Story {
     }
 }
 
+/// Make a state version of the story as `store` holds it, unless the
+/// newest one already holds that state: its number, or `None`.
+fn new_state_version(
+    store: &crate::store::Store,
+    world: &World,
+    who: &str,
+    label: &str,
+) -> Result<Option<i64>, String> {
+    let picture = store.picture()?;
+    let versions = store.state_versions()?;
+    let before = match versions.last() {
+        Some(last) => store.state_picture(last.number)?,
+        None => Picture::new(),
+    };
+    // Prose written since is the book's, not the state's.
+    let book = prose_scenes(world, &[&before, &picture]);
+    if !versions.is_empty()
+        && differences(&state_only(world, &before, &book), &state_only(world, &picture, &book)).is_empty()
+    {
+        return Ok(None);
+    }
+    let head = store.head()?;
+    store
+        .insert_state_version(label, who, head, &before, &picture)
+        .map(Some)
+}
+
 /// A picture of the state without the book in it: which version of each
 /// scene is current and whether it is final, and the scenes that hold
 /// prose now, belong to the drafts (D-029). Going back to a state leaves
 /// them as they are, and comparing two leaves them out.
-fn state_only(world: &World, picture: &Picture) -> Picture {
+fn state_only(world: &World, picture: &Picture, holding_prose: &HashSet<Id>) -> Picture {
     let scene_kind = world.kind_by_key("scene").map(|kind| kind.id.clone());
     let book_fields: HashSet<Id> = scene_kind
         .iter()
         .flat_map(|kind| world.fields(kind))
         .filter(|field| field.key == "current" || field.key == "final")
         .map(|field| field.id.clone())
-        .collect();
-    let holding_prose: HashSet<Id> = world
-        .objects_of_key("scene")
-        .into_iter()
-        .filter(|scene| world.text(&scene.id, "current").is_some())
-        .map(|scene| scene.id.clone())
         .collect();
     picture
         .iter()
@@ -522,6 +533,35 @@ fn state_only(world: &World, picture: &Picture) -> Picture {
         })
         .map(|(slot, value)| (slot.clone(), value.clone()))
         .collect()
+}
+
+/// The scenes that are the book's rather than the state's: those that hold
+/// prose now, or did in any of `pictures`. Two pictures are filtered with
+/// the same set, so a scene that has since been deleted, or has only now
+/// been written, is left out of both alike.
+fn prose_scenes(world: &World, pictures: &[&Picture]) -> HashSet<Id> {
+    let mut found: HashSet<Id> = world
+        .objects_of_key("scene")
+        .into_iter()
+        .filter(|scene| world.text(&scene.id, "current").is_some())
+        .map(|scene| scene.id.clone())
+        .collect();
+    let current = world
+        .kind_by_key("scene")
+        .and_then(|kind| world.field_by_key(&kind.id, "current"))
+        .map(|field| field.id.clone());
+    if let Some(current) = current {
+        for picture in pictures {
+            for slot in picture.keys() {
+                if let Slot::Value(object, field, _) = slot
+                    && *field == current
+                {
+                    found.insert(object.clone());
+                }
+            }
+        }
+    }
+    found
 }
 
 /// One scene of the book, as the Draft view lists it.
@@ -547,7 +587,18 @@ fn describe(
         if world.contains(id) {
             return Ok(world.name(id).to_string());
         }
-        // An object deleted since is named from the file, as it was.
+        // An object deleted since is named as the earlier state had it.
+        let named = before.iter().find_map(|(slot, value)| match (slot, value) {
+            (Slot::Value(object, field, _), Value::Text(name))
+                if object == id && world.field(field).is_some_and(|field| field.is_name) =>
+            {
+                Some(name.clone())
+            }
+            _ => None,
+        });
+        if let Some(name) = named {
+            return Ok(name);
+        }
         Ok(story.store.object(id)?.map_or_else(
             || "(something no longer in the file)".to_string(),
             |_| "(deleted)".to_string(),

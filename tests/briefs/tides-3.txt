@@ -57,7 +57,8 @@ The ledger
   held by: Mira Castellan
 
 # THIS SCENE
-where in the book: scene 3 of 3, in the chapter "Low Water" of the part "Spring"
+where in the book: scene 3 of 3
+chapter: "Low Water", in the part "Spring"
 length: about 834 words
 paragraphs in this scene: about 3 sentences each
 

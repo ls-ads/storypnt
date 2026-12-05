@@ -62,7 +62,7 @@ fn sentences(paragraph: &str) -> (Vec<usize>, bool) {
         let after = chars.get(at + 1).copied();
         match speech {
             Some(closer) => {
-                if c == closer && (closer != '’' || !after.is_some_and(char::is_alphanumeric)) {
+                if c == closer && (!matches!(closer, '’' | '\'') || !after.is_some_and(char::is_alphanumeric)) {
                     speech = None;
                     // `“Wait.” Then he left.`: the speech ended a sentence,
                     // and the narration starts another.
@@ -94,13 +94,15 @@ fn sentences(paragraph: &str) -> (Vec<usize>, bool) {
 }
 
 /// The mark that closes speech opened by `c`, if `c` opens speech. A
-/// single curly quote opens it only where a word could start, since the
-/// same mark is an apostrophe inside a word.
+/// single quote, curly or straight, opens it only where a word could
+/// start, since the mark that closes it is an apostrophe inside a word.
 fn opens(c: char, before: Option<char>) -> Option<char> {
+    let word_could_start = before.is_none_or(|b| b.is_whitespace() || "([—–-".contains(b));
     match c {
         '“' => Some('”'),
         '"' => Some('"'),
-        '‘' if before.is_none_or(|b| b.is_whitespace() || "([—–-".contains(b)) => Some('’'),
+        '‘' if word_could_start => Some('’'),
+        '\'' if word_could_start => Some('\''),
         _ => None,
     }
 }
@@ -108,8 +110,8 @@ fn opens(c: char, before: Option<char>) -> Option<char> {
 /// Whether the next word after `rest` starts with a capital.
 fn next_starts_upper(rest: &[char]) -> bool {
     rest.iter()
-        .find(|c| c.is_alphanumeric() || "“\"‘".contains(**c))
-        .is_some_and(|c| c.is_uppercase() || "“\"‘".contains(*c))
+        .find(|c| c.is_alphanumeric() || "“\"‘'".contains(**c))
+        .is_some_and(|c| c.is_uppercase() || "“\"‘'".contains(*c))
 }
 
 /// Whether the full stop at the end of `sentence` follows an abbreviation

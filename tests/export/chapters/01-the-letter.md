@@ -1,7 +1,7 @@
 ---
 title: "The Salt Stair: a \"novel\""
 lang: en
-storypnt: "draft 1"
+storypnt: "draft 1 · state 1"
 ---
 
 # One: The Quay

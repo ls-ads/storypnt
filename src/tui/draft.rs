@@ -125,14 +125,23 @@ impl DraftPane {
         self.scenes = scenes;
         self.paged = None;
         self.build();
-        let found = match (&was_scene, &was) {
-            (Some((scene, event)), _) => self.rows.iter().position(|row| match row {
-                Row::Scene(at, _) => self.scenes.get(*at).is_some_and(|line| {
-                    (scene.is_some() && line.slot.scene == *scene)
-                        || event.as_ref().is_some_and(|event| line.slot.events.contains(event))
-                }),
+        let row_of = |wanted: &dyn Fn(&SceneLine) -> bool| {
+            self.rows.iter().position(|row| match row {
+                Row::Scene(at, _) => self.scenes.get(*at).is_some_and(wanted),
                 _ => false,
-            }),
+            })
+        };
+        // By its scene first: two scenes can tell one event, one from each
+        // side, and the event alone would find the first of them.
+        let found = match (&was_scene, &was) {
+            (Some((scene, event)), _) => scene
+                .as_ref()
+                .and_then(|scene| row_of(&|line| line.slot.scene.as_ref() == Some(scene)))
+                .or_else(|| {
+                    event
+                        .as_ref()
+                        .and_then(|event| row_of(&|line| line.slot.events.contains(event)))
+                }),
             (None, Some(was)) => self.rows.iter().position(|row| same_place(row, was)),
             (None, None) => None,
         };

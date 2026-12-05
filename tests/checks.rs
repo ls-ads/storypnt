@@ -420,6 +420,18 @@ fn ironies(book: &mut Book) -> Vec<String> {
         .collect()
 }
 
+// ---- review of M2: defects found, each shown by a test that fails ----
+
+/// The texts of the findings of one sort.
+fn found(book: &mut Book, sort: Check) -> Vec<String> {
+    let findings = book.story.check().unwrap().findings;
+    findings
+        .into_iter()
+        .filter(|finding| finding.check == sort)
+        .map(|finding| finding.text)
+        .collect()
+}
+
 /// Irony that names no character may turn on anyone in the events it
 /// covers. Whose secret it is often stands alone where it starts, and that
 /// spends nothing; everyone knowing already does. The reader has to be
@@ -476,4 +488,108 @@ fn irony_that_names_nobody_is_spent_only_when_everyone_it_covers_knows() {
         "{:?}",
         ironies(&mut book)
     );
+}
+
+/// Dramatic irony at its plainest: Oswin, who forged the letter, lies to
+/// Mira about it. That Oswin knows is the point; Mira does not, so the irony
+/// is not spent. With no character named, the check takes every character
+/// in its first event, and fires on the one who holds the secret. (CHECK-002)
+#[test]
+fn review_irony_is_not_spent_while_someone_in_its_first_event_does_not_know() {
+    let mut book = Book::new();
+    book.add("character", "Mira Castellan");
+    let oswin = book.add("character", "Oswin Hale");
+    let forged = book.add("fact", "The letter is forged");
+    book.story
+        .add_joined("knowledge", &[("fact", &forged), ("holder", &oswin)])
+        .unwrap();
+    book.event("Oswin lies about the letter", &[("who", "Oswin Hale, Mira Castellan")]);
+    let irony = book.add("technique", "The forged letter");
+    book.set_all(
+        &irony,
+        &[
+            ("sort", "dramatic irony"),
+            ("about", "The letter is forged"),
+            ("starts", "Oswin lies about the letter"),
+        ],
+    );
+    let spent = found(&mut book, Check::Irony);
+    assert!(spent.is_empty(), "{spent:#?}");
+}
+
+/// The author typed the name with a straight apostrophe; the draft has the
+/// curly one, as a model or a smart editor writes it. Same name. (CHECK-001)
+#[test]
+fn review_a_name_the_story_has_is_known_whichever_apostrophe_it_is_written_with() {
+    let mut book = Book::new();
+    book.add("character", "Liam O'Brien");
+    book.event("Liam waits", &[("who", "Liam O'Brien")]);
+    book.scene(
+        "The wait",
+        &[("tells", "Liam waits")],
+        Some("She waited at the door for O’Brien to come."),
+    );
+    let names = found(&mut book, Check::Name);
+    assert!(names.is_empty(), "{names:#?}");
+}
+
+/// The story bans "couldn't help but"; the draft writes it with a curly
+/// apostrophe. (CHECK-001)
+#[test]
+fn review_a_banned_phrase_is_caught_whichever_apostrophe_the_draft_uses() {
+    let mut book = Book::new();
+    let story = book.story.world().unwrap().story().unwrap().id.clone();
+    book.set(&story, "banned", "couldn't help but");
+    book.event("Cora laughs", &[]);
+    book.scene(
+        "The laugh",
+        &[("tells", "Cora laughs")],
+        Some("She couldn’t help but laugh at the ship."),
+    );
+    let banned = found(&mut book, Check::Banned);
+    assert_eq!(banned.len(), 1, "{banned:#?}");
+}
+
+/// A character's own name is not strong language: Dick Hale is in the
+/// story, and the story's language level is 0. (CHECK-008)
+#[test]
+fn review_a_name_the_story_has_is_not_strong_language() {
+    let mut book = Book::new();
+    let story = book.story.world().unwrap().story().unwrap().id.clone();
+    book.set(&story, "language", "0");
+    book.add("character", "Dick Hale");
+    book.event("Dick rows out", &[("who", "Dick Hale")]);
+    book.scene(
+        "The boat",
+        &[("tells", "Dick rows out")],
+        Some("She watched the boat until Dick was out of sight."),
+    );
+    let language = found(&mut book, Check::Language);
+    assert!(language.is_empty(), "{language:#?}");
+}
+
+/// Speech in straight single quotes, as British prose typed in a plain
+/// editor has it, is still speech, and is counted on its own rather than
+/// as narration, just as the same words in curly quotes are. (TEXT-010)
+#[test]
+fn review_speech_in_straight_single_quotes_is_counted_as_speech() {
+    let curly = check::measure("‘Come in,’ she said. ‘The tea is hot.’\n\nHe stood a while.");
+    let straight = check::measure("'Come in,' she said. 'The tea is hot.'\n\nHe stood a while.");
+    assert_eq!(straight.sentences, curly.sentences);
+    assert_eq!(straight.paragraphs, curly.paragraphs);
+}
+
+/// A word target as large as a number goes, as the Draft view is tested
+/// with, does not break checking a scene: it is a finding, far short.
+#[test]
+fn review_a_huge_word_target_does_not_break_the_length_check() {
+    let mut book = Book::new();
+    book.event("Cora counts the debt", &[]);
+    book.scene(
+        "The debt",
+        &[("tells", "Cora counts the debt"), ("words", "9000000000000000000")],
+        Some("Cora counted it twice."),
+    );
+    let length = found(&mut book, Check::Length);
+    assert_eq!(length.len(), 1, "{length:#?}");
 }

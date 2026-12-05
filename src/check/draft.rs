@@ -29,11 +29,18 @@ const FEWEST_PARAGRAPHS: usize = 4;
 const AROUND: usize = 3;
 
 /// The checks of drafts, with what they need from the story read once.
+///
+/// Words are compared with their apostrophes folded to the straight one,
+/// so `O'Brien` in the story is `O’Brien` in a draft, as a model or a
+/// smart editor writes it.
 pub struct Drafts<'b, 'a> {
     book: &'b Book<'a>,
     /// Every word of every name and every text the story holds, lower case:
     /// a name the author has written anywhere is one the story has.
     known: HashSet<String>,
+    /// The words of the names of things in the story, lower case: `Dick`
+    /// written with a capital is someone's name, not strong language.
+    names: HashSet<String>,
     /// The phrases the story bans, lower case.
     banned: Vec<String>,
     english: bool,
@@ -43,21 +50,23 @@ impl<'b, 'a> Drafts<'b, 'a> {
     pub fn new(book: &'b Book<'a>) -> Drafts<'b, 'a> {
         let world = book.world();
         let mut known = HashSet::new();
+        let mut names = HashSet::new();
         for object in world.all() {
-            known.extend(name_words(world.name(&object.id)));
+            names.extend(name_words(world.name(&object.id)));
             for (_, _, value) in object.each_value() {
                 if let Some(text) = value.text() {
                     known.extend(name_words(text));
                 }
             }
         }
+        known.extend(names.iter().cloned());
         let story = world.story().map(|story| story.id.clone());
         let banned = story
             .as_ref()
             .and_then(|story| world.text(story, "banned"))
             .map(|text| {
                 text.split(',')
-                    .map(|phrase| phrase.trim().to_lowercase())
+                    .map(|phrase| folded(&phrase.trim().to_lowercase()))
                     .filter(|phrase| !phrase.is_empty())
                     .collect()
             })
@@ -69,6 +78,7 @@ impl<'b, 'a> Drafts<'b, 'a> {
         Drafts {
             book,
             known,
+            names,
             banned,
             english,
         }
@@ -102,8 +112,9 @@ impl<'b, 'a> Drafts<'b, 'a> {
         }
         let measured = measure(text);
         if let Some(target) = self.book.target(at).filter(|target| target.words > 0) {
-            let off = (measured.words - target.words) * 100 / target.words;
-            if off.abs() > LENGTH_TOLERANCE {
+            // Wide enough for any target a number field holds.
+            let off = (i128::from(measured.words) - i128::from(target.words)) * 100 / i128::from(target.words);
+            if off.abs() > i128::from(LENGTH_TOLERANCE) {
                 let side = if off < 0 { "short" } else { "long" };
                 found.push(finding(
                     Check::Length,
@@ -130,7 +141,7 @@ impl<'b, 'a> Drafts<'b, 'a> {
         {
             found.push(finding(Check::Paragraphs, vec![target.set_on.clone()], text));
         }
-        let lower: Vec<String> = pieces.iter().map(|piece| piece.to_lowercase()).collect();
+        let lower: Vec<String> = pieces.iter().map(|piece| folded(&piece.to_lowercase())).collect();
         for phrase in &self.banned {
             let times: usize = lower.iter().map(|piece| occurrences(piece, phrase)).sum();
             if times > 0 {
@@ -164,7 +175,7 @@ impl<'b, 'a> Drafts<'b, 'a> {
                 let known = name
                     .split('-')
                     .filter(|part| !part.is_empty())
-                    .all(|part| self.is_known(&part.to_lowercase()));
+                    .all(|part| self.is_known(&folded(&part.to_lowercase())));
                 if known {
                     continue;
                 }
@@ -194,10 +205,13 @@ impl<'b, 'a> Drafts<'b, 'a> {
         let mut used: Vec<(String, i64, usize)> = Vec::new();
         for piece in pieces {
             for word in words_of(piece) {
-                let lower = bare(&word.text).to_lowercase();
+                let lower = folded(&bare(&word.text).to_lowercase());
                 let Some(band) = strong(&lower).filter(|band| *band > limit.level) else {
                     continue;
                 };
+                if is_capitalised(&word.text) && self.names.contains(&lower) {
+                    continue;
+                }
                 match used.iter_mut().find(|(seen, ..)| *seen == lower) {
                     Some(seen) => seen.2 += 1,
                     None => used.push((lower, band, 1)),
@@ -268,7 +282,7 @@ fn words_of(piece: &str) -> Vec<Word> {
     let mut between = String::new();
     let chars: Vec<(usize, char)> = piece.char_indices().collect();
     for (n, (at, c)) in chars.iter().copied().enumerate() {
-        let inside = (c == '\'' || c == '’' || c == '-')
+        let inside = (APOSTROPHES.contains(&c) || c == '-')
             && !current.is_empty()
             && chars.get(n + 1).is_some_and(|(_, next)| next.is_alphanumeric());
         if c.is_alphanumeric() || inside {
@@ -277,7 +291,7 @@ fn words_of(piece: &str) -> Vec<Word> {
                 if !words.is_empty() {
                     // A quote right before the word opens a speech; one
                     // with a space after it closed one, and says nothing.
-                    starts = between.contains(['.', '!', '?', '…', ':']) || between.ends_with(['“', '"', '‘']);
+                    starts = between.contains(['.', '!', '?', '…', ':']) || between.ends_with(['“', '"', '‘', '\'']);
                 }
             }
             current.push(c);
@@ -314,25 +328,37 @@ fn is_capitalised(word: &str) -> bool {
     first.is_uppercase() && !rest.is_empty() && !rest.iter().all(|c| c.is_uppercase())
 }
 
-/// A word without the possessive on its end: `Ada's` is `Ada`.
+/// A word without the possessive on its end: `Ada's` is `Ada`, whichever
+/// apostrophe it is written with.
 fn bare(word: &str) -> String {
-    for ending in ["'s", "’s", "'", "’"] {
-        if let Some(stem) = word.strip_suffix(ending)
-            && !stem.is_empty()
-        {
-            return stem.to_string();
+    for apostrophe in APOSTROPHES {
+        for ending in [format!("{apostrophe}s"), apostrophe.to_string()] {
+            if let Some(stem) = word.strip_suffix(ending.as_str())
+                && !stem.is_empty()
+            {
+                return stem.to_string();
+            }
         }
     }
     word.to_string()
 }
 
-/// The words of a name or a text, lower case and bare, for knowing a
-/// name when it is met; a hyphened name gives each of its parts.
+/// The words of a name or a text, lower case, bare and folded, for
+/// knowing a name when it is met; a hyphened name gives each of its parts.
 fn name_words(text: &str) -> Vec<String> {
-    text.split(|c: char| !(c.is_alphanumeric() || c == '\'' || c == '’'))
+    text.split(|c: char| !(c.is_alphanumeric() || APOSTROPHES.contains(&c)))
         .filter(|word| !word.is_empty())
-        .map(|word| bare(word).to_lowercase())
+        .map(|word| folded(&bare(word).to_lowercase()))
         .collect()
+}
+
+/// The marks written as an apostrophe: the straight one, the curly one,
+/// and the letter apostrophe some keyboards give.
+const APOSTROPHES: [char; 3] = ['\'', '’', 'ʼ'];
+
+/// `text` with every apostrophe made the straight one.
+fn folded(text: &str) -> String {
+    text.replace(APOSTROPHES, "'")
 }
 
 /// How often `phrase` comes in `text` as words of its own, not inside

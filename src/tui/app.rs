@@ -31,7 +31,7 @@ use super::chord::Chord;
 use super::clip;
 use super::draft::DraftPane;
 use super::line::Line;
-use super::overlay::{Overlay, Pick, Picker, next_match};
+use super::overlay::{Overlay, Pick, Picker, next_holding, next_match};
 use super::plot::PlotPane;
 use super::review::ReviewPane;
 use super::text;
@@ -800,8 +800,7 @@ impl App {
             return;
         };
         let (forwards, origin, pattern) = (*forwards, *origin, line.text().to_string());
-        let (lines, _) = self.search_lines();
-        match next_match(&lines, origin, &pattern, forwards) {
+        match self.find_next(origin, &pattern, forwards) {
             Some(at) => self.search_go(at),
             None => self.search_go(origin),
         }
@@ -868,8 +867,7 @@ impl App {
                 if typed.is_empty() {
                     self.search_go(origin);
                 } else {
-                    let (lines, _) = self.search_lines();
-                    match next_match(&lines, origin, &typed, forwards) {
+                    match self.find_next(origin, &typed, forwards) {
                         Some(at) => self.search_go(at),
                         None => self.message = Some((format!("not found: {typed}"), true)),
                     }
@@ -1243,11 +1241,22 @@ impl App {
             return;
         };
         let forwards = if same_way { forwards } else { !forwards };
-        let (lines, current) = self.search_lines();
-        match next_match(&lines, current, &pattern, forwards) {
+        let (_, current) = self.search_lines();
+        match self.find_next(current, &pattern, forwards) {
             Some(at) => self.search_go(at),
             None => self.message = Some((format!("not found: {pattern}"), true)),
         }
+    }
+
+    /// The line after `from` (or before it) that holds `pattern` in the
+    /// pane with focus. Prose being read is searched as it runs on from
+    /// line to line, not line by line.
+    fn find_next(&self, from: usize, pattern: &str, forwards: bool) -> Option<usize> {
+        if self.view == View::Draft && self.draft.reading {
+            return next_holding(&self.draft.pager.lines_holding(pattern), from, forwards);
+        }
+        let (lines, _) = self.search_lines();
+        next_match(&lines, from, pattern, forwards)
     }
 
     /// The lines `/` looks through in the pane with focus, and the line the

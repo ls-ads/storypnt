@@ -3615,3 +3615,56 @@ fn an_agents_write_that_starts_a_branch_is_announced() {
         session.status()
     );
 }
+
+// ---- review of M2: defects found, each shown by a test that fails ----
+
+/// Two scenes tell one event, one from each side. `s` on the second marks
+/// it final; the view is rebuilt after the change and must leave the cursor
+/// on that scene, so a second `s` takes it out of final again and leaves
+/// the first scene alone. (TEXT-001)
+#[test]
+fn review_a_change_in_draft_keeps_the_cursor_on_its_scene_not_another_telling_the_same_event() {
+    let mut session = Session::made(|story| {
+        let fall = story.add_event_near(None, true, "The stair gives way").unwrap();
+        let scene = kind(story, "scene");
+        let tells = field(story, "scene", "tells");
+        for name in ["Mira sees it", "Oswin sees it"] {
+            let made = story.add_object(&scene, name).unwrap();
+            story
+                .set_value(&made, &tells, Side::Both, Some(Value::Text(fall.0.clone())))
+                .unwrap();
+            story.save_prose(&made, &format!("{name}."), AUTHOR, "").unwrap();
+        }
+    });
+    session.keys("gtgtjjj");
+    assert!(session.line("2 Oswin sees it").contains("edited"));
+    session.keys("s");
+    assert!(session.line("2 Oswin sees it").contains("final"));
+    session.keys("s");
+    let screen = session.screen().join("\n");
+    assert!(!session.line("2 Oswin sees it").contains("final"), "{screen}");
+    assert!(!session.line("1 Mira sees it").contains("final"), "{screen}");
+}
+
+/// `:find` into prose brings the paragraph that holds the phrase into view
+/// however the reading pane happens to wrap it. At 80 columns the pane is
+/// about 32 wide, so this phrase cannot sit on one line of it.
+#[test]
+fn review_find_brings_a_phrase_into_view_when_the_pane_wraps_it() {
+    let mut session = Session::made(|story| {
+        let flood = story.add_event_near(None, true, "The quay floods").unwrap();
+        let mut long = String::new();
+        for n in 0..40 {
+            long.push_str(&format!("Paragraph {n} of the flood, which goes on.\n\n"));
+        }
+        long.push_str("At last the whole town went down to the water to watch the ship come in.\n");
+        story.save_prose(&flood, &long, AUTHOR, "").unwrap();
+    });
+    session.keys(":find the whole town went down to the water\n");
+    assert!(session.shows("in 1 scene"), "{:#?}", session.screen());
+    session.keys("\n");
+    assert_eq!(session.app.view(), View::Draft);
+    let screen = session.screen().join("\n");
+    assert!(screen.contains("watch the ship"), "{screen}");
+    assert!(!screen.contains("Paragraph 0 "), "{screen}");
+}

@@ -46,6 +46,12 @@ pub fn matches(text: &str, pattern: &str) -> bool {
     Needle::new(pattern).is_some_and(|needle| needle.fold(text).contains(needle.text.as_str()))
 }
 
+/// How many times `text` holds `pattern`, matched as `matches` matches,
+/// none overlapping.
+pub fn count(text: &str, pattern: &str) -> usize {
+    Needle::new(pattern).map_or(0, |needle| needle.fold(text).matches(needle.text.as_str()).count())
+}
+
 /// Everything in the story that holds `pattern`: first the objects whose
 /// names hold it, then the values, both kind by kind as World lists them;
 /// last the scenes whose prose holds it, in the order of `prose`, which

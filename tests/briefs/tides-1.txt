@@ -71,7 +71,8 @@ Mira holds on
   summary: Mira refuses to let the light go dark
 
 # THIS SCENE
-where in the book: scene 1 of 3, in the chapter "The Letter" of the part "Spring"
+where in the book: scene 1 of 3
+chapter: "The Letter", in the part "Spring"
 title: The fall
 point of view: Mira Castellan. Keep to what Mira Castellan can see, hear, feel, think or recall: the narration knows no more than Mira Castellan does.
 length: about 1,200 words

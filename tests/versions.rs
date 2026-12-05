@@ -284,9 +284,10 @@ fn two_drafts_compared_name_the_scenes_that_differ_and_the_story_behind_them() {
     let c = story.add_event_near(Some(&b), true, "c").unwrap();
     story.save_prose(&a, "One two three.", AUTHOR, "").unwrap();
     story.save_prose(&c, "Gone soon.", AUTHOR, "").unwrap();
-    // Made before any state version: what changed in the story since is
-    // not known.
+    // A draft records the state it is made from, making a state version
+    // when the newest does not hold it: here, state 1.
     assert_eq!(story.make_draft("first").unwrap(), 1);
+    assert_eq!(story.drafts().unwrap()[0].state_version, 1);
     let scene_of = |story: &mut Story, event: &Id| story.prose(event).unwrap().unwrap().0.scene;
     let scene_c = scene_of(&mut story, &c);
     story.save_prose(&b, "Four five.", AUTHOR, "").unwrap();
@@ -313,7 +314,15 @@ fn two_drafts_compared_name_the_scenes_that_differ_and_the_story_behind_them() {
     // the book.
     assert_eq!(numbers, [(Some(1), Some(2)), (None, Some(1)), (Some(1), None)]);
     assert_eq!(compared.scenes[2].scene, scene_c);
-    assert_eq!(compared.story, None);
+    // The story behind them: event c went, named as it was. Its scene held
+    // prose, so it is the book's, not the story's.
+    let gone: Vec<(String, String, String)> = compared
+        .story
+        .unwrap()
+        .into_iter()
+        .map(|difference| (difference.object, difference.before, difference.after))
+        .collect();
+    assert_eq!(gone, [("c".to_string(), "there".to_string(), "not there".to_string())]);
 
     // Against the book as it stands, once there is a state to start from.
     story.set_text(&mira, &want, Side::Both, "to go home").unwrap();
@@ -350,4 +359,42 @@ fn going_back_to_a_state_keeps_the_prose_written_since() {
     story.set_text(&mira, &want, Side::Both, "to go home").unwrap();
     let found = story.compare_states(1, None).unwrap();
     assert_eq!(found.len(), 1, "{found:?}");
+}
+
+// ---- review of M2: defects found, each shown by a test that fails ----
+
+/// Two drafts made either side of a change to the story, with no state
+/// version made between them, both record state 1. Comparing them must not
+/// say the story is the same in both: it is not. (TEXT-008, D-029)
+#[test]
+fn review_drafts_made_either_side_of_a_change_do_not_say_the_story_is_the_same() {
+    let folder = Folder::new();
+    let (mut story, mira, want) = story_with_mira(&folder);
+    let a = story.add_event_near(None, true, "a").unwrap();
+    story.save_prose(&a, "One two three.", AUTHOR, "").unwrap();
+    story.make_state_version("").unwrap();
+    assert_eq!(story.make_draft("").unwrap(), 1);
+    story.set_text(&mira, &want, Side::Both, "to go home").unwrap();
+    assert_eq!(story.make_draft("").unwrap(), 2);
+    let compared = story.compare_drafts(1, Some(2)).unwrap();
+    // `Some(empty)` is what the Draft view shows as "the story is the same
+    // in both: state 1".
+    assert_ne!(compared.story, Some(Vec::new()), "{compared:#?}");
+}
+
+/// An event added at the end of the book changes nothing the first scene
+/// is built from: no character, knowledge, place or seam of its own. The
+/// first scene is still up to date. (TEXT-004, D-031)
+#[test]
+fn review_an_event_added_at_the_end_does_not_make_every_scene_stale() {
+    let folder = Folder::new();
+    let (mut story, _, _) = story_with_mira(&folder);
+    let finds = story.add_event_near(None, true, "Mira finds the letter").unwrap();
+    story
+        .save_prose(&finds, "The letter was in the drawer.", AUTHOR, "")
+        .unwrap();
+    story.add_event_near(Some(&finds), true, "Oswin lies").unwrap();
+    let lines = story.scene_lines().unwrap();
+    let stale: Vec<String> = lines[0].stale.iter().map(|change| change.summary()).collect();
+    assert!(stale.is_empty(), "{stale:?}");
 }

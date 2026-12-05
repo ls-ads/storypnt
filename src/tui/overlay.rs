@@ -290,7 +290,13 @@ pub fn pane(frame: &mut Frame, area: Rect, title: &str, focused: bool, theme: &T
 /// Lines match as `:find` matches, case ignored unless the pattern has a
 /// capital letter in it.
 pub fn next_match(lines: &[String], from: usize, pattern: &str, forwards: bool) -> Option<usize> {
-    let count = lines.len();
+    let holding: Vec<bool> = lines.iter().map(|line| matches(line, pattern)).collect();
+    next_holding(&holding, from, forwards)
+}
+
+/// `next_match` over lines already known to hold the pattern or not.
+pub fn next_holding(holding: &[bool], from: usize, forwards: bool) -> Option<usize> {
+    let count = holding.len();
     if count == 0 {
         return None;
     }
@@ -302,7 +308,7 @@ pub fn next_match(lines: &[String], from: usize, pattern: &str, forwards: bool) 
                 (from + count * 2 - step) % count
             }
         })
-        .find(|at| matches(&lines[*at], pattern))
+        .find(|at| holding[*at])
 }
 
 #[cfg(test)]

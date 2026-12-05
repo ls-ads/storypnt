@@ -61,17 +61,14 @@ pub fn strong(word: &str) -> Option<i64> {
 }
 
 /// Words English writes with a capital that are not names a story keeps:
-/// the days, the months, forms of address and of kin. Lower case.
+/// the days, the months, forms of address and of kin. Lower case, with
+/// the straight apostrophe, as the checks fold every word they compare.
 pub const NOT_NAMES: &[&str] = &[
     "i",
     "i'm",
     "i'd",
     "i'll",
     "i've",
-    "i’m",
-    "i’d",
-    "i’ll",
-    "i’ve",
     "mr",
     "mrs",
     "ms",
@@ -81,7 +78,6 @@ pub const NOT_NAMES: &[&str] = &[
     "sir",
     "madam",
     "ma'am",
-    "ma’am",
     "lady",
     "lord",
     "master",

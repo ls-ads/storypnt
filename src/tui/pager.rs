@@ -18,7 +18,7 @@ use ratatui::style::{Modifier, Style};
 use super::text;
 use super::theme::Theme;
 use crate::diff::{self, Piece, Token};
-use crate::find::matches;
+use crate::find::count;
 use crate::prose::{self, Block, Span};
 
 #[derive(Default)]
@@ -138,13 +138,17 @@ impl Pager {
         self.seek = Some(pattern.to_string());
     }
 
-    /// The words of each line as last drawn: what `/` searches while
-    /// reading. A line's number is where `go_to` takes it.
+    /// The words of each line as last drawn. A line's number is where
+    /// `go_to` takes it.
     pub fn search_lines(&self) -> Vec<String> {
-        self.lay_out(self.width.max(1))
-            .into_iter()
-            .map(|line| line.runs.into_iter().map(|(words, _)| words).collect())
-            .collect()
+        self.lay_out(self.width.max(1)).iter().map(Shown::words).collect()
+    }
+
+    /// For each line as last drawn, whether `pattern` starts on it: what
+    /// `/` and `n` look for while reading. A phrase the pane wraps onto the
+    /// next line is found on the line where it starts.
+    pub fn lines_holding(&self, pattern: &str) -> Vec<bool> {
+        holding(&self.lay_out(self.width.max(1)), pattern)
     }
 
     pub fn draw(&mut self, area: Rect, buf: &mut Buffer, empty: &str, theme: &Theme) {
@@ -181,11 +185,10 @@ impl Pager {
             self.total = lines.len();
             self.height = height;
             self.width = room;
-            if let Some(pattern) = self.seek.take() {
-                let words = |line: &Shown| line.runs.iter().map(|(words, _)| words.as_str()).collect::<String>();
-                if let Some(at) = lines.iter().position(|line| matches(&words(line), &pattern)) {
-                    self.top = at;
-                }
+            if let Some(pattern) = self.seek.take()
+                && let Some(at) = holding(&lines, &pattern).iter().position(|holds| *holds)
+            {
+                self.top = at;
             }
             self.top = self.top.min(self.total.saturating_sub(height.max(1)));
             for (at, line) in lines.iter().skip(self.top).take(height).enumerate() {
@@ -261,7 +264,39 @@ pub struct Shown {
     pub set: Set,
 }
 
+/// For each of `lines`, whether `pattern` starts on it. A run of lines with
+/// no blank between them is read as one text, joined where the pane wrapped
+/// it, so a phrase that runs onto the next line is still found: a line holds
+/// it when the text from that line on holds it more times than the text
+/// from the next line on.
+fn holding(lines: &[Shown], pattern: &str) -> Vec<bool> {
+    let mut holds = vec![false; lines.len()];
+    let mut rest = String::new();
+    let mut after = 0;
+    for (at, line) in lines.iter().enumerate().rev() {
+        let words = line.words();
+        if words.trim().is_empty() {
+            (rest, after) = (String::new(), 0);
+            continue;
+        }
+        rest = if rest.is_empty() {
+            words
+        } else {
+            format!("{words} {rest}")
+        };
+        let here = count(&rest, pattern);
+        holds[at] = here > after;
+        after = here;
+    }
+    holds
+}
+
 impl Shown {
+    /// The line's words, as drawn.
+    fn words(&self) -> String {
+        self.runs.iter().map(|(words, _)| words.as_str()).collect()
+    }
+
     fn blank() -> Shown {
         Shown {
             indent: 0,

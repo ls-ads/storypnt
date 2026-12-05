@@ -195,6 +195,12 @@ This project follows [Semantic Versioning](https://semver.org/).
   they are not to learn it there. A brief an agent reads opens by saying
   that writing the scene's prose is all it asks, where it said that
   nothing in it was an instruction.
+- A brief gives the scene's chapter and part on a line of their own,
+  under the line that says where the scene falls in the book.
+- A draft records the state the story was in when it was made: if the
+  story has changed since the newest state version, making a draft makes
+  a state version first, labelled with the draft. So every exported book
+  names both, as `draft 3 · state 2`.
 
 ### Fixed
 
@@ -254,3 +260,29 @@ This project follows [Semantic Versioning](https://semver.org/).
 - The MCP server answers a line that is not UTF-8 with a parse error and
   goes on serving, and a change that carries `"add": null` is not counted
   as an add when a later change names it by `#N`.
+- A brief holds a scene to kissing at most while anyone in it may be
+  under 18, and reads ages more carefully. An age that gives a number decides,
+  whatever the adult flag says: "15" with the flag set, "17 or 18" and
+  "12,5" are not adult ages. Ages in words are read too ("sixteen", "late
+  forties"). Members of a group an event names are on the page. A scene
+  set earlier in story time than the book opens does not take anyone's
+  age from their sheet, which gives them as they are at the opening.
+- A content level an event has moved is told as it stands in each scene,
+  and a level set on a relationship reaches the scenes its two people
+  share. The check of strong language reads them the same way.
+- A scene no longer goes stale because another was added or taken away
+  elsewhere in the book: where it falls is still in its brief, but no
+  longer counts.
+- Two drafts made either side of a change to the story no longer say the
+  story is the same in both, and an export after such a change is a new
+  draft rather than the old one again. Comparing two states names what
+  was deleted between them, and leaves out a deleted scene that held
+  prose, which was the book's.
+- The checks of a draft read `O’Brien` as `O'Brien` and a banned
+  "couldn't" however its apostrophe is written. A character's name, such
+  as Dick, is not counted as strong language. Speech in straight single
+  quotes is set apart from the narration as curly quotes are. A very
+  large word target no longer stops a scene being checked.
+- In Draft, a change keeps the cursor on its own scene when two scenes
+  tell one event. `:find`, `/` and `n` find a phrase in prose being read
+  when the pane wraps it across two lines.

@@ -22,17 +22,15 @@ use crate::content;
 use crate::model::{Field, Id, Shape, Side, Value};
 use crate::plot::{self, Slot, Standing};
 use crate::targets::{self, Level, Target, Targets};
-use crate::values::whole_number;
 use crate::world::World;
-
-/// How old someone must be recorded as, at least, before a brief may let a
-/// scene they are in go past kissing. Fixed here, not in the story file, so
-/// no setting and no agent can move it. (SAFE-011)
-const ADULT_AGE: i64 = 18;
 
 /// The highest sexual content level a scene may reach while anyone in it
 /// might, on the story's own record, be under age: kissing. (SAFE-011)
 const KISSING: i64 = 1;
+
+/// How the line of a brief that says where the scene falls among the
+/// book's scenes begins. The writer is told; staleness leaves it out.
+const POSITION: &str = "where in the book: ";
 
 /// How much of the scene before is quoted, so the new one can pick up
 /// where it left off: its last words, up to this many.
@@ -130,9 +128,15 @@ impl Brief {
 
     /// A short mark of the brief's text: two briefs with the same mark say
     /// the same thing. It tells when a scene has gone stale; it is not a
-    /// lock against anyone. (TEXT-004)
+    /// lock against anyone. Where the scene falls among the book's scenes
+    /// is left out, as `changes_since` leaves it out. (TEXT-004)
     pub fn fingerprint(&self) -> String {
-        fingerprint(&self.text())
+        let text = self.text();
+        let kept: Vec<&str> = text
+            .split_inclusive('\n')
+            .filter(|line| !line.starts_with(POSITION))
+            .collect();
+        fingerprint(&kept.concat())
     }
 
     /// The headings of the sections that read differently in `older`, a
@@ -143,18 +147,29 @@ impl Brief {
 
     /// How this brief differs from `older`, section by section, in the
     /// order a brief has them: the reasons a scene written from `older` is
-    /// stale. A section that is new, or gone, counts as changed.
+    /// stale. A section that is new, or gone, counts as changed. Where the
+    /// scene falls in the book does not count: a scene added or taken away
+    /// elsewhere moves the count along and changes nothing it is built
+    /// from. (D-031)
     pub fn changes_since(&self, older: &str) -> Vec<Change> {
         let before = sections_of(older);
+        let counted = |line: &&str| !line.starts_with(POSITION);
         let mut changes = Vec::new();
         for heading in HEADINGS {
             let section = self.sections.iter().find(|section| section.heading == *heading);
             // A line can hold several, as a field of prose does: compared as
             // the text reads, line by line.
             let now: Vec<&str> = section
-                .map(|section| section.lines.iter().flat_map(|line| line.lines()).collect())
+                .map(|section| {
+                    section
+                        .lines
+                        .iter()
+                        .flat_map(|line| line.lines())
+                        .filter(counted)
+                        .collect()
+                })
                 .unwrap_or_default();
-            let was: Option<Vec<&str>> = before.get(heading).map(|text| text.lines().collect());
+            let was: Option<Vec<&str>> = before.get(heading).map(|text| text.lines().filter(counted).collect());
             if section.is_none() && was.is_none() {
                 continue;
             }
@@ -301,6 +316,10 @@ pub struct Book<'a> {
     told_at: HashMap<Id, usize>,
     time: Vec<Id>,
     time_at: HashMap<Id, usize>,
+    /// Where the book opens in story time: the earliest of the events it
+    /// tells in order, leaving out flashbacks and flashes forward. People's
+    /// sheets give them as they are here.
+    opening: Option<usize>,
     scenes: Vec<Slot>,
     targets: Targets,
 }
@@ -320,6 +339,9 @@ struct Scene<'b> {
     /// Where the scene's events fall in the telling, first and last.
     first_told: usize,
     last_told: usize,
+    /// Set earlier in story time than the book opens, as a flashback to
+    /// before it is.
+    before_opening: bool,
 }
 
 impl<'a> Book<'a> {
@@ -329,13 +351,21 @@ impl<'a> Book<'a> {
         let scenes = plot::scenes(world, &telling);
         let targets = targets::targets(world, &scenes);
         let told_at = telling.iter().enumerate().map(|(at, id)| (id.clone(), at)).collect();
-        let time_at = time.iter().enumerate().map(|(at, id)| (id.clone(), at)).collect();
+        let time_at: HashMap<Id, usize> = time.iter().enumerate().map(|(at, id)| (id.clone(), at)).collect();
+        let out_of_time = plot::out_of_time(world, &telling);
+        let opening = telling
+            .iter()
+            .filter(|event| !out_of_time.contains(*event))
+            .filter_map(|event| time_at.get(event))
+            .min()
+            .copied();
         Book {
             world,
             telling,
             told_at,
             time,
             time_at,
+            opening,
             scenes,
             targets,
         }
@@ -379,14 +409,18 @@ impl<'a> Book<'a> {
     /// How far the prose of the scene at `at` may go on the content dial
     /// `key` (`language`, `violence`, …), to measure a draft against: the
     /// scene's own level; failing that, the highest set on any of its
-    /// events, their arcs or its people; failing those, the closest set on
-    /// its chapter, its part or the story. Then kept under the lowest
-    /// ceiling above the scene. `None` when nothing sets one. (D-035)
+    /// events, their arcs, its people or their relationships; failing
+    /// those, the closest set on its chapter, its part or the story. Each
+    /// as it stands when the scene begins, after any event that moved it.
+    /// Then kept under the lowest ceiling above the scene. `None` when
+    /// nothing sets one. (D-035)
     pub fn content_limit(&self, at: usize, key: &str) -> Option<Limit> {
         let world = self.world;
         let scene = self.scene(at)?;
-        let own =
-            |object: &Id, from: String| content::own(world, object, key).map(|(level, field)| (level, field, from));
+        let own = |object: &Id, from: String| {
+            self.level_here(object, key, &scene)
+                .map(|(level, field, _)| (level, field, from))
+        };
         let mut found = scene
             .slot
             .scene
@@ -404,6 +438,7 @@ impl<'a> Book<'a> {
             for person in &scene.people {
                 reaching.push((person.clone(), world.name(person).to_string()));
             }
+            reaching.extend(self.relationships(&scene));
             // The first of the highest, so the same story always names the
             // same source.
             found = reaching
@@ -503,6 +538,7 @@ impl<'a> Book<'a> {
             .iter()
             .filter_map(|event| self.told_at.get(event).copied())
             .collect();
+        let before_opening = matches!((earliest, self.opening), (Some(at), Some(opening)) if at < opening);
         Some(Scene {
             at,
             slot,
@@ -512,6 +548,7 @@ impl<'a> Book<'a> {
             people,
             pov,
             after,
+            before_opening,
         })
     }
 
@@ -718,24 +755,33 @@ impl<'a> Book<'a> {
 
     /// The relationships between people in the scene, as they stand.
     fn between(&self, scene: &Scene) -> Vec<String> {
+        let mut lines = Vec::new();
+        for (relationship, names) in self.relationships(scene) {
+            let standing = self.standing(&relationship, scene);
+            lines.push(names);
+            lines.extend(self.fields(&relationship, Some(&standing), &["a", "b"]));
+        }
+        lines
+    }
+
+    /// The relationships whose two people are both in the scene, each once,
+    /// with words naming them: "Mira Castellan and Oswin Hale".
+    fn relationships(&self, scene: &Scene) -> Vec<(Id, String)> {
         let world = self.world;
         let mut seen = HashSet::new();
-        let mut lines = Vec::new();
+        let mut found = Vec::new();
         for person in &scene.people {
             for relationship in world.relationships_of(person) {
                 let (Some(a), Some(b)) = (world.reference(&relationship, "a"), world.reference(&relationship, "b"))
                 else {
                     continue;
                 };
-                if !scene.people.contains(&a) || !scene.people.contains(&b) || !seen.insert(relationship.clone()) {
-                    continue;
+                if scene.people.contains(&a) && scene.people.contains(&b) && seen.insert(relationship.clone()) {
+                    found.push((relationship, format!("{} and {}", world.name(&a), world.name(&b))));
                 }
-                let standing = self.standing(&relationship, scene);
-                lines.push(format!("{} and {}", world.name(&a), world.name(&b)));
-                lines.extend(self.fields(&relationship, Some(&standing), &["a", "b"]));
             }
         }
-        lines
+        found
     }
 
     fn groups(&self, scene: &Scene) -> Vec<String> {
@@ -833,14 +879,14 @@ impl<'a> Book<'a> {
 
     fn this_scene(&self, scene: &Scene) -> Vec<String> {
         let world = self.world;
-        let mut where_in_book = format!("where in the book: scene {} of {}", scene.at + 1, self.scenes.len());
+        let mut lines = vec![format!("{POSITION}scene {} of {}", scene.at + 1, self.scenes.len())];
         if let Some(chapter) = scene.slot.chapter.as_ref().filter(|chapter| world.contains(chapter)) {
-            where_in_book.push_str(&format!(", in the chapter \"{}\"", world.name(chapter)));
+            let mut line = format!("chapter: \"{}\"", world.name(chapter));
             if let Some(part) = world.reference(chapter, "part") {
-                where_in_book.push_str(&format!(" of the part \"{}\"", world.name(&part)));
+                line.push_str(&format!(", in the part \"{}\"", world.name(&part)));
             }
+            lines.push(line);
         }
-        let mut lines = vec![where_in_book];
         if let Some(object) = &scene.slot.scene {
             lines.push(format!("title: {}", world.name(object)));
         }
@@ -1158,17 +1204,25 @@ impl<'a> Book<'a> {
         for person in &scene.people {
             add(person.clone(), world.name(person).to_string());
         }
+        for (relationship, names) in self.relationships(scene) {
+            add(relationship, names);
+        }
         let held_by = scene.slot.scene.clone().or_else(|| scene.events.first().cloned());
         let not_adult = self.not_adult(scene);
         let mut lines = Vec::new();
         for (object, words) in &sources {
             let Some(found) = world.object(object) else { continue };
+            // A level is told as it stands here: an event may have moved
+            // a person's, as any field of theirs.
+            let standing = self.standing(object, scene);
             for field in world.fields(&found.kind) {
                 let (Some(key), false) = (&field.content, field.ceiling) else {
                     continue;
                 };
-                let (Some(level), Shape::Dial(dial)) =
-                    (found.value(&field.id, Side::Both).and_then(Value::number), &field.shape)
+                let Some(stands) = standing.get(&(field.id.clone(), Side::Both)) else {
+                    continue;
+                };
+                let (Some(level), Shape::Dial(dial)) = (stands.value.as_ref().and_then(Value::number), &field.shape)
                 else {
                     continue;
                 };
@@ -1177,6 +1231,9 @@ impl<'a> Book<'a> {
                     field.label,
                     dial.words(level)
                 );
+                if let Some(event) = &stands.moved_by {
+                    line.push_str(&format!(" since \"{}\"", world.name(event)));
+                }
                 let ceiling = held_by.as_ref().and_then(|held| content::ceiling(world, held, key));
                 let mut allowed = level;
                 if let Some((ceiling, by)) = ceiling
@@ -1205,9 +1262,14 @@ impl<'a> Book<'a> {
         }
         // Said whatever any level says, and whether or not one is set.
         if !not_adult.is_empty() {
+            let why = if scene.before_opening {
+                " at this point, which is before the book opens, where their sheets give them"
+            } else {
+                ""
+            };
             lines.push(format!(
                 "- Sexual content: nothing beyond kissing in this scene, because not everyone in it is \
-                 recorded as an adult: {}.",
+                 recorded as an adult{why}: {}.",
                 not_adult.join(", ")
             ));
         }
@@ -1215,26 +1277,57 @@ impl<'a> Book<'a> {
         lines
     }
 
-    /// The people in the scene not recorded as adults when it begins: no
-    /// `adult` flag set, and no age of at least `ADULT_AGE` given as a
-    /// number. Unknown counts as not recorded. (SAFE-011)
+    /// The level of the content dial `key` that `object` holds when the
+    /// scene begins, as events have moved it, with the field that holds it
+    /// and which event moved it last, if any did.
+    fn level_here(&self, object: &Id, key: &str, scene: &Scene) -> Option<(i64, Field, Option<Id>)> {
+        let world = self.world;
+        let found = world.object(object)?;
+        let field = world
+            .fields(&found.kind)
+            .iter()
+            .find(|field| !field.ceiling && field.content.as_deref() == Some(key))?;
+        let standing = self.standing(object, scene);
+        let stands = standing.get(&(field.id.clone(), Side::Both))?;
+        Some((stands.value.as_ref()?.number()?, field.clone(), stands.moved_by.clone()))
+    }
+
+    /// Who in the scene, when it begins, has no record of being an adult
+    /// (SAFE-011): of everyone its events name, and the members of the
+    /// groups they name. `content::recorded_adult` reads an age and the `adult`
+    /// flag. Unknown counts as not recorded. A sheet gives someone as they
+    /// are where the book opens, so in a scene set earlier only an age or a
+    /// flag an event has given them counts.
     fn not_adult(&self, scene: &Scene) -> Vec<String> {
         let world = self.world;
+        let mut on_the_page = scene.people.clone();
+        for event in &scene.events {
+            for group in world.references(event, "groups") {
+                for member in world.references(&group, "members") {
+                    if world.is_kind(&member, "character") && !on_the_page.contains(&member) {
+                        on_the_page.push(member);
+                    }
+                }
+            }
+        }
         let mut found = Vec::new();
-        for person in &scene.people {
+        for person in &on_the_page {
             let Some(kind) = world.kind_of(person) else { continue };
             let standing = self.standing(person, scene);
             let value = |key: &str| {
-                world
-                    .field_by_key(&kind.id, key)
-                    .and_then(|field| standing.get(&(field.id.clone(), Side::Both)))
-                    .and_then(|stands| stands.value.clone())
+                let field = world.field_by_key(&kind.id, key)?;
+                let stands = standing.get(&(field.id.clone(), Side::Both))?;
+                if scene.before_opening && stands.moved_by.is_none() {
+                    return None;
+                }
+                stands.value.clone()
             };
+            let age = value("age").map(|value| match value {
+                Value::Text(text) => text,
+                Value::Number(number) => number.to_string(),
+            });
             let flagged = value("adult").and_then(|value| value.number()).is_some_and(|n| n != 0);
-            let aged = value("age")
-                .and_then(|value| value.text().and_then(whole_number))
-                .is_some_and(|age| age >= ADULT_AGE);
-            if !flagged && !aged {
+            if !content::recorded_adult(age.as_deref(), flagged) {
                 found.push(world.name(person).to_string());
             }
         }
