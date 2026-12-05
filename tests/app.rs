@@ -16,7 +16,7 @@
 
 mod common;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use common::Folder;
@@ -27,6 +27,7 @@ use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 use ratatui::style::{Color, Modifier};
 use rusqlite::Connection;
 use storypnt::model::{Id, Side, Value};
+use storypnt::policy::{Agent, Asked, Target, Trust};
 use storypnt::tools::{AUTHOR, DefinitionTarget, Story};
 use storypnt::tui::theme::Theme;
 use storypnt::tui::{App, EditRequest, Request, View};
@@ -71,7 +72,8 @@ impl Session {
     }
 
     fn start(story: Story, title: &str, path: PathBuf, size: (u16, u16), folder: Folder) -> Session {
-        let app = App::new(story, title.to_string(), Theme::catppuccin_mocha()).unwrap();
+        let mut app = App::new(story, title.to_string(), Theme::catppuccin_mocha()).unwrap();
+        app.trusting(Session::trust(&folder), &path);
         let terminal = Terminal::new(TestBackend::new(size.0, size.1)).unwrap();
         Session {
             app,
@@ -80,6 +82,20 @@ impl Session {
             size,
             folder,
         }
+    }
+
+    /// What this machine remembers about letting agents write directly,
+    /// kept in the test's folder so no test touches the real one.
+    fn trust(folder: &Folder) -> Trust {
+        Trust::at(folder.file("state").join("direct"))
+    }
+
+    /// An agent called `name` on a connection of its own to the story, as
+    /// `storypnt mcp` has.
+    fn agent(&self, name: &str) -> Agent {
+        let mut agent = Agent::open(&self.path, Session::trust(&self.folder)).unwrap();
+        agent.call(name);
+        agent
     }
 
     /// Quit, close the story, and start storypnt again on the same file.
@@ -1066,13 +1082,20 @@ fn gt_and_a_count_reach_each_view_and_the_top_line_lights_the_one_shown() {
     session.keys("gt");
     assert_eq!(session.app.view(), View::Draft);
     session.keys("gt");
+    assert_eq!(session.app.view(), View::Review);
+    session.keys("gt");
     assert_eq!(session.app.view(), View::World);
     session.keys("gT");
+    assert_eq!(session.app.view(), View::Review);
+    session.keys("gT");
     assert_eq!(session.app.view(), View::Draft);
+    // Review is 5: 4 is kept for the view that runs models.
+    session.keys("5gt");
+    assert_eq!(session.app.view(), View::Review);
     session.keys("2gt");
     assert_eq!(session.app.view(), View::Plot);
     session.keys("4gt");
-    assert_eq!(session.status(), "there is no view 4: the views are 1 to 3");
+    assert_eq!(session.status(), "there is no view 4: the views are 1, 2, 3 and 5");
     assert_eq!(session.app.view(), View::Plot);
 
     // The view on screen is the one lit on the top line.
@@ -1090,6 +1113,310 @@ fn gt_and_a_count_reach_each_view_and_the_top_line_lights_the_one_shown() {
     assert_eq!(session.app.view(), View::World);
     session.keys(":3\n");
     assert_eq!(session.app.view(), View::Draft);
+    session.keys(":review\n");
+    assert_eq!(session.app.view(), View::Review);
+    session.keys(":1\n:5\n");
+    assert_eq!(session.app.view(), View::Review);
+}
+
+// ---- review: what agents ask to change (D-017, AGENT-005) ----
+
+fn set(object: &str, field: &str, value: &str) -> Asked {
+    Asked::Set {
+        object: Target::Named(object.to_string()),
+        field: field.to_string(),
+        way: Side::Both,
+        value: value.to_string(),
+    }
+}
+
+fn add(kind: &str, name: &str) -> Asked {
+    Asked::Add {
+        kind: kind.to_string(),
+        name: name.to_string(),
+    }
+}
+
+/// Mira's warmth as the file has it, read on a connection of its own.
+fn warmth_in(path: &Path) -> Option<i64> {
+    let mut story = Story::open(path).unwrap();
+    let world = story.world().unwrap();
+    let mira = world
+        .all()
+        .iter()
+        .find(|object| world.name(&object.id) == "Mira Castellan")
+        .map(|object| object.id.clone())
+        .unwrap();
+    let warmth = world.number(&mira, "warmth");
+    story.close().unwrap();
+    warmth
+}
+
+/// A story with one character and one place, as `with_two_objects`
+/// leaves it, on a screen wide enough for the longest messages.
+fn wide_with_two_objects() -> Session {
+    let mut session = Session::sized(200, 30);
+    session.keys("jaMira Castellan\n");
+    session.keys("2jaThe Salt Stair\n");
+    session
+}
+
+#[test]
+fn an_agents_change_waits_in_review_until_a_applies_it_and_u_takes_it_back() {
+    let mut session = Session::with_two_objects();
+    let mut agent = session.agent("claude-code");
+    agent.propose(&[set("Mira Castellan", "warmth", "8")]).unwrap();
+    agent.close().unwrap();
+
+    // Seen while the author is idle, with no key pressed.
+    assert!(session.app.look_for_outside_changes());
+    assert!(
+        !session.app.look_for_outside_changes(),
+        "nothing is new the second time"
+    );
+    assert_eq!(session.right(), "1 to review");
+    assert_eq!(warmth_in(&session.path), None, "nothing has changed yet");
+
+    session.keys("5gt");
+    assert!(session.shows("review · agents propose"));
+    assert!(session.line("claude-code").contains("1 waiting"));
+    let lines = session.lines_with("warmth on Mira Castellan");
+    assert_eq!(lines.len(), 2, "{lines:#?}");
+    assert!(lines[0].contains("waiting  now"), "{}", lines[0]);
+    assert!(lines[1].contains("warmth on Mira Castellan: — → 8"), "{}", lines[1]);
+    // At 80 columns the hint runs up to the count at the right.
+    let bottom = session.screen().pop().unwrap();
+    assert!(
+        bottom.contains("A applies everything waiting from claude-code · j k move · ? keys  1 to review"),
+        "{bottom}"
+    );
+
+    session.keys("j");
+    assert_eq!(
+        session.status(),
+        "a apply · x reject · A all from claude-code · gd go to it"
+    );
+    session.keys("a");
+    assert_eq!(session.status(), "applied warmth on Mira Castellan · u takes it back");
+    assert_eq!(session.right(), "");
+    assert_eq!(warmth_in(&session.path), Some(8));
+    assert!(session.line("applied").contains("warmth on Mira Castellan"));
+    session.keys("a");
+    assert_eq!(
+        session.status(),
+        "that one is decided already: u takes back the last decision"
+    );
+
+    // Undone as any change is, it waits again.
+    session.keys("u");
+    assert_eq!(session.status(), "undone: warmth on Mira Castellan");
+    assert_eq!(warmth_in(&session.path), None);
+    assert_eq!(session.right(), "1 to review  ↶1");
+    assert_eq!(session.lines_with("waiting").len(), 2);
+    session.ctrl('r');
+    assert_eq!(warmth_in(&session.path), Some(8));
+    assert_eq!(session.right(), "");
+}
+
+#[test]
+fn x_rejects_a_change_and_u_or_x_again_brings_it_back() {
+    let mut session = Session::with_two_objects();
+    let mut agent = session.agent("claude-code");
+    agent.propose(&[set("Mira Castellan", "warmth", "8")]).unwrap();
+    session.app.look_for_outside_changes();
+    session.keys(":review\nj");
+
+    session.keys("x");
+    assert_eq!(session.status(), "rejected warmth on Mira Castellan · u brings it back");
+    assert_eq!(session.right(), "");
+    assert!(session.line("rejected").contains("warmth on Mira Castellan"));
+    session.keys("kj");
+    assert_eq!(session.status(), "rejected · x brings it back");
+
+    session.keys("u");
+    assert_eq!(session.status(), "waiting again");
+    assert_eq!(session.right(), "1 to review");
+
+    session.keys("dx");
+    assert_eq!(session.status(), "waiting again: warmth on Mira Castellan");
+    assert_eq!(session.right(), "1 to review");
+    assert_eq!(warmth_in(&session.path), None, "neither changed the story");
+    agent.close().unwrap();
+}
+
+#[test]
+fn capital_a_applies_all_one_agent_asked_for_as_one_change() {
+    let mut session = Session::with_two_objects();
+    let mut other = session.agent("gemini-cli");
+    other.propose(&[add("character", "Oren Vale")]).unwrap();
+    let mut agent = session.agent("claude-code");
+    agent.propose(&[set("Mira Castellan", "warmth", "8")]).unwrap();
+    agent.propose(&[add("place", "The Lantern House")]).unwrap();
+    session.app.look_for_outside_changes();
+    assert_eq!(session.right(), "3 to review");
+
+    // The agent who asked last comes first, and its newest first.
+    session.keys("5gt");
+    let panes = session.panes();
+    let order: Vec<usize> = [
+        "claude-code",
+        "add place The Lantern House",
+        "warmth on Mira Castellan",
+        "gemini-cli",
+        "add character Oren Vale",
+    ]
+    .iter()
+    .map(|needle| panes.iter().position(|line| line.contains(needle)).unwrap())
+    .collect();
+    assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{panes:#?}");
+
+    session.keys("A");
+    assert_eq!(session.status(), "applied 2 changes from claude-code · u takes it back");
+    assert_eq!(session.right(), "1 to review");
+    assert_eq!(warmth_in(&session.path), Some(8));
+    session.keys("A");
+    assert_eq!(session.status(), "nothing from claude-code is waiting");
+
+    // One change: one u takes both back.
+    session.keys("u");
+    assert_eq!(session.status(), "undone: 2 changes from claude-code");
+    assert_eq!(session.right(), "3 to review  ↶1");
+    assert_eq!(warmth_in(&session.path), None);
+    session.keys("1gt");
+    assert!(!session.lists("The Lantern House"));
+    other.close().unwrap();
+    agent.close().unwrap();
+}
+
+#[test]
+fn e_changes_what_an_agent_asked_for_then_applies_it() {
+    let mut session = Session::with_two_objects();
+    let mut agent = session.agent("claude-code");
+    agent.propose(&[set("Mira Castellan", "warmth", "8")]).unwrap();
+    session.app.look_for_outside_changes();
+    session.keys("5gtj");
+
+    session.keys("e");
+    assert_eq!(session.status(), "e changes a value: move to one of the change's lines");
+    session.keys("j");
+    assert_eq!(
+        session.status(),
+        "a apply · e change then apply · x reject · gd go to it"
+    );
+    session.keys("e");
+    assert_eq!(session.status(), "warmth on Mira Castellan: 8");
+    // Esc leaves it waiting.
+    session.keys("\x1b");
+    assert_eq!(session.right(), "1 to review");
+
+    session.keys("e");
+    session.press(KeyCode::Backspace, KeyModifiers::NONE);
+    session.keys("6\n");
+    assert_eq!(
+        session.status(),
+        "applied the change, as you changed it · u takes it back"
+    );
+    assert_eq!(warmth_in(&session.path), Some(6));
+    assert_eq!(session.right(), "");
+
+    // A value that will not do is refused, and the change waits on.
+    session.keys("u");
+    assert_eq!(warmth_in(&session.path), None);
+    session.keys("e");
+    session.press(KeyCode::Backspace, KeyModifiers::NONE);
+    session.keys("very\n");
+    assert_eq!(warmth_in(&session.path), None);
+    assert_eq!(session.right(), "1 to review  ↶1");
+    agent.close().unwrap();
+}
+
+#[test]
+fn gd_in_review_goes_to_what_a_change_would_change() {
+    let mut session = Session::with_two_objects();
+    let mut agent = session.agent("claude-code");
+    agent.propose(&[add("place", "The Lantern House")]).unwrap();
+    agent.propose(&[set("Mira Castellan", "warmth", "8")]).unwrap();
+    session.app.look_for_outside_changes();
+
+    session.keys("5gtj");
+    session.keys("gd");
+    assert_eq!(session.app.view(), View::World);
+    assert!(session.shows("Mira Castellan · character"));
+
+    // What is not made yet has nowhere to go.
+    session.keys("5gtjjgd");
+    assert_eq!(session.app.view(), View::Review);
+    assert_eq!(
+        session.status(),
+        "that is not in the story: it comes when the change is applied"
+    );
+    agent.close().unwrap();
+}
+
+#[test]
+fn direct_on_lets_agents_write_at_once_on_this_machine_and_off_stops_them() {
+    let mut session = wide_with_two_objects();
+    session.keys(":direct\n");
+    assert_eq!(
+        session.status(),
+        "agents propose: their changes wait in Review · :direct on lets them write directly"
+    );
+    session.keys(":direct on\n");
+    assert_eq!(
+        session.status(),
+        "agents now write to this story directly, on this machine: each change is made at once, listed in Review, and taken back with u"
+    );
+
+    let mut agent = session.agent("claude-code");
+    assert!(agent.direct());
+    let proposed = agent.propose(&[set("Mira Castellan", "warmth", "8")]).unwrap();
+    assert!(proposed.applied);
+    assert!(session.app.look_for_outside_changes());
+    assert_eq!(warmth_in(&session.path), Some(8));
+    assert_eq!(session.right(), "", "nothing waits");
+    session.keys("5gt");
+    assert!(session.shows("review · agents write directly"));
+    assert!(session.line("applied").contains("warmth on Mira Castellan"));
+
+    // u takes it back as any change; then it waits, as if proposed.
+    session.keys("u");
+    assert_eq!(session.status(), "undone: warmth on Mira Castellan");
+    assert_eq!(warmth_in(&session.path), None);
+    assert_eq!(session.right(), "1 to review  ↶1");
+
+    session.keys(":direct off\n");
+    assert_eq!(session.status(), "agents now propose: their changes wait in Review");
+    assert!(session.shows("review · agents propose"));
+    assert!(!agent.direct());
+    assert!(!agent.propose(&[set("Mira Castellan", "warmth", "3")]).unwrap().applied);
+    session.keys(":direct maybe\n");
+    assert_eq!(session.status(), "say :direct on, or :direct off");
+    agent.close().unwrap();
+}
+
+#[test]
+fn review_says_what_it_is_for_when_nothing_waits_and_lists_its_keys() {
+    let mut session = Session::new();
+    session.keys(":5\n");
+    assert_eq!(session.app.view(), View::Review);
+    assert!(session.shows("Nothing to review."));
+    assert_eq!(session.status(), "gt next view · ? keys");
+    session.keys("a");
+    assert_eq!(
+        session.status(),
+        "on a change, a applies it; on a name, A applies everything of theirs"
+    );
+    session.keys("x");
+    assert_eq!(session.status(), "x rejects the change under the cursor");
+    session.keys("?");
+    for line in [
+        "apply the change under the cursor",
+        "apply everything waiting from this proposer",
+        "take back the last decision made here",
+        ":direct on|off",
+    ] {
+        assert!(session.shows(line), "the help does not show {line:?}");
+    }
 }
 
 // ---- the plot (PLOT-001 to PLOT-004) ----
@@ -2568,6 +2895,9 @@ fn many_keys_at_small_sizes_never_fall_over() {
         "\x1b",
         ":branches\n",
         "\x1b",
+        "5gt",
+        "A",
+        "x",
         "5j",
         "3k",
         "e",
@@ -2619,7 +2949,7 @@ fn random_keys_resizes_and_outside_deletes_never_fall_over() {
     const ALPHABET: &[char] = &[
         'j', 'k', 'h', 'l', 'g', 'G', 'd', 'u', 'p', 'P', 'J', 'K', 'v', 'o', 'O', 'i', 'a', 'e', 'E', 'y', 'c', 'C',
         't', 'z', 'c', 'o', 'a', 'M', 'R', 'm', '\'', '@', '?', '/', 'n', 'N', 's', 'L', ' ', '\n', '\t', '\x1b', '1',
-        '2', '3', '0', '9', '-', '+', 'x', 'f', 'T', 'b',
+        '2', '3', '0', '9', '-', '+', 'x', 'f', 'T', 'b', 'A', '5',
     ];
     let mut rng: u64 = 0xdecafbad;
     let mut next = |below: usize| {
@@ -2629,6 +2959,7 @@ fn random_keys_resizes_and_outside_deletes_never_fall_over() {
     for round in 0..2 {
         let mut session = Session::made(rich);
         let mut agent = Story::open(&session.path).unwrap();
+        let mut proposer = session.agent("claude-code");
         for step in 0..1000 {
             let roll = next(100);
             if roll < 2 {
@@ -2648,6 +2979,24 @@ fn random_keys_resizes_and_outside_deletes_never_fall_over() {
                 }
             } else if roll < 5 {
                 let _ = agent.undo();
+            } else if roll < 7 {
+                let world = proposer.world().unwrap();
+                let names: Vec<String> = world
+                    .all()
+                    .iter()
+                    .map(|object| world.name(&object.id).to_string())
+                    .collect();
+                let name = names[next(names.len())].clone();
+                let asked = match next(3) {
+                    0 => add("character", &format!("Walker {step}")),
+                    1 => set(&name, "warmth", &next(11).to_string()),
+                    _ => Asked::Delete {
+                        object: Target::Named(name),
+                    },
+                };
+                let _ = proposer.propose(&[asked]);
+            } else if roll < 8 {
+                session.app.look_for_outside_changes();
             } else {
                 let c = ALPHABET[next(ALPHABET.len())];
                 let event = match (c, next(12)) {
@@ -2665,5 +3014,6 @@ fn random_keys_resizes_and_outside_deletes_never_fall_over() {
             }
         }
         agent.close().unwrap();
+        proposer.close().unwrap();
     }
 }

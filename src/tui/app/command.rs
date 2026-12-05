@@ -12,7 +12,7 @@ use crate::world::{World, thousands};
 
 /// Every command, for the message that answers one not known.
 const COMMANDS: &str = ":version :versions :compare :draft :drafts :branches :kind :define :knows :content \
-                        :world :plot :draft-view :q";
+                        :direct :world :plot :draft-view :review :q";
 
 impl App {
     pub(super) fn run_command(&mut self, typed: &str) {
@@ -27,6 +27,8 @@ impl App {
             "world" | "1" => self.show_view(View::World),
             "plot" | "2" => self.show_view(View::Plot),
             "draft-view" | "3" => self.show_view(View::Draft),
+            "review" | "5" => self.show_view(View::Review),
+            "direct" => self.set_direct(rest),
             "kind" => {
                 if rest.is_empty() {
                     self.open_prompt("new kind (one of it, e.g. ship): ", "", Goal::NewKind);
@@ -220,6 +222,7 @@ impl App {
         let event = match self.view {
             View::Plot => self.plot.event().cloned(),
             View::Draft => self.draft.scene().and_then(|scene| scene.slot.events.first().cloned()),
+            View::Review => None,
             View::World => self
                 .world_view
                 .sheet

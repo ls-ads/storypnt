@@ -57,7 +57,7 @@ fn open_story(path: &Path) -> Result<(), String> {
         || path.display().to_string(),
         |stem| stem.to_string_lossy().into_owned(),
     );
-    tui::run(story, title)
+    tui::run(story, title, path)
 }
 
 fn is_missing(path: &Path) -> bool {

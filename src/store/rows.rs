@@ -689,18 +689,20 @@ impl Store {
 
     /// Add an object of `kind` at the end of its list, and give back its id.
     pub fn insert_object(&self, kind: &Id) -> Result<Id, String> {
-        let id = self.first(
-            &format!(
-                "INSERT INTO object (id, kind_id, position, created)
-                 VALUES ({NEW_ID}, ?1,
-                         (SELECT COALESCE(MAX(position), 0) + 1 FROM object WHERE kind_id = ?1), ?2)
-                 RETURNING id"
-            ),
-            params![kind.as_str(), now()],
-            |row| row.get::<_, String>(0),
+        let id = self.new_id()?;
+        self.insert_object_as(kind, &Id(id.clone()))?;
+        Ok(Id(id))
+    }
+
+    /// Add an object of `kind` with an id chosen beforehand: one a proposal
+    /// named when it was made. (D-017)
+    pub fn insert_object_as(&self, kind: &Id, id: &Id) -> Result<(), String> {
+        self.run(
+            "INSERT INTO object (id, kind_id, position, created)
+             VALUES (?1, ?2, (SELECT COALESCE(MAX(position), 0) + 1 FROM object WHERE kind_id = ?2), ?3)",
+            params![id.as_str(), kind.as_str(), now()],
         )?;
-        id.map(Id)
-            .ok_or_else(|| "the story file did not give the new object an id".to_string())
+        Ok(())
     }
 
     /// Set what an object holds for a field; `None` removes the value.

@@ -22,6 +22,7 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use common::Folder;
+use storypnt::policy::{Agent, Asked, Trust};
 
 /// How long anything is given to appear. Generous, because a tmux reading
 /// keys from a terminal holds a lone Escape for up to half a second, to see
@@ -347,4 +348,39 @@ fn keys_reach_it_through_tmux_inside_tmux() {
     tmux.type_text("q");
     tmux.wait_for_exit();
     assert_eq!(folder.names(), ["nested.storypnt"]);
+}
+
+/// An agent's change, made on a connection of its own while the author
+/// types nothing, shows within a second or two, and waits in Review.
+/// (FILE-005, D-017)
+#[test]
+#[ignore = "needs tmux; CI runs it on Linux and macOS"]
+fn an_agents_change_shows_while_the_author_types_nothing() {
+    let folder = Folder::new();
+    let story = folder.file("idle.storypnt");
+    make_story(&story);
+
+    let tmux = Tmux::start("idle", &storypnt_on(&story));
+    tmux.wait_for("idle · story");
+
+    // The agent is told to propose: this test's own file says nothing else.
+    let mut agent = Agent::open(&story, Trust::at(folder.file("direct"))).unwrap();
+    agent.call("claude-code");
+    let asked = Asked::Add {
+        kind: "character".to_string(),
+        name: "Oren Vale".to_string(),
+    };
+    agent.propose(&[asked]).unwrap();
+    agent.close().unwrap();
+    tmux.wait_for("1 to review");
+
+    tmux.type_text("5gt");
+    tmux.wait_for("add character Oren Vale");
+    tmux.type_text("ja");
+    tmux.wait_for("applied add character Oren Vale");
+    tmux.wait_for_gone("to review");
+
+    tmux.type_text("q");
+    tmux.wait_for_exit();
+    assert_eq!(folder.names(), ["idle.storypnt"]);
 }

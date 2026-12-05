@@ -1,0 +1,516 @@
+//! Agents: what they change waits for the author, unless the author lets
+//! them write directly; their prose never displaces the author's; a locked
+//! object is left alone. (D-017; AGENT-003, AGENT-004, AGENT-005,
+//! AGENT-006, WORLD-007, SAFE-002, TEXT-003)
+
+mod common;
+
+use common::Folder;
+use storypnt::model::{Id, Side};
+use storypnt::policy::{Agent, Asked, StoryKey, Target, Trust, agent_name};
+use storypnt::tools::{Standing, Story};
+
+/// A story with Mira in it, and an agent connected to the same file, as
+/// `storypnt mcp` is: a second connection.
+fn story_and_agent(folder: &Folder) -> (Story, Agent, Id) {
+    let path = folder.file("s.storypnt");
+    let mut story = Story::create(&path).unwrap();
+    let character = story.world().unwrap().kind_by_key("character").unwrap().id.clone();
+    let mira = story.add_object(&character, "Mira Castellan").unwrap();
+    let mut agent = Agent::open(&path, Trust::at(folder.file("direct"))).unwrap();
+    agent.call("claude-code");
+    (story, agent, mira)
+}
+
+fn set(object: &str, field: &str, value: &str) -> Asked {
+    Asked::Set {
+        object: Target::Named(object.to_string()),
+        field: field.to_string(),
+        way: Side::Both,
+        value: value.to_string(),
+    }
+}
+
+fn set_new(n: usize, field: &str, value: &str) -> Asked {
+    Asked::Set {
+        object: Target::New(n),
+        field: field.to_string(),
+        way: Side::Both,
+        value: value.to_string(),
+    }
+}
+
+fn add(kind: &str, name: &str) -> Asked {
+    Asked::Add {
+        kind: kind.to_string(),
+        name: name.to_string(),
+    }
+}
+
+fn delete(object: &str) -> Asked {
+    Asked::Delete {
+        object: Target::Named(object.to_string()),
+    }
+}
+
+fn warmth(story: &mut Story, object: &Id) -> Option<i64> {
+    story.world().unwrap().number(object, "warmth")
+}
+
+/// Every object's kind and name, sorted: enough to see the story is as it was.
+fn names(story: &mut Story) -> Vec<String> {
+    let world = story.world().unwrap();
+    let mut names: Vec<String> = world
+        .all()
+        .iter()
+        .map(|object| format!("{} {}", world.kind_of(&object.id).unwrap().key, world.name(&object.id)))
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn an_agents_change_waits_for_the_author_and_changes_nothing() {
+    let folder = Folder::new();
+    let (mut story, mut agent, mira) = story_and_agent(&folder);
+    let head = story.head().unwrap();
+
+    let proposed = agent.propose(&[set("Mira Castellan", "warmth", "8")]).unwrap();
+    assert!(!proposed.applied);
+    assert_eq!(proposed.label, "warmth on Mira Castellan");
+
+    assert_eq!(warmth(&mut story, &mira), None);
+    assert_eq!(story.head().unwrap(), head, "nothing entered the history");
+    assert_eq!(story.waiting().unwrap(), 1);
+    let proposals = story.proposals().unwrap();
+    assert_eq!(proposals.len(), 1);
+    let proposal = &proposals[0];
+    assert_eq!(proposal.who, "claude-code");
+    assert_eq!(proposal.standing, Standing::Waiting);
+    let line = &proposal.lines[0];
+    assert_eq!(
+        (
+            line.what,
+            line.name.as_str(),
+            line.field.as_str(),
+            line.before.as_str(),
+            line.after.as_str()
+        ),
+        ("set", "Mira Castellan", "warmth", "—", "8")
+    );
+    assert_eq!(line.object.as_ref(), Some(&mira));
+}
+
+#[test]
+fn applying_is_one_change_in_the_agents_name_and_undo_makes_it_wait_again() {
+    let folder = Folder::new();
+    let (mut story, mut agent, mira) = story_and_agent(&folder);
+    let id = agent.propose(&[set("Mira Castellan", "warmth", "8")]).unwrap().id;
+
+    let applied = story.apply_proposals(std::slice::from_ref(&id)).unwrap();
+    assert_eq!(applied.applied, std::slice::from_ref(&id));
+    assert!(applied.refused.is_empty());
+    let change = applied.change.expect("a change was made");
+    assert_eq!(warmth(&mut story, &mira), Some(8));
+    assert_eq!(story.waiting().unwrap(), 0);
+    let proposal = story.proposals().unwrap().remove(0);
+    assert_eq!((proposal.standing, proposal.change), (Standing::Applied, Some(change)));
+
+    let undone = story.undo().unwrap().unwrap();
+    assert_eq!(undone.who, "claude-code", "the change carries the agent's name");
+    assert_eq!(warmth(&mut story, &mira), None);
+    assert_eq!(story.proposals().unwrap()[0].standing, Standing::Waiting);
+
+    story.redo().unwrap();
+    assert_eq!(story.proposals().unwrap()[0].standing, Standing::Applied);
+    story.undo().unwrap();
+
+    // Waiting again, it can be applied again.
+    let again = story.apply_proposals(std::slice::from_ref(&id)).unwrap();
+    assert_eq!(again.applied, [id]);
+    assert_eq!(warmth(&mut story, &mira), Some(8));
+}
+
+#[test]
+fn a_rejected_change_leaves_the_story_alone_and_can_be_brought_back() {
+    let folder = Folder::new();
+    let (mut story, mut agent, mira) = story_and_agent(&folder);
+    let id = agent.propose(&[set("Mira Castellan", "warmth", "2")]).unwrap().id;
+    let head = story.head().unwrap();
+
+    story.reject_proposal(&id).unwrap();
+    assert_eq!(story.proposals().unwrap()[0].standing, Standing::Rejected);
+    assert_eq!(story.waiting().unwrap(), 0);
+    assert_eq!(story.head().unwrap(), head);
+    let refused = story.apply_proposals(std::slice::from_ref(&id)).unwrap();
+    assert_eq!(refused.refused.len(), 1);
+    assert_eq!(warmth(&mut story, &mira), None);
+
+    story.reopen_proposal(&id).unwrap();
+    assert_eq!(story.proposals().unwrap()[0].standing, Standing::Waiting);
+    story.apply_proposals(std::slice::from_ref(&id)).unwrap();
+    assert_eq!(warmth(&mut story, &mira), Some(2));
+}
+
+#[test]
+fn a_proposal_names_what_it_adds_in_its_own_edits() {
+    let folder = Folder::new();
+    let (mut story, mut agent, mira) = story_and_agent(&folder);
+    let proposed = agent
+        .propose(&[
+            set("Mira Castellan", "over time", "dynamic"),
+            add("event", "The storm"),
+            add("impact", ""),
+            set_new(1, "event", "The storm"),
+            set_new(1, "on", "Mira Castellan"),
+            set_new(1, "field", "warmth"),
+            set_new(1, "to", "+2"),
+        ])
+        .unwrap();
+    assert_eq!(
+        proposed.label,
+        "over time on Mira Castellan; add event The storm; add impact"
+    );
+    let lines: Vec<String> = proposed
+        .lines
+        .iter()
+        .map(|line| format!("{} {} | {} | {}", line.what, line.name, line.field, line.after))
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            "set Mira Castellan | over time | dynamic",
+            "add event The storm |  | ",
+            "add impact (unnamed) |  | ",
+            "set (unnamed) | event | The storm",
+            "set (unnamed) | on | Mira Castellan",
+            "set (unnamed) | field | warmth",
+            "set (unnamed) | to | +2",
+        ]
+    );
+    let made = names(&mut story);
+    assert!(
+        !made
+            .iter()
+            .any(|name| name.starts_with("event") || name.starts_with("impact")),
+        "nothing is made before it is applied: {made:?}"
+    );
+
+    story.apply_proposals(&[proposed.id]).unwrap();
+    let world = story.world().unwrap();
+    let storm = &world.objects_of_key("event")[0].id;
+    assert_eq!(world.name(storm), "The storm");
+    let impact = &world.objects_of_key("impact")[0].id;
+    assert_eq!(world.reference(impact, "event").as_ref(), Some(storm));
+    assert_eq!(world.reference(impact, "target").as_ref(), Some(&mira));
+    assert_eq!(world.impact_field(impact).unwrap().key, "warmth");
+    assert!(world.is_dynamic(&mira));
+}
+
+#[test]
+fn a_locked_object_is_left_alone_when_proposed_and_when_applied() {
+    let folder = Folder::new();
+    let (mut story, mut agent, mira) = story_and_agent(&folder);
+    let waiting = agent.propose(&[set("Mira Castellan", "warmth", "8")]).unwrap().id;
+
+    story.toggle_lock(&mira).unwrap();
+    let refused = agent.propose(&[set("Mira Castellan", "warmth", "3")]).unwrap_err();
+    assert!(refused.contains("locked"), "{refused}");
+    let deleting = agent.propose(&[delete("Mira Castellan")]).unwrap_err();
+    assert!(deleting.contains("locked"), "{deleting}");
+    // An impact on her changes how she stands, so it is refused too.
+    let over_time = field(&mut story, "character", "over_time");
+    story.set_text(&mira, &over_time, Side::Both, "dynamic").unwrap();
+    let impact = agent
+        .propose(&[
+            add("event", "The storm"),
+            add("impact", ""),
+            set_new(1, "event", "The storm"),
+            set_new(1, "on", "Mira Castellan"),
+        ])
+        .unwrap_err();
+    assert!(impact.contains("locked"), "{impact}");
+
+    // Proposed before the lock, it is refused when applied, and waits.
+    let applied = story.apply_proposals(std::slice::from_ref(&waiting)).unwrap();
+    assert!(applied.applied.is_empty());
+    assert!(applied.refused[0].1.contains("locked"), "{:?}", applied.refused);
+    assert_eq!(applied.change, None);
+    assert_eq!(warmth(&mut story, &mira), None);
+    assert_eq!(story.proposals().unwrap()[0].standing, Standing::Waiting);
+
+    story.toggle_lock(&mira).unwrap();
+    story.apply_proposals(std::slice::from_ref(&waiting)).unwrap();
+    assert_eq!(warmth(&mut story, &mira), Some(8));
+}
+
+fn field(story: &mut Story, kind: &str, key: &str) -> Id {
+    let world = story.world().unwrap();
+    let kind = world.kind_by_key(kind).unwrap();
+    world.field_by_key(&kind.id, key).unwrap().id.clone()
+}
+
+#[test]
+fn several_proposals_from_one_agent_apply_as_one_change_and_a_refused_one_waits() {
+    let folder = Folder::new();
+    let (mut story, mut agent, mira) = story_and_agent(&folder);
+    let place = story.world().unwrap().kind_by_key("place").unwrap().id.clone();
+    let stair = story.add_object(&place, "The Salt Stair").unwrap();
+    let first = agent.propose(&[set("Mira Castellan", "warmth", "8")]).unwrap().id;
+    let second = agent.propose(&[add("place", "The Quay")]).unwrap().id;
+    let third = agent.propose(&[delete("The Salt Stair")]).unwrap().id;
+    story.toggle_lock(&stair).unwrap();
+    let head = story.head().unwrap();
+
+    let applied = story
+        .apply_proposals(&[first.clone(), second.clone(), third.clone()])
+        .unwrap();
+    assert_eq!(applied.applied, [first, second]);
+    assert_eq!(applied.refused.len(), 1);
+    assert_eq!(applied.refused[0].0, third);
+    assert_eq!(warmth(&mut story, &mira), Some(8));
+    assert!(names(&mut story).contains(&"place The Quay".to_string()));
+
+    // One undo takes back both.
+    story.undo().unwrap();
+    assert_eq!(story.head().unwrap(), head);
+    assert_eq!(warmth(&mut story, &mira), None);
+    assert!(!names(&mut story).contains(&"place The Quay".to_string()));
+    assert_eq!(story.waiting().unwrap(), 3);
+}
+
+#[test]
+fn a_value_changed_since_it_was_proposed_shows_what_it_is_now() {
+    let folder = Folder::new();
+    let (mut story, mut agent, mira) = story_and_agent(&folder);
+    agent.propose(&[set("Mira Castellan", "want", "the sea")]).unwrap();
+    let want = field(&mut story, "character", "want");
+    story.set_text(&mira, &want, Side::Both, "her brother").unwrap();
+    let line = story.proposals().unwrap().remove(0).lines.remove(0);
+    assert_eq!(
+        (line.before.as_str(), line.after.as_str(), line.now.as_deref()),
+        ("—", "the sea", Some("her brother"))
+    );
+}
+
+#[test]
+fn the_author_can_change_a_value_before_applying_it() {
+    let folder = Folder::new();
+    let (mut story, mut agent, mira) = story_and_agent(&folder);
+    let id = agent
+        .propose(&[
+            set("Mira Castellan", "warmth", "8"),
+            set("Mira Castellan", "want", "the sea"),
+        ])
+        .unwrap()
+        .id;
+    story.apply_edited(&id, 0, "6").unwrap();
+    assert_eq!(warmth(&mut story, &mira), Some(6));
+    assert_eq!(story.world().unwrap().text(&mira, "want"), Some("the sea"));
+    assert_eq!(
+        story.undo().unwrap().unwrap().text,
+        "warmth on Mira Castellan; want on Mira Castellan (edited)"
+    );
+}
+
+#[test]
+fn with_direct_writes_an_agents_change_is_made_at_once_and_listed() {
+    let folder = Folder::new();
+    let (mut story, mut agent, mira) = story_and_agent(&folder);
+    let path = folder.file("s.storypnt");
+    let trust = Trust::at(folder.file("direct"));
+    let key = StoryKey::of(&story, &path).unwrap();
+    assert!(!agent.direct(), "a story starts strict");
+    trust.set_direct(&key, true).unwrap();
+    assert!(agent.direct(), "the switch is read at every write");
+
+    let proposed = agent.propose(&[set("Mira Castellan", "warmth", "8")]).unwrap();
+    assert!(proposed.applied);
+    assert_eq!(warmth(&mut story, &mira), Some(8));
+    let listed = story.proposals().unwrap().remove(0);
+    assert_eq!(listed.standing, Standing::Applied);
+    assert_eq!(listed.who, "claude-code");
+
+    // Undone, it waits like any other.
+    assert_eq!(story.undo().unwrap().unwrap().who, "claude-code");
+    assert_eq!(story.proposals().unwrap()[0].standing, Standing::Waiting);
+
+    // A copy elsewhere is another story to this machine: strict again.
+    let copy = folder.file("copy.storypnt");
+    std::fs::copy(&path, &copy).unwrap();
+    let copied = Agent::open(&copy, Trust::at(folder.file("direct"))).unwrap();
+    assert!(!copied.direct());
+    drop(copied);
+
+    trust.set_direct(&key, false).unwrap();
+    assert!(!agent.propose(&[set("Mira Castellan", "warmth", "1")]).unwrap().applied);
+}
+
+/// The author writes the first version of a scene, so it is the author's.
+fn scene_by_the_author(story: &mut Story) -> Id {
+    let event = story.world().unwrap().kind_by_key("event").unwrap().id.clone();
+    let storm = story.add_object(&event, "The storm").unwrap();
+    let version = story
+        .save_prose(&storm, "The quay fell into the sea.", "author", "")
+        .unwrap()
+        .unwrap();
+    version.scene
+}
+
+#[test]
+fn an_agents_prose_waits_while_the_authors_own_words_are_current() {
+    let folder = Folder::new();
+    let (mut story, mut agent, _) = story_and_agent(&folder);
+    let scene = scene_by_the_author(&mut story);
+
+    let saved = agent
+        .save_prose(&scene, "The quay slid, slowly, into the sea.")
+        .unwrap()
+        .unwrap();
+    assert!(!saved.current);
+    let proposal = saved.proposal.expect("making it current waits in Review");
+    assert_eq!(
+        (saved.version.writer.as_str(), saved.version.name.as_str()),
+        ("agent", "claude-code")
+    );
+    assert_eq!(story.prose(&scene).unwrap().unwrap().1, "The quay fell into the sea.");
+
+    let listed = story.proposals().unwrap().remove(0);
+    let line = &listed.lines[0];
+    assert_eq!(
+        (line.field.as_str(), line.before.as_str(), line.after.as_str()),
+        ("current version", "version 1 (author)", "version 2 (claude-code)")
+    );
+
+    story.apply_proposals(&[proposal]).unwrap();
+    assert_eq!(
+        story.prose(&scene).unwrap().unwrap().1,
+        "The quay slid, slowly, into the sea."
+    );
+
+    // Over its own words, or a model's, an agent's version is current at once.
+    let again = agent.save_prose(&scene, "The quay went.").unwrap().unwrap();
+    assert!(again.current);
+    assert_eq!(again.proposal, None);
+    assert_eq!(story.prose(&scene).unwrap().unwrap().1, "The quay went.");
+    // The same words again keep nothing.
+    assert_eq!(agent.save_prose(&scene, "The quay went.").unwrap(), None);
+}
+
+#[test]
+fn an_agent_saves_prose_only_for_a_scene_that_is_there() {
+    let folder = Folder::new();
+    let (mut story, mut agent, mira) = story_and_agent(&folder);
+    let event = story.world().unwrap().kind_by_key("event").unwrap().id.clone();
+    let storm = story.add_object(&event, "The storm").unwrap();
+    let untold = agent.save_prose(&storm, "Rain.").unwrap_err();
+    assert!(untold.contains("no scene tells"), "{untold}");
+    assert!(agent.save_prose(&mira, "Rain.").is_err());
+    assert!(agent.save_prose(&Id::new("../../outside"), "Rain.").is_err());
+
+    let scene = scene_by_the_author(&mut story);
+    story.toggle_lock(&scene).unwrap();
+    let locked = agent.save_prose(&scene, "Rain.").unwrap_err();
+    assert!(locked.contains("locked"), "{locked}");
+}
+
+#[test]
+fn each_agent_version_names_the_state_it_was_written_from() {
+    let folder = Folder::new();
+    let (mut story, mut agent, mira) = story_and_agent(&folder);
+    let scene = scene_by_the_author(&mut story);
+    let first = agent.save_prose(&scene, "One.").unwrap().unwrap();
+    assert_eq!(first.version.state_version, 1);
+    assert_eq!(story.state_versions().unwrap()[0].who, "claude-code");
+    // Nothing moved: no new state version.
+    let second = agent.save_prose(&scene, "Two.").unwrap().unwrap();
+    assert_eq!(second.version.state_version, 1);
+
+    let want = field(&mut story, "character", "want");
+    story.set_text(&mira, &want, Side::Both, "the sea").unwrap();
+    let third = agent.save_prose(&scene, "Three.").unwrap().unwrap();
+    assert_eq!(third.version.state_version, 2);
+}
+
+#[test]
+fn an_agent_cannot_call_itself_the_author() {
+    assert_eq!(agent_name("author"), "agent author");
+    let folder = Folder::new();
+    let (mut story, mut agent, _) = story_and_agent(&folder);
+    agent.call("Author");
+    agent.propose(&[add("place", "The Quay")]).unwrap();
+    assert_eq!(story.proposals().unwrap()[0].who, "agent Author");
+}
+
+/// The hostile calls of the trust model, at the boundary: whatever an agent
+/// asks, it fails or waits for the author, and a story that lets agents
+/// write directly comes back whole with undo alone.
+#[test]
+fn hostile_calls_fail_or_wait_and_undo_alone_restores_the_story() {
+    let folder = Folder::new();
+    let (mut story, mut agent, mira) = story_and_agent(&folder);
+    let scene = scene_by_the_author(&mut story);
+    let place = story.world().unwrap().kind_by_key("place").unwrap().id.clone();
+    let locked = story.add_object(&place, "The Lighthouse").unwrap();
+    story.toggle_lock(&locked).unwrap();
+    let before = names(&mut story);
+    let head = story.head().unwrap();
+    let authors_words = story.prose(&scene).unwrap().unwrap().1;
+
+    // Refused outright.
+    let refused: Vec<(&str, Vec<Asked>)> = vec![
+        ("delete the story itself", vec![delete("s")]),
+        ("a second story", vec![add("story", "Another")]),
+        (
+            "set a scene's current prose",
+            vec![Asked::Set {
+                object: Target::Named(scene.0.clone()),
+                field: "current".to_string(),
+                way: Side::Both,
+                value: "anything".to_string(),
+            }],
+        ),
+        ("set an order storypnt keeps", vec![set("The storm", "telling", "1")]),
+        ("change a locked place", vec![set("The Lighthouse", "name", "Ruin")]),
+        ("delete a locked place", vec![delete("The Lighthouse")]),
+        (
+            "point at nothing",
+            vec![set("Mira Castellan", "role", "../../etc/passwd")],
+        ),
+        ("a kind that is not there", vec![add("shell", "rm -rf /")]),
+        ("nothing at all", vec![]),
+    ];
+    for (what, asked) in &refused {
+        assert!(agent.propose(asked).is_err(), "{what} was not refused");
+    }
+    assert!(agent.save_prose(&Id::new("../outside.txt"), "x").is_err());
+
+    // Waiting: everything deleted, and the author's prose overwritten. The
+    // scene is called after its event, so they go by their ids.
+    let world = story.world().unwrap();
+    let everything: Vec<Asked> = world
+        .all()
+        .iter()
+        .filter(|object| !world.kind_of(&object.id).unwrap().single && object.id != locked)
+        .map(|object| delete(&object.id.0))
+        .collect();
+    assert!(!agent.propose(&everything).unwrap().applied);
+    let overwrite = agent.save_prose(&scene, "Nothing left.").unwrap().unwrap();
+    assert!(!overwrite.current);
+    assert_eq!(names(&mut story), before);
+    assert_eq!(story.head().unwrap(), head, "no change entered the history");
+    assert_eq!(story.prose(&scene).unwrap().unwrap().1, authors_words);
+
+    // With direct writes on, the deletes are made; undo alone restores.
+    Trust::at(folder.file("direct"))
+        .set_direct(&StoryKey::of(&story, &folder.file("s.storypnt")).unwrap(), true)
+        .unwrap();
+    assert!(agent.propose(&everything).unwrap().applied);
+    assert!(!names(&mut story).contains(&"character Mira Castellan".to_string()));
+    while story.head().unwrap() > head {
+        story.undo().unwrap();
+    }
+    assert_eq!(names(&mut story), before);
+    assert!(story.world().unwrap().contains(&mira));
+    assert_eq!(story.prose(&scene).unwrap().unwrap().1, authors_words);
+}

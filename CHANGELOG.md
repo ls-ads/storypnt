@@ -88,6 +88,20 @@ This project follows [Semantic Versioning](https://semver.org/).
   spaces in it. When the editor ends with an error after saving, storypnt
   asks whether to keep what it saved. A saved file storypnt cannot read
   is kept, and the box that says so shows where.
+- What an agent asks to change in the world is kept for the author and
+  changes nothing until it is applied. Applying it is one change in the
+  agent's name, which undo takes back, leaving it to be applied again.
+  Prose an agent saves is a new version of the scene; where the current
+  version is the author's own, the agent's waits to be chosen. Locked
+  objects are left alone.
+- The Review view, 5 (`5gt` or `:review`), lists what each agent asked
+  for, the waiting first. `a` or Enter applies, `x` rejects or brings back,
+  `A` applies everything one agent is waiting on as one change, `e` changes
+  a value and then applies, `gd` goes to what would change, and `u` takes
+  back the last decision. The bottom line counts what is waiting.
+- `:direct on` lets agents write to a story directly, on this machine
+  only: it is kept outside the story, so a copy anywhere else still waits
+  for review. `:direct off` makes them propose again.
 
 ### Changed
 
@@ -96,6 +110,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 - `y` says it sent the text to the terminal's clipboard, since whether the
   terminal acts on it cannot be known, and sends 75 KB at most: past that,
   terminals drop a copy without a word.
+- A change another program makes to the story shows within a second, with
+  no key pressed.
 
 ### Fixed
 

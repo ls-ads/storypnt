@@ -16,9 +16,11 @@ mod draft;
 mod draw;
 mod marks;
 mod plot;
+mod review;
 mod world;
 
 use std::collections::{HashMap, VecDeque};
+use std::path::Path;
 use std::sync::Arc;
 
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind};
@@ -29,9 +31,11 @@ use super::draft::DraftPane;
 use super::line::Line;
 use super::overlay::{Overlay, Pick, Picker, next_match};
 use super::plot::PlotPane;
+use super::review::ReviewPane;
 use super::text;
 use super::theme::Theme;
 use crate::model::{Id, Kind, Side};
+use crate::policy::{StoryKey, Trust};
 use crate::tools::{DefinitionTarget, Receipt, Story};
 use crate::world::{World, thousands};
 
@@ -46,17 +50,34 @@ pub enum View {
     World,
     Plot,
     Draft,
+    Review,
 }
 
 impl View {
-    pub const ALL: [View; 3] = [View::World, View::Plot, View::Draft];
+    pub const ALL: [View; 4] = [View::World, View::Plot, View::Draft, View::Review];
 
     pub fn label(self) -> &'static str {
         match self {
             View::World => "World",
             View::Plot => "Plot",
             View::Draft => "Draft",
+            View::Review => "Review",
         }
+    }
+
+    /// The number it goes by: Review is 5, keeping 4 for Run, which comes
+    /// with the harness.
+    pub fn number(self) -> usize {
+        match self {
+            View::World => 1,
+            View::Plot => 2,
+            View::Draft => 3,
+            View::Review => 5,
+        }
+    }
+
+    pub fn numbered(number: usize) -> Option<View> {
+        View::ALL.into_iter().find(|view| view.number() == number)
     }
 }
 
@@ -185,6 +206,13 @@ enum Goal {
     StateVersion,
     BookDraft,
     Chapter,
+    // ---- Review ----
+    /// A value of a proposal, changed by the author before applying it:
+    /// edit `n` of the proposal's edits.
+    ReviewEdit {
+        proposal: Id,
+        n: usize,
+    },
 }
 
 struct Prompt {
@@ -204,6 +232,12 @@ pub struct App {
     world_view: WorldView,
     plot: PlotPane,
     draft: DraftPane,
+    review: ReviewPane,
+    /// How many proposals wait in Review: the badge.
+    waiting: i64,
+    /// Where this machine keeps whether agents may write to this story
+    /// directly, and the story as it knows it. `None` when it cannot tell.
+    trust: Option<(Trust, StoryKey)>,
     prompt: Option<Prompt>,
     picker: Option<(Picker, Goal)>,
     overlay: Option<Overlay>,
@@ -244,6 +278,9 @@ impl App {
             world_view: WorldView::new(),
             plot: PlotPane::new(nothing.clone()),
             draft: DraftPane::new(nothing, Vec::new()),
+            review: ReviewPane::default(),
+            waiting: 0,
+            trust: None,
             story,
             world,
             title,
@@ -276,6 +313,19 @@ impl App {
         Ok(app)
     }
 
+    /// Remember, with `trust`, whether agents may write to the story at
+    /// `path` directly, and let `:direct` change it. Without this, `:direct`
+    /// says it cannot.
+    pub fn trusting(&mut self, trust: Trust, path: &Path) {
+        if let Ok(key) = StoryKey::of(&self.story, path) {
+            self.trust = Some((trust, key));
+            // Review shows whether agents write directly: read it again.
+            if !self.behind.contains(&View::Review) {
+                self.behind.push(View::Review);
+            }
+        }
+    }
+
     /// Hand the story back so the caller can close it.
     pub fn into_story(self) -> Story {
         self.story
@@ -306,6 +356,7 @@ impl App {
         self.catch_up()?;
         self.redoable = self.story.redoable()?;
         self.state_name = self.story.state_name()?;
+        self.waiting = self.story.waiting()?;
         Ok(())
     }
 
@@ -326,8 +377,17 @@ impl App {
                 self.draft.load(self.world.clone(), scenes);
                 self.load_pager();
             }
+            View::Review => {
+                let proposals = self.story.proposals()?;
+                self.review.load(proposals, self.direct());
+            }
         }
         Ok(())
+    }
+
+    /// Whether the author lets agents write to this story directly here.
+    fn direct(&self) -> bool {
+        self.trust.as_ref().is_some_and(|(trust, key)| trust.is_direct(key))
     }
 
     /// After a change: read the story again, and say so if the change
@@ -374,6 +434,22 @@ impl App {
                 None
             }
         }
+    }
+
+    /// While the author is idle: read the story again if another program
+    /// has changed it, an agent at work, and give back whether there is
+    /// anything new to draw. Keys typed toward a count or a two-key command
+    /// are dropped with a note, as when the change is noticed at a key.
+    pub fn look_for_outside_changes(&mut self) -> bool {
+        if matches!(self.story.changed_elsewhere(), Ok(false)) {
+            return false;
+        }
+        if let Some(typed) = self.notice_outside_changes() {
+            self.say(format!(
+                "another program changed the story, so the {typed} typed before it was dropped"
+            ));
+        }
+        true
     }
 
     fn say(&mut self, message: impl Into<String>) {
@@ -578,9 +654,11 @@ impl App {
             (KeyCode::Char('u'), Chord::Ctrl) => self.move_by(-self.half_page() * times),
             (KeyCode::Char('g'), Chord::Plain) => self.pending = Some(Pending::G(count)),
             (KeyCode::Char('G'), Chord::Plain) => self.go_to(count.map_or(usize::MAX, |line| line.saturating_sub(1))),
+            (KeyCode::Char('u'), Chord::Plain) if self.view == View::Review => self.undo_decision(times),
             (KeyCode::Char('u'), Chord::Plain) => self.walk_history(times, false),
             (KeyCode::Char('r'), Chord::Ctrl) => self.walk_history(times, true),
-            (KeyCode::Char('d'), Chord::Plain) => self.pending = Some(Pending::D),
+            // In Review, d rejects at once: there is nothing for dd to delete.
+            (KeyCode::Char('d'), Chord::Plain) if self.view != View::Review => self.pending = Some(Pending::D),
             (KeyCode::Char('m'), Chord::Plain) => self.pending = Some(Pending::Mark),
             (KeyCode::Char('\'' | '`'), Chord::Plain) => self.pending = Some(Pending::GoToMark),
             (KeyCode::Char('z'), Chord::Plain) if self.view == View::Plot => self.pending = Some(Pending::Z),
@@ -591,6 +669,7 @@ impl App {
                 View::World => self.on_world_key(code, times),
                 View::Plot => self.on_plot_key(code, times),
                 View::Draft => self.on_draft_key(code, times),
+                View::Review => self.on_review_key(code),
             },
             (KeyCode::Char('o'), Chord::Ctrl) if self.view == View::World => self.come_back(),
             _ => {}
@@ -605,9 +684,9 @@ impl App {
         match code {
             KeyCode::Char('g') => self.go_to(number.map_or(0, |line| line.saturating_sub(1))),
             KeyCode::Char('t') => match number {
-                Some(n) => match View::ALL.get(n.wrapping_sub(1)) {
-                    Some(view) => self.show_view(*view),
-                    None => self.say(format!("there is no view {n}: the views are 1 to {}", View::ALL.len())),
+                Some(n) => match View::numbered(n) {
+                    Some(view) => self.show_view(view),
+                    None => self.say(format!("there is no view {n}: the views are 1, 2, 3 and 5")),
                 },
                 None => self.next_view(true),
             },
@@ -615,6 +694,7 @@ impl App {
             KeyCode::Char('-') => self.step_in_time(false, number.unwrap_or(1)),
             KeyCode::Char('+') => self.step_in_time(true, number.unwrap_or(1)),
             KeyCode::Char('d') if self.view == View::World => self.follow(),
+            KeyCode::Char('d') if self.view == View::Review => self.review_go_to(),
             KeyCode::Char('s') if self.view == View::Plot => self.go_to_scene(),
             _ => {}
         }
@@ -781,6 +861,7 @@ impl App {
             Goal::NewEvent { anchor, after } => self.add_event(anchor, after, typed),
             Goal::ImpactChange { impact } => self.set_impact_text(&impact, "change", typed),
             Goal::ImpactWords { impact } => self.set_impact_text(&impact, "what", typed),
+            Goal::ReviewEdit { proposal, n } => self.apply_retyped(&proposal, n, typed),
             _ => {}
         }
     }
@@ -901,6 +982,7 @@ impl App {
             View::Plot => self.plot.half_page(),
             View::Draft if self.draft.reading => self.draft.pager.half_page(),
             View::Draft => self.draft.half_page(),
+            View::Review => self.review.half_page(),
         }
     }
 
@@ -922,6 +1004,7 @@ impl App {
                     self.load_pager();
                 }
             }
+            View::Review => self.review.move_by(delta),
         }
     }
 
@@ -938,6 +1021,7 @@ impl App {
                     self.load_pager();
                 }
             }
+            View::Review => self.review.go_to(index),
         }
     }
 
@@ -946,6 +1030,7 @@ impl App {
             View::World => self.world_view.focus = Focus::Tree,
             View::Plot => self.plot.on_impacts = false,
             View::Draft => self.draft.reading = false,
+            View::Review => {}
         }
     }
 
@@ -954,6 +1039,7 @@ impl App {
             View::World => self.focus_sheet(),
             View::Plot => self.focus_impacts(),
             View::Draft => self.draft_read(),
+            View::Review => {}
         }
     }
 
@@ -962,6 +1048,7 @@ impl App {
             View::World => self.world_view.focus == Focus::Tree,
             View::Plot => !self.plot.on_impacts,
             View::Draft => !self.draft.reading,
+            View::Review => true,
         };
         if left { self.focus_right() } else { self.focus_left() }
     }
@@ -973,6 +1060,7 @@ impl App {
             View::Plot if self.plot.on_impacts => ("keys · impacts", plot::HELP_IMPACTS),
             View::Plot => ("keys · plot", plot::HELP_PLOT),
             View::Draft => ("keys · draft", draft::HELP_DRAFT),
+            View::Review => ("keys · review", review::HELP_REVIEW),
         };
         let mut lines: Vec<String> = content.lines().map(str::to_string).collect();
         lines.push(String::new());
@@ -1118,6 +1206,7 @@ impl App {
             View::Plot => (self.plot.search_lines(), self.plot.cursor()),
             View::Draft if self.draft.reading => (self.draft.pager.search_lines(), self.draft.pager.top()),
             View::Draft => (self.draft.search_lines(), self.draft.cursor()),
+            View::Review => (self.review.search_lines(), self.review.cursor()),
         }
     }
 
@@ -1140,6 +1229,7 @@ impl App {
                 self.draft.go_to(at);
                 self.load_pager();
             }
+            View::Review => self.review.go_to(at),
         }
     }
 
@@ -1244,6 +1334,7 @@ impl App {
                     self.load_pager();
                 }
             }
+            View::Review => {}
         }
     }
 
@@ -1253,6 +1344,7 @@ impl App {
             View::World => self.delete_in_world(),
             View::Plot => self.cut_events(),
             View::Draft => self.say("dd works in World and Plot: here, v lists a scene's versions"),
+            View::Review => {}
         }
     }
 }

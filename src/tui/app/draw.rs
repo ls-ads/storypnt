@@ -24,6 +24,10 @@ impl App {
             View::World => self.draw_world(frame, main),
             View::Plot => self.draw_plot(frame, main),
             View::Draft => self.draw_draft(frame, main),
+            View::Review => {
+                let inner = pane(frame, main, &self.review.title(), true, &self.theme);
+                self.review.draw(inner, frame.buffer_mut(), &self.theme);
+            }
         }
         if let Some(overlay) = &mut self.overlay {
             overlay.draw(frame, main, &self.theme);
@@ -93,13 +97,13 @@ impl App {
         let buf = frame.buffer_mut();
         let width = area.width as usize;
         let mut x = area.x;
-        for (at, view) in View::ALL.iter().enumerate() {
-            let label = format!(" {} {} ", at + 1, view.label());
+        for view in View::ALL {
+            let label = format!(" {} {} ", view.number(), view.label());
             let room = area.right().saturating_sub(x) as usize;
             if room == 0 {
                 break;
             }
-            let style = if *view == self.view {
+            let style = if view == self.view {
                 self.theme.badge(self.theme.mauve)
             } else {
                 Style::new().fg(self.theme.overlay)
@@ -132,7 +136,12 @@ impl App {
         } else {
             String::new()
         };
-        let right = [typed.as_str(), badge.as_str()]
+        let waiting = if self.waiting > 0 {
+            format!("{} to review", self.waiting)
+        } else {
+            String::new()
+        };
+        let right = [typed.as_str(), waiting.as_str(), badge.as_str()]
             .iter()
             .filter(|part| !part.is_empty())
             .copied()
@@ -187,6 +196,7 @@ impl App {
             View::World => self.world_hint(),
             View::Plot => self.plot_hint(),
             View::Draft => self.draft_hint(),
+            View::Review => self.review_hint(),
         }
     }
 

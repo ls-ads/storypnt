@@ -105,6 +105,27 @@ impl<'s> Recorder<'s> {
         self.edits.is_empty()
     }
 
+    /// How many edits have been made: a mark to come back to.
+    pub fn len(&self) -> usize {
+        self.edits.len()
+    }
+
+    /// Forget the edits made since `mark`, whose writes have been taken
+    /// back: a proposal that could not be applied whole.
+    pub fn forget_since(&mut self, mark: usize) {
+        self.edits.truncate(mark);
+    }
+
+    /// The edits made since `mark`.
+    pub fn edits_since(&self, mark: usize) -> &[Edit] {
+        self.edits.get(mark..).unwrap_or_default()
+    }
+
+    /// What the edits made since `mark` wrote.
+    pub fn touched_since(&self, mark: usize) -> Touched {
+        Touched::of(self.edits.get(mark..).unwrap_or_default())
+    }
+
     /// Set one value. Gives back whether it changed: a value set to itself
     /// writes nothing.
     pub fn set(&mut self, object: &Id, field: &Id, side: Side, after: Option<Value>) -> Result<bool, String> {

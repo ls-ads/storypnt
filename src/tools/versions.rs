@@ -48,6 +48,11 @@ impl Story {
     /// the newest version left it. (D-029)
     pub fn make_state_version(&mut self, label: &str) -> Result<Option<i64>, String> {
         let who = self.who.clone();
+        self.make_state_version_by(&who, label)
+    }
+
+    /// `make_state_version`, saying who it was made for.
+    pub(super) fn make_state_version_by(&mut self, who: &str, label: &str) -> Result<Option<i64>, String> {
         let label = crate::values::one_line(label);
         let world = self.world()?;
         self.store.transaction(|store| {
@@ -65,7 +70,7 @@ impl Story {
             }
             let head = store.head()?;
             store
-                .insert_state_version(&label, &who, head, &before, &picture)
+                .insert_state_version(&label, who, head, &before, &picture)
                 .map(Some)
         })
     }
@@ -217,14 +222,7 @@ impl Story {
             return Ok(None);
         }
         let state_version = self.store.state_versions()?.last().map_or(0, |row| row.number);
-        // The brief as it stands as the prose is kept, whoever wrote it: what
-        // the scene's staleness is measured from. (D-014, TEXT-004)
-        let brief = self.brief(&scene)?.map(|brief| brief.text()).unwrap_or_default();
-        let fingerprint = if brief.is_empty() {
-            String::new()
-        } else {
-            compile::fingerprint(&brief)
-        };
+        let (brief, fingerprint) = self.brief_kept(&scene)?;
         self.change(|recorder, world| {
             let current = built_in_field(world, "scene", "current")?;
             let row = recorder.store().insert_version(&NewVersion {
@@ -245,6 +243,19 @@ impl Story {
             let label = format!("version {} of {}", row.number, world.name(&scene));
             Ok((Some(row), label))
         })
+    }
+
+    /// The brief as it stands as prose is kept, whoever wrote it, and its
+    /// fingerprint: what the scene's staleness is measured from. (D-014,
+    /// TEXT-004) Both empty for a scene not in the book.
+    pub(super) fn brief_kept(&mut self, scene: &Id) -> Result<(String, String), String> {
+        let brief = self.brief(scene)?.map(|brief| brief.text()).unwrap_or_default();
+        let fingerprint = if brief.is_empty() {
+            String::new()
+        } else {
+            compile::fingerprint(&brief)
+        };
+        Ok((brief, fingerprint))
     }
 
     /// The brief a writer would be given for a scene now: `target` is the

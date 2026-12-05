@@ -7,6 +7,7 @@
 
 mod builtin;
 mod define;
+mod proposals;
 mod rows;
 mod schema;
 mod upgrade;
@@ -19,6 +20,7 @@ use std::time::Duration;
 use rusqlite::{Connection, OpenFlags};
 
 pub use builtin::{CONTENT, TOPICS};
+pub use proposals::{ProposalRow, ProposalState};
 pub use rows::{Change, Edit, ObjectRow, ValueRow, What, now};
 pub use schema::FORMAT;
 pub use versions::{DraftRow, NewVersion, Picture, Slot, StateVersionRow, VersionRow, differences};
@@ -246,6 +248,37 @@ impl Store {
             },
             Err(error) => {
                 let _ = self.conn.execute_batch("ROLLBACK");
+                Err(error)
+            }
+        }
+    }
+
+    /// Run `work` and then take back everything it wrote, keeping only what
+    /// it gives back: a trial of edits, to see whether they can be made and
+    /// what they come to. Only inside a transaction.
+    pub fn trial<T>(&self, work: impl FnOnce(&Store) -> Result<T, String>) -> Result<T, String> {
+        self.conn.execute_batch("SAVEPOINT trial").map_err(failed)?;
+        let result = work(self);
+        let undone = self.conn.execute_batch("ROLLBACK TO trial; RELEASE trial");
+        // A trial that cannot be taken back must not let its writes stand.
+        undone.map_err(failed)?;
+        result
+    }
+
+    /// Run `work` so that what it writes stands only if it succeeds: a
+    /// failure takes back its own writes and nothing before them. Only
+    /// inside a transaction.
+    pub fn attempt<T>(&self, work: impl FnOnce(&Store) -> Result<T, String>) -> Result<T, String> {
+        self.conn.execute_batch("SAVEPOINT attempt").map_err(failed)?;
+        match work(self) {
+            Ok(value) => {
+                self.conn.execute_batch("RELEASE attempt").map_err(failed)?;
+                Ok(value)
+            }
+            Err(error) => {
+                self.conn
+                    .execute_batch("ROLLBACK TO attempt; RELEASE attempt")
+                    .map_err(failed)?;
                 Err(error)
             }
         }

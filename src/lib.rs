@@ -10,6 +10,9 @@
 //! - `cli` — reads the command line.
 //! - `tui` — the terminal view. A face: it shows a story and turns keys into
 //!   calls on `tools`. It never touches the story file itself.
+//! - `policy` — what agents may do, and the only way they reach a story:
+//!   their changes wait for the author unless the author lets them write
+//!   directly, and the author's own prose stays current.
 //! - `tools` — everything that can be done to a story, in one place. Every
 //!   change goes through here and is committed together with its record in
 //!   the history.
@@ -29,6 +32,7 @@
 //! - `model` — the shapes a story is made of: kinds, fields, values.
 //! - `store` — the story file, a SQLite database. The only module that
 //!   speaks SQL.
+//! - `folders` — where storypnt keeps what is not in a story.
 //!
 //! The rule that keeps this honest: a face calls `tools` and reads what it
 //! gives back (a `World` and the plain data in `model` and `plot`), and
@@ -37,9 +41,11 @@
 pub mod cli;
 pub mod compile;
 pub mod content;
+pub mod folders;
 pub mod history;
 pub mod model;
 pub mod plot;
+pub mod policy;
 pub mod prose;
 pub mod store;
 pub mod targets;

@@ -10,10 +10,13 @@
 //! - `define`: kinds and fields of the author's own, and their definitions.
 //! - `order`: moving events, chapters and parts.
 //! - `versions`: state versions, prose versions and drafts.
+//! - `proposals`: what agents ask for, kept for the author to apply or
+//!   reject. Agents reach it only through `policy`.
 
 mod define;
 mod edit;
 mod order;
+mod proposals;
 mod versions;
 
 use std::collections::HashMap;
@@ -29,6 +32,7 @@ pub use crate::history::{Branch, Receipt, Touched};
 pub use crate::store::{DraftRow, VersionRow};
 pub use define::DefinitionTarget;
 pub use order::Order;
+pub use proposals::{Applied, Asked, EditLine, Proposal, Proposed, SavedProse, Standing, Target};
 pub use versions::{Difference, SceneLine, StateVersion, count_words};
 
 /// An open story.
@@ -126,21 +130,11 @@ impl Story {
         Ok(self.cache.as_ref().is_some_and(|(_, seen)| *seen != version))
     }
 
-    /// One object as the file holds it now, or `None` if it is not in the
-    /// story: deleted, or its making undone.
-    fn read_object(&self, id: &Id) -> Result<Option<Object>, String> {
-        let Some(row) = self.store.object(id)? else {
-            return Ok(None);
-        };
-        if row.deleted {
-            return Ok(None);
-        }
-        let mut object = object_from(row);
-        for row in self.store.values_of(id)? {
-            object.set(row.field, row.side, row.value);
-        }
-        object.held.extend(self.store.held_of(id)?);
-        Ok(Some(object))
+    /// The id every copy of this story file shares.
+    pub fn story_id(&self) -> Result<String, String> {
+        self.store
+            .meta("story_id")?
+            .ok_or_else(|| "the story file has lost its id".to_string())
     }
 
     /// Bring the world kept from the last read up to date after a change
@@ -161,7 +155,7 @@ impl Story {
         let fresh: Result<Vec<(Id, Option<Object>)>, String> = touched
             .objects
             .iter()
-            .map(|id| Ok((id.clone(), self.read_object(id)?)))
+            .map(|id| Ok((id.clone(), object_in(&self.store, id)?)))
             .collect();
         if let Ok(fresh) = fresh {
             // `seen` stays as it was: a change from another process since
@@ -178,12 +172,26 @@ impl Story {
         work: impl FnOnce(&mut Recorder<'_>, &World) -> Result<(T, String), String>,
     ) -> Result<T, String> {
         let who = self.who.clone();
+        self.change_as(&who, |recorder, world| work(recorder, &world), |_, _, _| Ok(()))
+    }
+
+    /// `change`, recorded as made by `who`. `work` is given the story as
+    /// the file holds it with the write lock taken. `then` runs in the same
+    /// transaction once the change is written, given its number (`None`
+    /// when the edits came to nothing), and may add to what is given back.
+    fn change_as<T>(
+        &mut self,
+        who: &str,
+        work: impl FnOnce(&mut Recorder<'_>, Arc<World>) -> Result<(T, String), String>,
+        then: impl FnOnce(&Store, Option<i64>, &mut T) -> Result<(), String>,
+    ) -> Result<T, String> {
         let cached = self.cache.clone();
         let (value, committed, read) = self.store.transaction(|store| {
             let (world, read) = world_under_lock(store, cached)?;
             let mut recorder = Recorder::new(store);
-            let (value, label) = work(&mut recorder, &world)?;
-            let committed = recorder.commit(&who, &label)?;
+            let (mut value, label) = work(&mut recorder, world)?;
+            let committed = recorder.commit(who, &label)?;
+            then(store, committed.as_ref().map(|committed| committed.seq), &mut value)?;
             Ok((value, committed, read))
         })?;
         if let Some(read) = read {
@@ -266,6 +274,23 @@ impl Story {
     pub fn head(&self) -> Result<i64, String> {
         self.store.head()
     }
+}
+
+/// One object as the file holds it now, or `None` if it is not in the
+/// story: deleted, or its making undone.
+fn object_in(store: &Store, id: &Id) -> Result<Option<Object>, String> {
+    let Some(row) = store.object(id)? else {
+        return Ok(None);
+    };
+    if row.deleted {
+        return Ok(None);
+    }
+    let mut object = object_from(row);
+    for row in store.values_of(id)? {
+        object.set(row.field, row.side, row.value);
+    }
+    object.held.extend(store.held_of(id)?);
+    Ok(Some(object))
 }
 
 /// The whole story as the file holds it.

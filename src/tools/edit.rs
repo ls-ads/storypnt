@@ -178,6 +178,19 @@ pub(super) fn create(
     name: Option<Value>,
     given: Vec<(Id, Side, Value)>,
 ) -> Result<Id, String> {
+    create_as(recorder, world, kind, name, given, None)
+}
+
+/// `create`, giving the object the id `chosen` if there is one: the id a
+/// proposal named it by.
+fn create_as(
+    recorder: &mut Recorder<'_>,
+    world: &World,
+    kind: &Kind,
+    name: Option<Value>,
+    given: Vec<(Id, Side, Value)>,
+    chosen: Option<&Id>,
+) -> Result<Id, String> {
     if kind.single && world.objects_of(&kind.id).next().is_some() {
         return Err(format!("a story has only one {}", kind.label));
     }
@@ -190,7 +203,13 @@ pub(super) fn create(
         return Err(format!("a new {} needs a name", kind.label));
     }
     let store = recorder.store();
-    let object = store.insert_object(&kind.id)?;
+    let object = match chosen {
+        Some(id) => {
+            store.insert_object_as(&kind.id, id)?;
+            id.clone()
+        }
+        None => store.insert_object(&kind.id)?,
+    };
     if let (Some(field), Some(name)) = (name_field, name.as_ref()) {
         store.put_value(&object, &field.id, Side::Both, Some(name))?;
     }
@@ -222,6 +241,53 @@ pub(super) fn built_in_field<'w>(world: &'w World, kind: &str, key: &str) -> Res
         .ok_or_else(|| format!("a {} has no {key} field", kind.label))
 }
 
+/// Add an object of `kind` called `name`, with the id `chosen` if one was
+/// picked beforehand. Events, parts and chapters keep an order, and a new
+/// one goes last in it. Gives back its id and the words for the change.
+pub(super) fn add(
+    recorder: &mut Recorder<'_>,
+    world: &World,
+    kind: &Kind,
+    name: &str,
+    chosen: Option<&Id>,
+) -> Result<(Id, String), String> {
+    let mut given = Vec::new();
+    let order = match kind.key.as_str() {
+        "event" if kind.built_in => Some("telling"),
+        "part" | "chapter" if kind.built_in => Some("order"),
+        _ => None,
+    };
+    if let Some(order) = order {
+        let field = built_in_field(world, &kind.key, order)?;
+        given.push((
+            field.id.clone(),
+            Side::Both,
+            Value::Number(next_place(world, &kind.key, order)),
+        ));
+    }
+    let shown = crate::values::one_line(name);
+    let name = (!name.trim().is_empty()).then(|| Value::Text(name.to_string()));
+    let object = create_as(recorder, world, kind, name, given, chosen)?;
+    Ok((object, format!("add {} {shown}", kind.label).trim_end().to_string()))
+}
+
+/// Delete one object, and what belongs to it: an event's impacts, an event's
+/// or a scene's content notes, a fact's knowledge. Gives back its kind's
+/// label.
+pub(super) fn delete(recorder: &mut Recorder<'_>, world: &World, object: &Id) -> Result<String, String> {
+    let kind = live_kind(world, object)?;
+    if kind.single {
+        return Err(format!("the {} itself cannot be deleted", kind.label));
+    }
+    recorder.delete(object)?;
+    for (kind_key, field_key) in [("impact", "event"), ("content_note", "on"), ("knowledge", "fact")] {
+        for owned in world.pointing_at(kind_key, field_key, object) {
+            recorder.delete(&owned)?;
+        }
+    }
+    Ok(kind.label.clone())
+}
+
 impl Story {
     /// Add an object of `kind` called `name`, and give back its id. The
     /// kinds named by what they join (a relationship, an impact) can be
@@ -229,25 +295,7 @@ impl Story {
     pub fn add_object(&mut self, kind: &Id, name: &str) -> Result<Id, String> {
         self.change(|recorder, world| {
             let found = world.kind(kind).ok_or("that kind is not in this story")?;
-            let mut given = Vec::new();
-            // Events, parts and chapters keep an order: a new one goes last.
-            let order = match found.key.as_str() {
-                "event" if found.built_in => Some("telling"),
-                "part" | "chapter" if found.built_in => Some("order"),
-                _ => None,
-            };
-            if let Some(order) = order {
-                let field = built_in_field(world, &found.key, order)?;
-                given.push((
-                    field.id.clone(),
-                    Side::Both,
-                    Value::Number(next_place(world, &found.key, order)),
-                ));
-            }
-            let shown = crate::values::one_line(name);
-            let name = (!name.trim().is_empty()).then(|| Value::Text(name.to_string()));
-            let object = create(recorder, world, found, name, given)?;
-            Ok((object, format!("add {} {shown}", found.label).trim_end().to_string()))
+            add(recorder, world, found, name, None)
         })
     }
 
@@ -267,17 +315,7 @@ impl Story {
         self.change(|recorder, world| {
             let mut kinds = Vec::new();
             for object in objects {
-                let kind = live_kind(world, object)?;
-                if kind.single {
-                    return Err(format!("the {} itself cannot be deleted", kind.label));
-                }
-                kinds.push(kind.label.clone());
-                recorder.delete(object)?;
-                for (kind_key, field_key) in [("impact", "event"), ("content_note", "on"), ("knowledge", "fact")] {
-                    for owned in world.pointing_at(kind_key, field_key, object) {
-                        recorder.delete(&owned)?;
-                    }
-                }
+                kinds.push(delete(recorder, world, object)?);
             }
             let label = match objects {
                 [one] => format!("delete {} {}", kinds[0], world.name(one)),

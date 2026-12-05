@@ -23,13 +23,15 @@ mod line;
 mod overlay;
 mod pager;
 mod plot;
+mod review;
 mod sheet;
 mod text;
 pub mod theme;
 mod tree;
 
 use std::io::{IsTerminal, Write};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::path::Path;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::Duration;
 
@@ -39,7 +41,14 @@ use ratatui::crossterm::event::{self, Event};
 pub use app::{App, EditRequest, Request, View};
 use editor::Outcome;
 
+use crate::policy::Trust;
 use crate::tools::Story;
+
+/// How long the loop sleeps, when nothing happens, before it looks whether
+/// another program (an agent) has changed the story. Looking is one
+/// question to the story file, so storypnt at rest still costs nothing to
+/// speak of, and an agent's work shows within a second.
+const LOOK_AGAIN: Duration = Duration::from_secs(1);
 
 /// Everything the loop can be woken by. Only the keyboard and the window so
 /// far; workers will add their own messages here.
@@ -48,12 +57,14 @@ enum Message {
     Input(Vec<Event>),
 }
 
-/// Show `story` in the terminal until the author quits, then close it.
-/// `title` is the story's name as shown at the top of the screen.
-pub fn run(story: Story, title: String) -> Result<(), String> {
+/// Show `story`, kept at `path`, in the terminal until the author quits,
+/// then close it. `title` is the story's name as shown at the top of the
+/// screen.
+pub fn run(story: Story, title: String, path: &Path) -> Result<(), String> {
     // Read the story before taking over the screen, so a file that cannot be
     // read fails with a plain line on a normal terminal.
     let mut app = App::new(story, title, theme::load())?;
+    app.trusting(Trust::here(), path);
 
     let outcome = if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
         show(&mut app)
@@ -115,13 +126,22 @@ fn main_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<(), String
     // send to or to wait for.
     thread::spawn(move || read_input(&sender, &wait_for_go));
 
+    let mut draw = true;
     while !app.quit {
-        terminal
-            .draw(|frame| app.draw(frame))
-            .map_err(|error| format!("cannot draw to the terminal: {error}"))?;
-        let Ok(message) = inbox.recv() else {
-            return Err("the terminal stopped sending input".to_string());
+        if draw {
+            terminal
+                .draw(|frame| app.draw(frame))
+                .map_err(|error| format!("cannot draw to the terminal: {error}"))?;
+        }
+        let message = match inbox.recv_timeout(LOOK_AGAIN) {
+            Ok(message) => message,
+            Err(RecvTimeoutError::Timeout) => {
+                draw = app.look_for_outside_changes();
+                continue;
+            }
+            Err(RecvTimeoutError::Disconnected) => return Err("the terminal stopped sending input".to_string()),
         };
+        draw = true;
         match message {
             Message::Input(batch) => {
                 app.on_input(&batch);
