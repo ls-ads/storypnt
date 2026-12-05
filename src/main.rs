@@ -4,6 +4,7 @@ use std::process::ExitCode;
 
 use storypnt::cli::{self, Command};
 use storypnt::export::{FORMATS, Format};
+use storypnt::harness::{self, Scope};
 use storypnt::tools::{self, Story};
 use storypnt::tui;
 
@@ -23,6 +24,7 @@ fn main() -> ExitCode {
         Command::Open(path) => open_story(&path),
         Command::Mcp(path) => storypnt::mcp::run(&path),
         Command::Check(path) => return check_story(&path),
+        Command::Authorship { story, scene } => authorship(&story, scene.as_deref()),
         Command::Export { story, format, out } => export_story(&story, format.as_deref(), out.as_deref()),
         Command::Dump { story, out } => dump_story(&story, out.as_deref()),
         Command::Load { text, out } => load_story(&text, out.as_deref()),
@@ -77,6 +79,30 @@ fn open_story(path: &Path) -> Result<(), String> {
         }
     })?;
     tui::run(story, title_of(path), path)
+}
+
+/// `storypnt authorship`: who wrote the book, or one scene, as a record
+/// to keep or to send. (SAFE-009)
+fn authorship(path: &Path, scene: Option<&str>) -> Result<(), String> {
+    let mut story = Story::open(path)?;
+    let report = match scene {
+        None => storypnt::authorship::report(&story.authorship(&title_of(path))?),
+        Some(name) => {
+            let world = story.world()?;
+            // Found as `write` finds a scene, so a name means the same to both.
+            let words = ["scene".to_string(), name.to_string()];
+            let Scope::Scene(target) = harness::scope_named(&world, &words)? else {
+                return Err(format!("there is no scene called \"{name}\""));
+            };
+            match story.scene_authorship(&target)? {
+                Some(scene) => storypnt::authorship::scene_report(&scene),
+                None => return Err(format!("\"{name}\" is not in the book")),
+            }
+        }
+    };
+    story.close()?;
+    print!("{report}");
+    Ok(())
 }
 
 /// A story is known by its file's name, without the ending, until it has

@@ -14,6 +14,9 @@ Usage:
   storypnt STORY          open a story
   storypnt new STORY      make a new, empty story file
   storypnt check STORY    check the plan and the drafts against the story
+  storypnt authorship STORY [scene NAME]
+                          who wrote the book, or one scene: the author, a
+                          model or an agent
   storypnt export STORY [--format FORMAT] [--out PLACE]
                           write the book as markdown, chapters, text, html,
                           epub, kindle or docx
@@ -49,6 +52,11 @@ takes it; an ebook's cover is the JPEG or PNG beside the story named for
 it, as tides-cover.jpg beside tides.storypnt. docx is a manuscript to
 send to agents and editors, in standard manuscript format, with the
 contact block from the publishing sheet on its first page.
+
+authorship counts the words of each scene's text by who wrote them, from
+the versions kept, and lists every version with its writer, and a
+model's tokens and cost: a record to answer a store or a publisher that
+asks what a machine wrote.
 
 write drafts what needs it in WHAT: the book (the default), stale (the
 scenes whose story has changed since they were written), or chapter,
@@ -95,6 +103,9 @@ pub enum Command {
     /// `check STORY`: check the plan and every draft, and print what was
     /// found. (CHECK-001, CHECK-002, CHECK-005)
     Check(PathBuf),
+    /// `authorship STORY [scene NAME]`: who wrote the book, or one scene,
+    /// and every version of it. (SAFE-009)
+    Authorship { story: PathBuf, scene: Option<String> },
     /// `export STORY [--format FORMAT] [--out PLACE]`: write the book as a
     /// file. The format is checked when it is used. (OUT-001)
     Export {
@@ -148,6 +159,23 @@ pub fn parse(args: &[OsString]) -> Command {
         [word, target] if word == "new" && !is_flag(target) => Command::New(new_story_path(target)),
         [word, target] if word == "mcp" && !is_flag(target) => Command::Mcp(PathBuf::from(target)),
         [word, target] if word == "check" && !is_flag(target) => Command::Check(PathBuf::from(target)),
+        [word, target] if word == "authorship" && !is_flag(target) => Command::Authorship {
+            story: PathBuf::from(target),
+            scene: None,
+        },
+        [word, target, scene, name @ ..]
+            if word == "authorship" && !is_flag(target) && scene == "scene" && !name.is_empty() =>
+        {
+            Command::Authorship {
+                story: PathBuf::from(target),
+                scene: Some(
+                    name.iter()
+                        .map(|word| word.to_string_lossy())
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                ),
+            }
+        }
         [word, rest @ ..] if word == "export" => parse_export(rest),
         [word, rest @ ..] if word == "dump" => match parse_with_out(rest) {
             Some((story, out)) => Command::Dump { story, out },
@@ -169,9 +197,19 @@ pub fn parse(args: &[OsString]) -> Command {
 /// A word that names a command, so a story by that name is opened as
 /// `./new`, as the usage says.
 fn is_command(arg: &OsStr) -> bool {
-    ["new", "mcp", "check", "export", "dump", "load", "config", "write"]
-        .iter()
-        .any(|word| arg == *word)
+    [
+        "new",
+        "mcp",
+        "check",
+        "authorship",
+        "export",
+        "dump",
+        "load",
+        "config",
+        "write",
+    ]
+    .iter()
+    .any(|word| arg == *word)
 }
 
 /// What follows `export`: the story, and the format and the place in any
@@ -489,6 +527,33 @@ mod tests {
         assert_eq!(parsed(&["./check"]), Command::Open(PathBuf::from("./check")));
         assert_eq!(parsed(&["check"]), Command::Usage);
         assert_eq!(parsed(&["check", "--all"]), Command::Usage);
+    }
+
+    #[test]
+    fn authorship_reads_a_story_and_perhaps_a_scene() {
+        let story = PathBuf::from("mybook.storypnt");
+        assert_eq!(
+            parsed(&["authorship", "mybook.storypnt"]),
+            Command::Authorship {
+                story: story.clone(),
+                scene: None
+            }
+        );
+        assert_eq!(
+            parsed(&["authorship", "mybook.storypnt", "scene", "The", "stair"]),
+            Command::Authorship {
+                story,
+                scene: Some("The stair".to_string())
+            }
+        );
+        assert_eq!(parsed(&["authorship", "mybook.storypnt", "scene"]), Command::Usage);
+        assert_eq!(
+            parsed(&["authorship", "mybook.storypnt", "chapter", "One"]),
+            Command::Usage
+        );
+        assert_eq!(parsed(&["authorship"]), Command::Usage);
+        assert_eq!(parsed(&["authorship", "--all"]), Command::Usage);
+        assert_eq!(parsed(&["./authorship"]), Command::Open(PathBuf::from("./authorship")));
     }
 
     #[test]

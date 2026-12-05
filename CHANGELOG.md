@@ -315,8 +315,20 @@ This project follows [Semantic Versioning](https://semver.org/).
   rounded as the guides round it. A book with parts or chapters gets a
   title page of its own and opens each part and chapter on a new page;
   a book without is laid out as a short story. The paper is Letter or A4
-  as the book's language has it. CI checks every manuscript the tests
-  make with the validator in Microsoft's Open XML SDK.
+  as the book's language has it. Its properties name the title, the
+  author, the description, the keywords and the categories. CI checks
+  every manuscript the tests make with the validator in Microsoft's Open
+  XML SDK.
+- Who wrote the book: `storypnt authorship STORY`, or `:authorship`,
+  prints the record a store or a publisher asks for. Each scene's words
+  are counted by who wrote them, the author, a model or an agent, by
+  following the versions its text grew from and comparing each with the
+  one before, word by word; a few words a model or an agent has in common
+  with the version before count as its own. A scene that began as a
+  model's or an agent's draft says so, however little of the draft is
+  left. Every version is listed with its writer and date, and a model's
+  with its tokens and cost. `storypnt authorship STORY scene NAME` and
+  `:authorship scene` give one scene.
 - Markdown's metadata block, which Pandoc reads, and HTML's head carry the
   publishing sheet's details: subtitle, author, publisher, rights,
   description, series, categories and keywords.

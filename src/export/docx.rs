@@ -525,8 +525,9 @@ fn styles(lang: Option<&str>, paper: Paper) -> String {
     out
 }
 
-/// The document's properties: its title, author, language, the draft it
-/// is, and its date, which is the draft's.
+/// The document's properties: its title, author, description, keywords,
+/// categories, language, the draft it is, and its date, which is the
+/// draft's. (OUT-005)
 fn core(set: &Manuscript, author: Option<&str>) -> String {
     let time = Civil::of(set.made).iso();
     let mut out = format!(
@@ -538,6 +539,22 @@ fn core(set: &Manuscript, author: Option<&str>) -> String {
     );
     if let Some(author) = author {
         out.push_str(&format!("<dc:creator>{}</dc:creator>\n", xml::text(author)));
+    }
+    let details = &set.details;
+    if let Some(description) = &details.description {
+        out.push_str(&format!(
+            "<dc:description>{}</dc:description>\n",
+            xml::text(description)
+        ));
+    }
+    // Word and the file managers read a list here parted by semicolons.
+    if !details.keywords.is_empty() {
+        let keywords = details.keywords.join("; ");
+        out.push_str(&format!("<cp:keywords>{}</cp:keywords>\n", xml::text(&keywords)));
+    }
+    if !details.categories.is_empty() {
+        let categories = details.categories.join("; ");
+        out.push_str(&format!("<cp:category>{}</cp:category>\n", xml::text(&categories)));
     }
     if let Some(lang) = &set.lang {
         out.push_str(&format!("<dc:language>{}</dc:language>\n", xml::text(lang)));

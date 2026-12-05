@@ -103,6 +103,14 @@ round them.
   stands, with the state it was made from, and `:compare d1 d2` shows
   which scenes two drafts hold differently and what changed in the story
   between them.
+- **Who wrote it.** `:authorship`, or `storypnt authorship`, counts the
+  words of each scene by who wrote them: you, a model or an agent. It
+  follows the versions each scene's text grew from, word by word, and
+  lists every version with its writer, and a model's with its tokens and
+  cost. A scene that began as a model's draft says so, however much of it
+  you have rewritten. It is the record to answer a store or a publisher
+  that asks what a machine wrote. `:authorship scene` gives the scene
+  under the cursor.
 - **Checks.** `x` on a scene in Draft, or `storypnt check` for the whole
   book, lists what plain rules can catch. In the plan: a foreshadowing or
   a mystery that is never paid off, a payoff the book reaches before its

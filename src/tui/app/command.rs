@@ -13,7 +13,7 @@ use crate::world::{World, thousands};
 
 /// Every command, for the message that answers one not known.
 const COMMANDS: &str = ":find :version :versions :compare :draft :drafts :branches :kind :define :knows \
-                        :content :stale :checks :files :export :run :direct :world :plot :draft-view :runs :review :q";
+                        :content :stale :checks :authorship :files :export :run :direct :world :plot :draft-view :runs :review :q";
 
 impl App {
     pub(super) fn run_command(&mut self, typed: &str) {
@@ -68,7 +68,63 @@ impl App {
             "content" => self.list_content(),
             "stale" => self.list_stale(),
             "checks" => self.list_checks(),
+            "authorship" => self.show_authorship(rest),
             other => self.message = Some((format!("not a command: {other} · the commands are {COMMANDS}"), true)),
+        }
+    }
+
+    /// `:authorship`: who wrote the book as it stands, scene by scene, and
+    /// every version of each; `:authorship scene` the scene under the cursor
+    /// in Draft, and `:authorship scene NAME` the one called that.
+    /// (SAFE-009)
+    fn show_authorship(&mut self, rest: &str) {
+        let words: Vec<String> = rest.split_whitespace().map(str::to_string).collect();
+        let shown = match words.first().map(String::as_str) {
+            None => {
+                let title = self.title.clone();
+                self.story
+                    .authorship(&title)
+                    .map(|book| ("who wrote the book", crate::authorship::report(&book)))
+            }
+            Some("scene") => {
+                let target = if words.len() == 1 {
+                    match self.view {
+                        View::Draft => self.draft.scene().and_then(|scene| scene.slot.id().cloned()),
+                        _ => None,
+                    }
+                } else {
+                    // Found as a run finds a scene, so a name means the same
+                    // to both.
+                    match crate::harness::scope_named(&self.world, &words) {
+                        Ok(crate::harness::Scope::Scene(target)) => Some(target),
+                        Ok(_) => None,
+                        Err(error) => return self.message = Some((error, true)),
+                    }
+                };
+                let Some(target) = target else {
+                    self.say("put the cursor on a scene in Draft, or say :authorship scene NAME");
+                    return;
+                };
+                match self.story.scene_authorship(&target) {
+                    Ok(Some(scene)) => Ok(("who wrote the scene", crate::authorship::scene_report(&scene))),
+                    Ok(None) => {
+                        self.say("that scene is not in the book");
+                        return;
+                    }
+                    Err(error) => Err(error),
+                }
+            }
+            Some(_) => {
+                self.say(":authorship for the book, or :authorship scene [NAME] for one scene");
+                return;
+            }
+        };
+        match shown {
+            Ok((title, text)) => {
+                let lines = text.lines().map(str::to_string).collect();
+                self.overlay = Some(Overlay::from_lines(title, lines));
+            }
+            Err(error) => self.message = Some((error, true)),
         }
     }
 

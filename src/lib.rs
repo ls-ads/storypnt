@@ -38,9 +38,10 @@
 //!   Pure.
 //! - `dump` — a whole story as one plain text file, and the reading of it
 //!   back: the format of `storypnt dump` and `storypnt load`. Pure.
-//! - `export` — the book as Markdown, plain text, HTML or an ebook, from a
-//!   draft.
-//!   Pure.
+//! - `export` — the book as Markdown, plain text, HTML, an ebook or a
+//!   manuscript to submit, from a draft. Pure.
+//! - `authorship` — who wrote the words of each scene and of the book,
+//!   counted from the versions kept. Pure.
 //! - `find` — one search through every name, value and scene's prose, and
 //!   the matching `/` shares with it. Pure.
 //! - `names` — the names storypnt gives files, from cleaned titles.
@@ -66,6 +67,7 @@
 //! gives back (a `World` and the plain data in `model` and `plot`), and
 //! never reaches the store. `tests/layers.rs` fails if one reaches past.
 
+pub mod authorship;
 pub mod check;
 pub mod cli;
 pub mod compile;

@@ -4062,6 +4062,83 @@ fn checks_lists_every_finding_and_enter_goes_to_it() {
     assert_eq!(empty.status(), "the checks find nothing · 0 of 0 scenes drafted");
 }
 
+/// `:authorship` shows who wrote the book; `:authorship scene` the scene
+/// under the cursor in Draft, or one by its name. (SAFE-009)
+#[test]
+fn authorship_shows_who_wrote_the_book_and_each_scene() {
+    let mut session = Session::made(|story| {
+        let stair = story.add_event_near(None, true, "The stair gives way").unwrap();
+        story
+            .save_prose(&stair, "The stair gave way under Pell.", AUTHOR, "")
+            .unwrap();
+    });
+    // The lines inside a box, less the column left clear at its edge.
+    let inside = |lines: Vec<String>| -> Vec<String> {
+        lines
+            .iter()
+            .map(|line| line.strip_prefix(' ').unwrap_or(line).to_string())
+            .collect()
+    };
+    session.keys(
+        ":authorship
+",
+    );
+    let shown = inside(session.boxed("who wrote the book"));
+    assert_eq!(
+        shown[0],
+        "Who wrote \"tides\"",
+        "{}",
+        shown.join(
+            "
+"
+        )
+    );
+    assert!(shown.contains(&"The book as it stands has 1 scene and 6 words.".to_string()));
+    assert!(
+        shown
+            .iter()
+            .any(|line| line.starts_with("  the author  ") && line.ends_with("100%"))
+    );
+
+    session.keys(
+        ":authorship scene
+",
+    );
+    assert_eq!(
+        session.status(),
+        "put the cursor on a scene in Draft, or say :authorship scene NAME"
+    );
+    session.keys(
+        ":authorship scene the stair gives way
+",
+    );
+    let shown = inside(session.boxed("who wrote the scene"));
+    assert_eq!(shown[0], "Who wrote \"The stair gives way\"");
+    assert!(
+        shown.contains(&"  6 words: the author 100%".to_string()),
+        "{}",
+        shown.join(
+            "
+"
+        )
+    );
+
+    session.keys(
+        "3gtjj:authorship scene
+",
+    );
+    let shown = inside(session.boxed("who wrote the scene"));
+    assert_eq!(shown[0], "Who wrote \"The stair gives way\"");
+    session.keys(
+        ":authorship chapter One
+",
+    );
+    assert_eq!(
+        session.status(),
+        ":authorship for the book, or :authorship scene [NAME] for one scene"
+    );
+}
+
 // ---- review of M3: defects found, each shown by a test that fails ----
 
 /// Ctrl-c stops a run at work whatever else is open, since it is what

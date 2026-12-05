@@ -1519,7 +1519,7 @@ Everywhere
   :find TEXT       search every name, value and scene; Enter goes there
   :                a command: :version :versions :compare :draft :drafts
                    :branches :kind :define :knows :content :stale
-                   :checks :files :export :run
+                   :checks :authorship :files :export :run
   Ctrl-c           stop a run at work
   ?                this list
   q                quit; every change is already saved (a run at work

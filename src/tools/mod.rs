@@ -13,7 +13,9 @@
 //! - `proposals`: what agents ask for, kept for the author to apply or
 //!   reject. Agents reach it only through `policy`.
 //! - `runs`: model runs and their steps, as the story keeps them.
+//! - `authorship`: who wrote the book, from the versions kept.
 
+mod authorship;
 mod check;
 mod compare;
 mod define;

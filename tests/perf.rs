@@ -414,3 +414,43 @@ fn comparing_two_versions_of_a_long_scene_is_quick() {
         );
     }
 }
+
+/// SAFE-009: who wrote the book is worked out on the loop's thread from
+/// every version each scene's text grew from. The hard case for the
+/// comparison is a model's draft over the author's: the same words in
+/// another order, so little can be kept and much must be searched. A book
+/// of 100,000 words, each scene the author's, then a model's, then the
+/// author's revision of it.
+#[test]
+#[ignore = "the limits mean something only in a release build; run with --release --ignored"]
+fn who_wrote_a_book_drafted_over_and_revised_is_quick() {
+    let folder = Folder::new();
+    let path = folder.file("drafted.storypnt");
+    let mut story = Story::create(&path).unwrap();
+    let written = |brief: &'static str| storypnt::tools::Written {
+        signature: "claude-opus-5-5 (Anthropic)",
+        brief,
+        fingerprint: "",
+        tokens_in: 1,
+        tokens_out: 1,
+        cost: 1,
+    };
+    for scene in 0..100 {
+        let event = story.add_event_near(None, true, &format!("Event {scene}")).unwrap();
+        story.save_prose(&event, &prose(scene), AUTHOR, "").unwrap();
+        let drafted = prose(scene + 1);
+        story.save_model_prose(&event, &drafted, &written("brief")).unwrap();
+        let revised = drafted.replacen("salt", "brine", 5);
+        story.save_prose(&event, &revised, AUTHOR, "").unwrap();
+    }
+    let started = Instant::now();
+    let record = story.authorship("drafted").unwrap();
+    let text = storypnt::authorship::report(&record);
+    within(
+        "who wrote a book of 100,000 words",
+        started.elapsed(),
+        Duration::from_millis(1_000),
+    );
+    assert_eq!(record.scenes.len(), 100);
+    assert!(text.contains("model claude-opus-5-5 (Anthropic)"));
+}

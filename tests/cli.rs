@@ -285,6 +285,77 @@ fn check_prints_its_findings_and_fails_only_when_it_finds_something() {
     assert_eq!(folder.names(), vec!["tides.storypnt"]);
 }
 
+/// `authorship` prints who wrote the book, or one scene, and changes
+/// nothing. (SAFE-009)
+#[test]
+fn authorship_prints_who_wrote_the_book_or_a_scene() {
+    use storypnt::tools::{AUTHOR, Story, Written};
+    let folder = Folder::new();
+    let path = folder.file("tides.storypnt");
+    let mut story = Story::create(&path).unwrap();
+    let stair = story.add_event_near(None, true, "The stair gives way").unwrap();
+    let letter = story.add_event_near(None, true, "Mira finds the letter").unwrap();
+    story
+        .save_prose(&stair, "The stair gave way under Pell.", AUTHOR, "")
+        .unwrap();
+    let drafted = Written {
+        signature: "claude-opus-5-5 (Anthropic)",
+        brief: "the brief",
+        fingerprint: "",
+        tokens_in: 10,
+        tokens_out: 20,
+        cost: 30,
+    };
+    story
+        .save_model_prose(&letter, "The letter was in the drawer.", &drafted)
+        .unwrap();
+    story.close().unwrap();
+    let before = std::fs::read(&path).unwrap();
+    let story = path.to_str().unwrap();
+
+    let book = storypnt(&["authorship", story]);
+    assert_eq!(book.status.code(), Some(0), "{}", text(&book.stderr));
+    let printed = text(&book.stdout);
+    assert!(
+        printed.starts_with(
+            "Who wrote \"tides\"
+"
+        ),
+        "{printed}"
+    );
+    assert!(
+        printed.contains("The book as it stands has 2 scenes and 12 words."),
+        "{printed}"
+    );
+    assert!(printed.contains(
+        "Scene 2, \"Mira finds the letter\"
+  a model's or an agent's alone
+"
+    ));
+
+    let scene = storypnt(&["authorship", story, "scene", "mira", "finds", "the", "letter"]);
+    assert_eq!(scene.status.code(), Some(0), "{}", text(&scene.stderr));
+    let printed = text(&scene.stdout);
+    assert!(
+        printed.starts_with(
+            "Who wrote \"Mira finds the letter\"
+"
+        ),
+        "{printed}"
+    );
+    assert!(
+        printed.contains("6 words: model claude-opus-5-5 (Anthropic) 100%"),
+        "{printed}"
+    );
+
+    assert_one_line_error(
+        &storypnt(&["authorship", story, "scene", "The flood"]),
+        "there is no scene called \"The flood\"",
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), before, "a report changed the file");
+    assert_eq!(folder.names(), vec!["tides.storypnt"]);
+}
+
 /// `export` writes the newest draft beside the story, named for it, and
 /// makes the draft first if the book has changed; a format and a place can
 /// be named. (OUT-001, TEXT-008)

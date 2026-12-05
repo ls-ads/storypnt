@@ -98,11 +98,17 @@ fn a_manuscript_is_a_docx_that_passes_its_own_check_and_is_made_the_same_each_ti
     };
     assert_eq!(packed_as(&bytes[..bytes.len().min(4096)]), Some(Format::Docx));
 
-    // Its properties name the book, its author, its language and the
-    // draft it is.
+    // Its properties name the book, its author, what it is about, its
+    // language and the draft it is.
     let core = part(&files, "docProps/core.xml");
     assert_eq!(core.find("dc:title")[0].text(), "The Salt Stair: a “novel”");
     assert_eq!(core.find("dc:creator")[0].text(), "Mira Vance");
+    assert_eq!(
+        core.find("dc:description")[0].text(),
+        "A stair gives way, and a town learns what its ledger hides."
+    );
+    assert_eq!(core.find("cp:keywords")[0].text(), "harbour town; ledger");
+    assert_eq!(core.find("cp:category")[0].text(), "FIC019000; Literary");
     assert_eq!(core.find("dc:language")[0].text(), "en-GB");
     let version = core.find("cp:version")[0].text();
     assert!(
