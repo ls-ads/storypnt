@@ -8,10 +8,16 @@
 //! Layout, from the outside in:
 //!
 //! - `cli` — reads the command line.
+//! - `config`, `config_cli` — the models the author sets up in
+//!   `providers.ini`, and `storypnt config`, which looks after them.
+//! - `write_cli` — `storypnt write`: a model run with no terminal view.
 //! - `tui` — the terminal view. A face: it shows a story and turns keys into
 //!   calls on `tools`. It never touches the story file itself.
 //! - `mcp` — `storypnt mcp`, the face an agent the author runs talks to. It
 //!   holds a `policy::Agent` and nothing else.
+//! - `harness` — model runs storypnt makes itself: planned and priced
+//!   first, then worked through step by step on a thread of their own,
+//!   through `tools` like any face.
 //! - `policy` — what agents may do, and the only way they reach a story:
 //!   their changes wait for the author unless the author lets them write
 //!   directly, and the author's own prose stays current.
@@ -48,6 +54,8 @@
 //! - `store` — the story file, a SQLite database. The only module that
 //!   speaks SQL.
 //! - `folders` — where storypnt keeps what is not in a story.
+//! - `provider` — calling a model, in the four wire formats nearly every
+//!   vendor speaks: the one module that reaches the network.
 //!
 //! The rule that keeps this honest: a face calls `tools` and reads what it
 //! gives back (a `World` and the plain data in `model` and `plot`), and
@@ -56,12 +64,15 @@
 pub mod check;
 pub mod cli;
 pub mod compile;
+pub mod config;
+pub mod config_cli;
 pub mod content;
 pub mod diff;
 pub mod dump;
 pub mod export;
 pub mod find;
 pub mod folders;
+pub mod harness;
 pub mod history;
 pub mod mcp;
 pub mod model;
@@ -69,6 +80,7 @@ pub mod names;
 pub mod plot;
 pub mod policy;
 pub mod prose;
+pub mod provider;
 pub mod store;
 pub mod targets;
 pub mod tools;
@@ -76,3 +88,4 @@ pub mod tui;
 pub mod values;
 pub mod workcopy;
 pub mod world;
+pub mod write_cli;

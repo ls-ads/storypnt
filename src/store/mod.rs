@@ -10,6 +10,7 @@ mod define;
 mod dump;
 mod proposals;
 mod rows;
+mod runs;
 mod schema;
 mod upgrade;
 mod versions;
@@ -23,6 +24,7 @@ use rusqlite::{Connection, OpenFlags};
 pub use builtin::{CONTENT, TOPICS};
 pub use proposals::{ProposalRow, ProposalState};
 pub use rows::{Change, Edit, ObjectRow, ValueRow, What, now};
+pub use runs::{ModelUse, NewRun, RunRow, StepEnd, StepRow};
 pub use schema::FORMAT;
 pub use versions::{DraftRow, NewVersion, Picture, Slot, StateVersionRow, VersionRow, differences};
 

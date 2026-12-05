@@ -35,6 +35,19 @@ pub struct Difference {
 /// Kept here too, where the versions that record a count are made.
 pub use crate::prose::count_words;
 
+/// What a model's version of a scene was written from, and what it cost.
+pub struct Written<'a> {
+    /// The model and its vendor: `claude-opus-5-5 (Anthropic)`.
+    pub signature: &'a str,
+    /// The brief it was sent, whole.
+    pub brief: &'a str,
+    pub fingerprint: &'a str,
+    pub tokens_in: i64,
+    pub tokens_out: i64,
+    /// In millionths of a dollar.
+    pub cost: i64,
+}
+
 impl Story {
     // ---- the state ----
 
@@ -195,7 +208,72 @@ impl Story {
         writer: &str,
         name: &str,
     ) -> Result<Option<VersionRow>, String> {
-        self.keep_prose(target, text, writer, name, true)
+        self.keep_prose(target, text, writer, name, true, None)
+    }
+
+    /// Keep what a model wrote for a scene as its current version, with
+    /// the brief exactly as it was sent, and what it cost.
+    /// The brief is the one sent, not the one the story would give now,
+    /// which may have changed while the model wrote. (TEXT-003, D-014)
+    pub fn save_model_prose(
+        &mut self,
+        target: &Id,
+        text: &str,
+        written: &Written<'_>,
+    ) -> Result<Option<VersionRow>, String> {
+        self.keep_prose(target, text, "model", written.signature, true, Some(written))
+    }
+
+    /// Keep what a model wrote beside the scene's current version, which
+    /// stays current: for a scene the author changed while the model was
+    /// writing it, so the author's text is not replaced unasked. (SAFE-002)
+    pub fn save_model_prose_aside(
+        &mut self,
+        target: &Id,
+        text: &str,
+        written: &Written<'_>,
+    ) -> Result<Option<VersionRow>, String> {
+        self.keep_prose(target, text, "model", written.signature, false, Some(written))
+    }
+
+    /// Mark a scene's current text as built from the story as it stands
+    /// now, at no cost: a new version with the same words and the same
+    /// writer, holding the brief it would be given now. For a stale scene
+    /// whose text the author judges still fits. (D-031) `None` when the
+    /// scene has no prose, or is not stale.
+    pub fn keep_as_built(&mut self, target: &Id) -> Result<Option<VersionRow>, String> {
+        let scene = self.scene_for(target)?;
+        let Some((row, text)) = self.prose(&scene)? else {
+            return Ok(None);
+        };
+        let (brief, fingerprint) = self.brief_kept(&scene)?;
+        if fingerprint == row.fingerprint {
+            return Ok(None);
+        }
+        let state_version = self.store.state_versions()?.last().map_or(0, |row| row.number);
+        self.change(|recorder, world| {
+            let current = built_in_field(world, "scene", "current")?;
+            let kept = recorder.store().insert_version(&NewVersion {
+                scene: &scene,
+                text: &text,
+                writer: &row.writer,
+                name: &row.name,
+                state_version,
+                brief: &brief,
+                fingerprint: &fingerprint,
+                based_on: Some(&row.id),
+                words: row.words,
+                tokens_in: 0,
+                tokens_out: 0,
+                cost: 0,
+            })?;
+            recorder.set(&scene, &current.id, Side::Both, Some(Value::Text(kept.id.0.clone())))?;
+            let label = format!(
+                "keep {} as it is, built from the story as it stands",
+                world.name(&scene)
+            );
+            Ok((Some(kept), label))
+        })
     }
 
     /// Keep prose as a new version of a scene beside its current one, which
@@ -210,7 +288,7 @@ impl Story {
         writer: &str,
         name: &str,
     ) -> Result<Option<VersionRow>, String> {
-        self.keep_prose(target, text, writer, name, false)
+        self.keep_prose(target, text, writer, name, false, None)
     }
 
     fn keep_prose(
@@ -220,6 +298,7 @@ impl Story {
         writer: &str,
         name: &str,
         make_current: bool,
+        written: Option<&Written<'_>>,
     ) -> Result<Option<VersionRow>, String> {
         let text = crate::values::long_text(text);
         let scene = self.scene_for(target)?;
@@ -229,7 +308,13 @@ impl Story {
             return Ok(None);
         }
         let state_version = self.store.state_versions()?.last().map_or(0, |row| row.number);
-        let (brief, fingerprint) = self.brief_kept(&scene)?;
+        let (brief, fingerprint) = match written {
+            Some(written) => (written.brief.to_string(), written.fingerprint.to_string()),
+            None => self.brief_kept(&scene)?,
+        };
+        let (tokens_in, tokens_out, cost) = written.map_or((0, 0, 0), |written| {
+            (written.tokens_in, written.tokens_out, written.cost)
+        });
         self.change(|recorder, world| {
             let current = built_in_field(world, "scene", "current")?;
             let row = recorder.store().insert_version(&NewVersion {
@@ -242,9 +327,9 @@ impl Story {
                 fingerprint: &fingerprint,
                 based_on: world.text(&scene, "current").map(Id::new).as_ref(),
                 words: count_words(&text),
-                tokens_in: 0,
-                tokens_out: 0,
-                cost: 0,
+                tokens_in,
+                tokens_out,
+                cost,
             })?;
             let label = if make_current {
                 recorder.set(&scene, &current.id, Side::Both, Some(Value::Text(row.id.0.clone())))?;
@@ -324,6 +409,12 @@ impl Story {
 
     pub fn version_text(&self, version: &Id) -> Result<Option<String>, String> {
         self.store.version_text(version)
+    }
+
+    /// The brief a version was written from, word for word, where it kept
+    /// one. (D-014)
+    pub fn version_brief(&self, version: &Id) -> Result<Option<String>, String> {
+        self.store.version_brief(version)
     }
 
     /// Make an earlier version of a scene current again. (TEXT-002)

@@ -79,6 +79,18 @@ pub struct Line {
 }
 
 impl Change {
+    /// Whether it is a change to the events the scene tells: a scene whose
+    /// events have changed is drafted again, not revised. (D-031)
+    pub fn is_of_events(&self) -> bool {
+        self.heading == HAPPENS
+    }
+
+    /// Whether it is only how the scene before ends: then only the
+    /// opening needs to change. (D-031)
+    pub fn is_of_the_scene_before(&self) -> bool {
+        self.heading == BEFORE
+    }
+
     /// The change in a few words, for a status line: the section, and the
     /// first line that is new (or gone, if none is new). A line changed in
     /// place is one new and one gone, and counts once.
@@ -124,6 +136,25 @@ impl Brief {
             }
         }
         text
+    }
+
+    /// The brief in two parts: the sections every scene of the book shares,
+    /// which come first, and the rest, the scene's own. Together they are
+    /// `text`, byte for byte. The first part is what a vendor's prompt
+    /// cache keeps from one scene to the next. (MODEL-008)
+    pub fn parts(&self) -> (String, String) {
+        let shared = self
+            .sections
+            .iter()
+            .take_while(|section| SHARED.contains(&section.heading))
+            .count();
+        let stable = Brief {
+            sections: self.sections[..shared].to_vec(),
+        }
+        .text();
+        let text = self.text();
+        let varying = text[stable.len()..].to_string();
+        (stable, varying)
     }
 
     /// A short mark of the brief's text: two briefs with the same mark say
@@ -269,6 +300,10 @@ const PLACES: &str = "PLACES";
 const THINGS: &str = "THINGS";
 const ARCS: &str = "ARCS";
 const SCENE: &str = "THIS SCENE";
+
+/// The sections that read the same in every scene's brief: how to write,
+/// the story, its style and its world.
+const SHARED: [&str; 4] = [HOW, STORY, STYLE, WORLD];
 const HAPPENS: &str = "THE EVENTS, IN ORDER";
 const KNOWS: &str = "WHO KNOWS WHAT";
 const TECHNIQUES: &str = "TECHNIQUES AT WORK";
@@ -887,8 +922,12 @@ impl<'a> Book<'a> {
             }
             lines.push(line);
         }
-        if let Some(object) = &scene.slot.scene {
-            lines.push(format!("title: {}", world.name(object)));
+        // A scene goes by its title, or else by the first event it tells.
+        // An event told in a scene of its own has no scene object until it
+        // is first written, and its brief must read the same after as
+        // before, or the prose would be stale the moment it was kept.
+        if let Some(named) = scene.slot.id() {
+            lines.push(format!("title: {}", world.name(named)));
         }
         if let Some(pov) = &scene.pov {
             lines.push(self.point_of_view(pov));

@@ -38,8 +38,11 @@ fn code(source: &str) -> impl Iterator<Item = &str> {
 
 #[test]
 fn faces_reach_the_story_only_through_tools() {
-    let faces =
-        |name: &str| name.starts_with("tui/") || name.starts_with("mcp/") || name == "cli.rs" || name == "main.rs";
+    let faces = |name: &str| {
+        name.starts_with("tui/")
+            || name.starts_with("mcp/")
+            || ["cli.rs", "main.rs", "config_cli.rs", "write_cli.rs"].contains(&name)
+    };
     let mut checked = 0;
     for (name, source) in sources().iter().filter(|(name, _)| faces(name)) {
         checked += 1;
@@ -83,11 +86,12 @@ fn the_agents_face_reaches_the_story_only_through_policy() {
 }
 
 /// storypnt needs the network only to call a hosted model (DIST-007), so
-/// nothing else may reach it. The model client arrives in M3, and its
-/// module will be the one named here.
+/// nothing else may reach it: the connection lives in `provider/http.rs`,
+/// and `provider/mod.rs` holds the agent a stop shuts down. The four wire
+/// formats only build requests and read events.
 #[test]
 fn nothing_but_a_model_call_reaches_the_network() {
-    let may_reach_the_network: [&str; 0] = [];
+    let may_reach_the_network = ["provider/http.rs", "provider/mod.rs"];
     for (name, source) in sources()
         .iter()
         .filter(|(name, _)| !may_reach_the_network.contains(&name.as_str()))

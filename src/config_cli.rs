@@ -1,0 +1,413 @@
+//! `storypnt config`: add, list, show, edit, check and remove models in
+//! `providers.ini`, by flags or by answering questions, in the manner of
+//! gridpnt's own `config`. (CLI-003)
+
+use std::io::{BufRead, Write};
+use std::path::Path;
+
+use crate::config::{self, Section};
+use crate::provider::{self, Wire, prices};
+
+pub const USAGE: &str = "\
+storypnt config — the models storypnt may call, in providers.ini (never keys)
+
+Usage:
+  storypnt config                   where providers.ini is, and its models
+  storypnt config add NAME [FLAGS]  add a model, or change one (asks for what the flags leave out)
+  storypnt config list              list the models
+  storypnt config show NAME         print one model's section
+  storypnt config check [NAME]      check providers.ini; with NAME, ask the vendor about the model
+  storypnt config edit              open providers.ini in $VISUAL or $EDITOR, then check it
+  storypnt config remove NAME       remove a model
+  storypnt config path              print where providers.ini is
+
+Flags for add (--price-in=4 works as --price-in 4):
+  --api API            anthropic, openai, compatible (Chat Completions) or gemini
+  --model ID           the vendor's name for the model, such as claude-opus-5-5
+  --url URL            where it answers; needed for compatible, such as http://localhost:11434/v1
+  --vendor NAME        who sells it, kept with each version it writes (else from the api or url)
+  --key-env VAR        the environment variable holding the key (else the vendor's usual one)
+  --key-command CMD    a command that prints the key, such as a password manager's
+  --price-in DOLLARS   dollars a million tokens sent, if not storypnt's table's
+  --price-out DOLLARS  dollars a million tokens written back
+  --price-cache DOLLARS  dollars a million tokens read from the vendor's cache
+  --for JOBS           the jobs it is for: draft, check, extract (else all)
+  --above 'KEY BAND'   it drafts every scene above this content level, such as 'sex 2'
+  --default yes        the model to use when nothing says which
+  -f, --force          change a model that is set up already without asking
+
+A key never goes in providers.ini: storypnt reads it from the environment
+or from the command's output each time it calls the model, and keeps it
+nowhere.";
+
+/// Run `storypnt config` with the words after it. `input` answers the
+/// questions `add` asks when `asking` (a person is at a terminal).
+pub fn run(args: &[String], input: &mut dyn BufRead, out: &mut dyn Write, asking: bool) -> Result<(), String> {
+    let path = config::path().ok_or("cannot tell where providers.ini goes: no home folder is set")?;
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    let written = |error: std::io::Error| format!("cannot write: {error}");
+    match words.as_slice() {
+        [] => {
+            writeln!(out, "{}", path.display()).map_err(written)?;
+            list(&path, out)
+        }
+        ["-h" | "--help"] => writeln!(out, "{USAGE}").map_err(written),
+        ["path"] => writeln!(out, "{}", path.display()).map_err(written),
+        ["list" | "ls"] => list(&path, out),
+        ["show", name] => {
+            let sections = config::parse(&read(&path)?);
+            let section = find(&sections, name)?;
+            for line in config::section_lines(section) {
+                writeln!(out, "{line}").map_err(written)?;
+            }
+            Ok(())
+        }
+        ["remove" | "rm", name] => {
+            let text = read(&path)?;
+            find(&config::parse(&text), name)?;
+            write(&path, &config::with_section(&text, name, &[]))?;
+            writeln!(out, "removed {name}").map_err(written)
+        }
+        ["check"] => {
+            let models = config::models(&config::parse(&read(&path)?))?;
+            writeln!(out, "providers.ini is fine: {}", count(models.len())).map_err(written)
+        }
+        ["check", name] => check(&path, name, out),
+        ["edit"] => edit(&path, out),
+        ["add" | "set", rest @ ..] => add(&path, rest, input, out, asking),
+        _ => Err(format!("cannot read that: try storypnt config --help\n\n{USAGE}")),
+    }
+}
+
+fn read(path: &Path) -> Result<String, String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(text),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(error) => Err(format!("cannot read {}: {error}", path.display())),
+    }
+}
+
+/// Write the file whole: beside it first, then moved in place.
+fn write(path: &Path, text: &str) -> Result<(), String> {
+    let lines: Vec<String> = text.lines().map(str::to_string).collect();
+    crate::folders::write_lines(path, &lines)
+}
+
+fn find<'a>(sections: &'a [Section], name: &str) -> Result<&'a Section, String> {
+    sections
+        .iter()
+        .find(|section| section.name == name)
+        .ok_or(format!("no model is called {name}: storypnt config list shows them"))
+}
+
+fn count(n: usize) -> String {
+    match n {
+        1 => "1 model".to_string(),
+        n => format!("{n} models"),
+    }
+}
+
+/// Each model on a line: its name, the vendor's id, who sells it and what
+/// it costs, with where the price comes from.
+fn list(path: &Path, out: &mut dyn Write) -> Result<(), String> {
+    let models = config::models(&config::parse(&read(path)?))?;
+    let written = |error: std::io::Error| format!("cannot write: {error}");
+    if models.is_empty() {
+        return writeln!(out, "no models yet: storypnt config add NAME").map_err(written);
+    }
+    for configured in &models {
+        let model = &configured.model;
+        let price = match model.price() {
+            Some((prices, source)) if prices == prices::Prices::FREE => source.described(),
+            Some((prices, source)) => format!(
+                "{} in, {} out a million tokens, {}",
+                prices::per_million_shown(prices.input),
+                prices::per_million_shown(prices.output),
+                source.described()
+            ),
+            None => "price unknown: add price_in and price_out".to_string(),
+        };
+        let mut notes = Vec::new();
+        if configured.default {
+            notes.push("default".to_string());
+        }
+        if !configured.jobs.is_empty() {
+            let jobs: Vec<&str> = configured.jobs.iter().map(|job| job.name()).collect();
+            notes.push(format!("for {}", jobs.join(", ")));
+        }
+        if let Some((key, level)) = &configured.above {
+            notes.push(format!("drafts scenes above {key} {level}"));
+        }
+        let notes = if notes.is_empty() {
+            String::new()
+        } else {
+            format!(" [{}]", notes.join("; "))
+        };
+        writeln!(out, "{}  {}  {}{notes}", model.name, model.signature(), price).map_err(written)?;
+    }
+    Ok(())
+}
+
+/// Check the file, then ask the vendor about one model: whether the key
+/// works and the model is there, and its limits. No story text is sent
+/// and nothing is charged.
+fn check(path: &Path, name: &str, out: &mut dyn Write) -> Result<(), String> {
+    let models = config::models(&config::parse(&read(path)?))?;
+    let configured = models
+        .iter()
+        .find(|model| model.model.name == name)
+        .ok_or(format!("no model is called {name}: storypnt config list shows them"))?;
+    let model = &configured.model;
+    let key = model.key.borrow()?;
+    let about = provider::about(model, key.as_ref(), provider::WAIT)?;
+    let written = |error: std::io::Error| format!("cannot write: {error}");
+    writeln!(out, "{name}: {} answers", model.vendor).map_err(written)?;
+    let (context, max_output) = match (about.context, about.max_output) {
+        (None, None) => match prices::listed_limits(&model.id) {
+            Some((context, output)) => (
+                format!(
+                    "{} tokens (storypnt's table, {})",
+                    thousands(context),
+                    prices::TABLE_DATE
+                ),
+                format!("{} tokens (storypnt's table)", thousands(output)),
+            ),
+            None => ("not said".to_string(), "not said".to_string()),
+        },
+        (context, output) => (
+            context.map_or("not said".to_string(), |n| format!("{} tokens", thousands(n))),
+            output.map_or("not said".to_string(), |n| format!("{} tokens", thousands(n))),
+        ),
+    };
+    writeln!(out, "  reads up to {context}").map_err(written)?;
+    writeln!(out, "  writes up to {max_output}").map_err(written)?;
+    // The author's own price wins over the vendor's, and the vendor's
+    // over storypnt's table.
+    let price = match (model.prices, about.prices, model.price()) {
+        (Some(prices), _, _) => describe(prices, prices::Source::Author),
+        (None, Some(prices), _) => describe(prices, prices::Source::Vendor),
+        (None, None, Some((prices, source))) => describe(prices, source),
+        (None, None, None) => "unknown: add price_in and price_out to its section".to_string(),
+    };
+    writeln!(out, "  costs {price}").map_err(written)
+}
+
+fn describe(prices: prices::Prices, source: prices::Source) -> String {
+    if prices == prices::Prices::FREE {
+        return source.described();
+    }
+    format!(
+        "{} in and {} out a million tokens, {}",
+        prices::per_million_shown(prices.input),
+        prices::per_million_shown(prices.output),
+        source.described()
+    )
+}
+
+fn thousands(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, digit) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
+}
+
+/// Open the file in the author's editor, then check what they saved.
+fn edit(path: &Path, out: &mut dyn Write) -> Result<(), String> {
+    if !path.exists() {
+        write(
+            path,
+            "; storypnt's models: storypnt config --help says what goes here\n",
+        )?;
+    }
+    let editor = std::env::var("VISUAL")
+        .ok()
+        .filter(|editor| !editor.trim().is_empty())
+        .or_else(|| std::env::var("EDITOR").ok().filter(|editor| !editor.trim().is_empty()))
+        .ok_or("set VISUAL or EDITOR to the editor to open providers.ini in")?;
+    let mut words = editor.split_whitespace();
+    let program = words.next().ok_or("VISUAL or EDITOR is empty")?;
+    let status = std::process::Command::new(program)
+        .args(words)
+        .arg(path)
+        .status()
+        .map_err(|error| format!("cannot run {program}: {error}"))?;
+    if !status.success() {
+        return Err(format!("{program} did not finish cleanly ({status})"));
+    }
+    let models = config::models(&config::parse(&read(path)?))?;
+    writeln!(out, "providers.ini is fine: {}", count(models.len())).map_err(|error| format!("cannot write: {error}"))
+}
+
+/// The settings `add` takes as flags, and the question it asks for each
+/// one it needs and was not given.
+const FLAGS: &[(&str, &str)] = &[
+    ("api", "api"),
+    ("model", "model"),
+    ("url", "url"),
+    ("vendor", "vendor"),
+    ("key-env", "key_env"),
+    ("key-command", "key_command"),
+    ("price-in", "price_in"),
+    ("price-out", "price_out"),
+    ("price-cache", "price_cache"),
+    ("for", "for"),
+    ("above", "above"),
+    ("default", "default"),
+];
+
+fn add(path: &Path, args: &[&str], input: &mut dyn BufRead, out: &mut dyn Write, asking: bool) -> Result<(), String> {
+    let mut name: Option<String> = None;
+    let mut force = false;
+    let mut entries: Vec<(String, String)> = Vec::new();
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        if *arg == "-f" || *arg == "--force" {
+            force = true;
+            continue;
+        }
+        if let Some(flag) = arg.strip_prefix("--") {
+            let (flag, given) = match flag.split_once('=') {
+                Some((flag, value)) => (flag, Some(value.to_string())),
+                None => (flag, None),
+            };
+            let flag = flag.replace('_', "-");
+            let (_, key) = FLAGS
+                .iter()
+                .find(|(known, _)| *known == flag)
+                .ok_or(format!("add takes no --{flag}: try storypnt config --help"))?;
+            let value = match given {
+                Some(value) => value,
+                None => args.next().ok_or(format!("--{flag} needs a value"))?.to_string(),
+            };
+            entries.push((key.to_string(), value));
+        } else if name.is_none() {
+            name = Some(arg.to_string());
+        } else {
+            return Err(format!("cannot read {arg}: try storypnt config --help"));
+        }
+    }
+    let written = |error: std::io::Error| format!("cannot write: {error}");
+    let name = match name {
+        Some(name) => name,
+        None if asking => ask(input, out, "A name for it, one word (such as opus)", None)?,
+        None => return Err("add needs a name for the model: storypnt config add NAME".to_string()),
+    };
+    let text = read(path)?;
+    let sections = config::parse(&text);
+    let existing = sections.iter().find(|section| section.name == name);
+    if existing.is_some() && !force {
+        if !asking {
+            return Err(format!("{name} is set up already: add --force to change it"));
+        }
+        let answer = ask(
+            input,
+            out,
+            &format!("{name} is set up already. Change it? (y/N)"),
+            Some("n"),
+        )?;
+        if !answer.eq_ignore_ascii_case("y") && !answer.eq_ignore_ascii_case("yes") {
+            return writeln!(out, "left as it was").map_err(written);
+        }
+    }
+    // A change keeps what it does not change.
+    let mut section = existing.cloned().unwrap_or(Section {
+        name: name.clone(),
+        entries: Vec::new(),
+    });
+    section.entries.extend(entries);
+    if asking {
+        fill_in(&mut section, input, out)?;
+    }
+    let configured = config::model(&section)?;
+    write(
+        path,
+        &config::with_section(&text, &name, &config::section_lines(&section)),
+    )?;
+    writeln!(
+        out,
+        "{} {name}: {}",
+        if existing.is_some() { "changed" } else { "added" },
+        configured.model.signature()
+    )
+    .map_err(written)?;
+    if configured.model.price().is_none() {
+        writeln!(
+            out,
+            "storypnt does not know its price: add --price-in and --price-out, or no run can be held to a limit in money"
+        )
+        .map_err(written)?;
+    }
+    writeln!(out, "storypnt config check {name} asks the vendor whether it answers").map_err(written)
+}
+
+/// Ask for whatever the section needs and does not have.
+fn fill_in(section: &mut Section, input: &mut dyn BufRead, out: &mut dyn Write) -> Result<(), String> {
+    if section.get("api").is_none() {
+        let api = ask(
+            input,
+            out,
+            "Which API: anthropic, openai, compatible (Chat Completions) or gemini",
+            None,
+        )?;
+        section.entries.push(("api".to_string(), api));
+    }
+    let wire = section.get("api").and_then(Wire::from_name);
+    if section.get("model").is_none() {
+        let example = match wire {
+            Some(Wire::Anthropic) => " (such as claude-opus-5-5)",
+            Some(Wire::Gemini) => " (such as gemini-4-neon)",
+            _ => "",
+        };
+        let id = ask(input, out, &format!("The vendor's name for the model{example}"), None)?;
+        section.entries.push(("model".to_string(), id));
+    }
+    if wire == Some(Wire::Compatible) && section.get("url").is_none() {
+        let url = ask(
+            input,
+            out,
+            "Where it answers (such as http://localhost:11434/v1 for Ollama)",
+            None,
+        )?;
+        section.entries.push(("url".to_string(), url));
+    }
+    if section.get("key_env").is_none() && section.get("key_command").is_none() {
+        let usual = wire.and_then(Wire::default_key);
+        let question = match usual {
+            Some(var) => format!("The environment variable with its key, or ! and a command that prints it [{var}]"),
+            None => {
+                "The environment variable with its key, ! and a command that prints it, or nothing for none".to_string()
+            }
+        };
+        let answer = ask(input, out, &question, Some(usual.unwrap_or("")))?;
+        if let Some(command) = answer.strip_prefix('!') {
+            section
+                .entries
+                .push(("key_command".to_string(), command.trim().to_string()));
+        } else if !answer.is_empty() && Some(answer.as_str()) != usual {
+            section.entries.push(("key_env".to_string(), answer));
+        }
+    }
+    Ok(())
+}
+
+/// Ask one question on the terminal; an empty answer takes `usual`.
+fn ask(input: &mut dyn BufRead, out: &mut dyn Write, question: &str, usual: Option<&str>) -> Result<String, String> {
+    write!(out, "{question}: ")
+        .and_then(|()| out.flush())
+        .map_err(|error| format!("cannot write: {error}"))?;
+    let mut answer = String::new();
+    input
+        .read_line(&mut answer)
+        .map_err(|error| format!("cannot read the answer: {error}"))?;
+    let answer = answer.trim().to_string();
+    match (answer.is_empty(), usual) {
+        (true, Some(usual)) => Ok(usual.to_string()),
+        (true, None) => Err("no answer given; nothing was changed".to_string()),
+        (false, _) => Ok(answer),
+    }
+}

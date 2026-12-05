@@ -1,0 +1,532 @@
+//! Models: what the author sets up in `providers.ini`, one section a
+//! model. With colours (M4), the only settings storypnt keeps on a
+//! machine; everything about how the book reads belongs to the story
+//! itself. (D-007)
+//!
+//! ```ini
+//! [opus]
+//! api = anthropic
+//! model = claude-opus-5-5
+//!
+//! [local]
+//! api = compatible
+//! model = llama3.3
+//! url = http://localhost:11434/v1
+//! ```
+//!
+//! A key is never kept here (SAFE-006): a section names the environment
+//! variable that holds it (`key_env`) or a command that prints it
+//! (`key_command`), and anything that looks like a key itself is refused.
+
+use std::path::PathBuf;
+
+use crate::folders;
+use crate::provider::prices::{self, Prices};
+use crate::provider::{KeySource, Model, Wire};
+
+/// The file's name in the config folder.
+pub const FILE: &str = "providers.ini";
+
+/// The settings a section may have, in the order `config show` writes them.
+pub const SETTINGS: &[&str] = &[
+    "api",
+    "model",
+    "url",
+    "vendor",
+    "key_env",
+    "key_command",
+    "price_in",
+    "price_out",
+    "price_cache",
+    "price_cache_write",
+    "context",
+    "max_output",
+    "for",
+    "above",
+    "default",
+];
+
+/// A job in a run that a model can be given. (MODEL-006)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Job {
+    /// Writing a scene's prose.
+    Draft,
+    /// Reading a draft for what plain rules cannot see.
+    Check,
+    /// Finding what a draft established that the story does not hold.
+    Extract,
+}
+
+impl Job {
+    pub const ALL: [Job; 3] = [Job::Draft, Job::Check, Job::Extract];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Job::Draft => "draft",
+            Job::Check => "check",
+            Job::Extract => "extract",
+        }
+    }
+
+    fn from_name(name: &str) -> Option<Job> {
+        Job::ALL.into_iter().find(|job| job.name() == name)
+    }
+}
+
+/// One section of an INI file, its settings in the order written.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Section {
+    pub name: String,
+    pub entries: Vec<(String, String)>,
+}
+
+impl Section {
+    pub fn get(&self, key: &str) -> Option<&str> {
+        self.entries
+            .iter()
+            .rev()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| value.as_str())
+            .filter(|value| !value.is_empty())
+    }
+}
+
+/// A model as set up, with what storypnt needs beyond calling it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Configured {
+    pub model: Model,
+    /// The jobs it is the one for, unless a run says otherwise.
+    pub jobs: Vec<Job>,
+    /// Scenes it drafts whatever model the run uses: those whose content
+    /// level of this key is above this band. (GEN-016, D-035)
+    pub above: Option<(String, i64)>,
+    /// Marked as the model to use when nothing else says which.
+    pub default: bool,
+}
+
+/// Read INI text. `#` and `;` start a comment line, as does ` ;` or ` #`
+/// after a value. Lines before the first section are passed over.
+pub fn parse(text: &str) -> Vec<Section> {
+    let mut sections: Vec<Section> = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
+            continue;
+        }
+        if let Some(name) = line.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
+            sections.push(Section {
+                name: name.trim().to_string(),
+                entries: Vec::new(),
+            });
+        } else if let (Some((key, value)), Some(section)) = (line.split_once('='), sections.last_mut()) {
+            let value = value.split(" ;").next().unwrap_or(value);
+            let value = value.split(" #").next().unwrap_or(value);
+            section
+                .entries
+                .push((key.trim().to_lowercase(), value.trim().to_string()));
+        }
+    }
+    sections
+}
+
+/// Where `providers.ini` is on this machine.
+pub fn path() -> Option<PathBuf> {
+    folders::config_dir().map(|dir| dir.join(FILE))
+}
+
+/// Every model the author has set up. No file is no models, not an error.
+pub fn load() -> Result<Vec<Configured>, String> {
+    let Some(path) = path() else {
+        return Ok(Vec::new());
+    };
+    match std::fs::read_to_string(&path) {
+        Ok(text) => models(&parse(&text)).map_err(|error| format!("{}: {error}", path.display())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) => Err(format!("cannot read {}: {error}", path.display())),
+    }
+}
+
+/// The models the sections describe, every one checked.
+pub fn models(sections: &[Section]) -> Result<Vec<Configured>, String> {
+    let mut models: Vec<Configured> = Vec::new();
+    for section in sections {
+        if models.iter().any(|model| model.model.name == section.name) {
+            return Err(format!("[{}] is set up twice", section.name));
+        }
+        models.push(model(section)?);
+    }
+    Ok(models)
+}
+
+/// The model a section describes, or what is wrong with it.
+pub fn model(section: &Section) -> Result<Configured, String> {
+    let name = &section.name;
+    if name.is_empty() || name.chars().any(|c| c.is_whitespace() || c == ']') {
+        return Err(format!("[{name}]: a model's name is one word"));
+    }
+    for (key, value) in &section.entries {
+        if is_secret(key) {
+            return Err(format!(
+                "[{name}] must not keep a key in providers.ini; name where to find it with key_env or key_command"
+            ));
+        }
+        if !SETTINGS.contains(&key.as_str()) {
+            return Err(format!("[{name}]: no setting is called {key}"));
+        }
+        if looks_like_a_key(value) && key != "key_command" {
+            return Err(format!(
+                "[{name}]: {key} looks like a key itself; storypnt never keeps one (name the variable that holds it with key_env)"
+            ));
+        }
+    }
+    let api = section
+        .get("api")
+        .ok_or(format!("[{name}] needs api = anthropic, openai, compatible or gemini"))?;
+    let wire = Wire::from_name(api).ok_or(format!(
+        "[{name}]: api is anthropic, openai, compatible or gemini, not {api}"
+    ))?;
+    let id = section
+        .get("model")
+        .ok_or(format!("[{name}] needs model = the vendor's name for the model"))?;
+    let url = match (section.get("url"), wire.default_url()) {
+        (Some(url), _) => url.trim_end_matches('/').to_string(),
+        (None, Some(url)) => url.to_string(),
+        (None, None) => {
+            return Err(format!(
+                "[{name}] needs url = where the server answers, such as http://localhost:11434/v1"
+            ));
+        }
+    };
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err(format!("[{name}]: url starts with https:// or http://"));
+    }
+    let key = match (section.get("key_env"), section.get("key_command")) {
+        (Some(_), Some(_)) => return Err(format!("[{name}]: key_env or key_command, not both")),
+        (Some(var), None) => {
+            if !var.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+                return Err(format!(
+                    "[{name}]: key_env names an environment variable, such as ANTHROPIC_API_KEY"
+                ));
+            }
+            KeySource::Env(var.to_string())
+        }
+        (None, Some(command)) => KeySource::Command(command.to_string()),
+        (None, None) => match wire.default_key() {
+            Some(var) => KeySource::Env(var.to_string()),
+            None => KeySource::None,
+        },
+    };
+    let vendor = section
+        .get("vendor")
+        .map(str::to_string)
+        .unwrap_or_else(|| vendor_of(wire, &url));
+    let money = |key: &str| -> Result<Option<u64>, String> {
+        section
+            .get(key)
+            .map(|text| {
+                prices::read_dollars(text).ok_or(format!(
+                    "[{name}]: {key} is dollars a million tokens, such as 4 or 0.20"
+                ))
+            })
+            .transpose()
+    };
+    let prices = match (money("price_in")?, money("price_out")?) {
+        (Some(input), Some(output)) => Some(Prices {
+            input,
+            output,
+            cache_read: money("price_cache")?.unwrap_or(input),
+            cache_write: money("price_cache_write")?.unwrap_or(input),
+        }),
+        (None, None) => None,
+        _ => return Err(format!("[{name}]: price_in and price_out go together")),
+    };
+    let count = |key: &str| -> Result<Option<u64>, String> {
+        section
+            .get(key)
+            .map(|text| {
+                text.replace([',', '_'], "")
+                    .parse()
+                    .map_err(|_| format!("[{name}]: {key} is a number of tokens"))
+            })
+            .transpose()
+    };
+    let jobs = match section.get("for") {
+        None => Vec::new(),
+        Some(list) => list
+            .split(',')
+            .map(str::trim)
+            .filter(|job| !job.is_empty())
+            .map(|job| Job::from_name(job).ok_or(format!("[{name}]: for lists jobs: draft, check, extract")))
+            .collect::<Result<_, _>>()?,
+    };
+    let above = match section.get("above") {
+        None => None,
+        Some(rule) => {
+            let (key, level) = rule
+                .split_once(char::is_whitespace)
+                .ok_or(format!("[{name}]: above is a content level and a band, such as sex 2"))?;
+            let level: i64 = level
+                .trim()
+                .parse()
+                .map_err(|_| format!("[{name}]: above is a content level and a band, such as sex 2"))?;
+            Some((key.trim().to_lowercase(), level))
+        }
+    };
+    let default = match section.get("default") {
+        None | Some("no") => false,
+        Some("yes") => true,
+        Some(other) => return Err(format!("[{name}]: default is yes or no, not {other}")),
+    };
+    Ok(Configured {
+        model: Model {
+            name: name.clone(),
+            wire,
+            id: id.to_string(),
+            url,
+            vendor,
+            key,
+            prices,
+            context: count("context")?,
+            max_output: count("max_output")?,
+        },
+        jobs,
+        above,
+        default,
+    })
+}
+
+/// A setting whose name says it holds a secret.
+fn is_secret(key: &str) -> bool {
+    ["key", "api_key", "apikey", "token", "secret", "password"].contains(&key)
+}
+
+/// A value shaped like a vendor's key: a known prefix, or one long word.
+fn looks_like_a_key(value: &str) -> bool {
+    let prefixed = ["sk-", "sk_", "AIza", "xai-", "gsk_", "pplx-"]
+        .iter()
+        .any(|prefix| value.starts_with(prefix));
+    let long_word = value.len() >= 40 && !value.contains(char::is_whitespace) && !value.contains("://");
+    prefixed && value.len() > 20 || long_word
+}
+
+/// Who sells a model reached through Chat Completions, from where it is,
+/// for the record each version keeps (TEXT-003).
+fn vendor_of(wire: Wire, url: &str) -> String {
+    if wire != Wire::Compatible {
+        return wire.vendor().to_string();
+    }
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let host = rest.split('/').next().unwrap_or(rest);
+    let known = [
+        ("openrouter.ai", "OpenRouter"),
+        ("api.mistral.ai", "Mistral"),
+        ("api.x.ai", "xAI"),
+        ("api.deepseek.com", "DeepSeek"),
+        ("api.groq.com", "Groq"),
+        ("api.together.xyz", "Together"),
+        ("api.moonshot.ai", "Moonshot"),
+        ("ollama.com", "Ollama"),
+        (":11434", "Ollama"),
+        (":1234", "LM Studio"),
+        (":8080", "llama.cpp"),
+    ];
+    known
+        .iter()
+        .find(|(part, _)| host.ends_with(part) || host.contains(part))
+        .map_or_else(|| host.to_string(), |(_, vendor)| vendor.to_string())
+}
+
+/// The model to use for `job` when nothing else says: the one marked
+/// default, else the first one set up for the job, else the first.
+pub fn chosen(models: &[Configured], job: Job) -> Option<&Configured> {
+    models
+        .iter()
+        .find(|model| model.default && (model.jobs.is_empty() || model.jobs.contains(&job)))
+        .or_else(|| models.iter().find(|model| model.jobs.contains(&job)))
+        .or_else(|| models.iter().find(|model| model.jobs.is_empty()))
+        .or_else(|| models.first())
+}
+
+/// `text` with the section `name` replaced by `lines`, or added at the end;
+/// with `lines` empty, the section removed. Everything else stays as it
+/// was, comments too.
+pub fn with_section(text: &str, name: &str, lines: &[String]) -> String {
+    let mut out: Vec<String> = Vec::new();
+    let mut inside = false;
+    let mut placed = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if let Some(heading) = trimmed.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
+            inside = heading.trim() == name;
+            if inside && !placed {
+                out.extend(lines.iter().cloned());
+                placed = true;
+            }
+        }
+        if !inside {
+            out.push(line.to_string());
+        }
+    }
+    if !placed && !lines.is_empty() {
+        if out.last().is_some_and(|line| !line.trim().is_empty()) {
+            out.push(String::new());
+        }
+        out.extend(lines.iter().cloned());
+    }
+    while out.last().is_some_and(|line| line.trim().is_empty()) {
+        out.pop();
+    }
+    let mut text = out.join("\n");
+    text.push('\n');
+    text
+}
+
+/// A section's lines as `config add` writes them.
+pub fn section_lines(section: &Section) -> Vec<String> {
+    let mut lines = vec![format!("[{}]", section.name)];
+    for key in SETTINGS {
+        if let Some(value) = section.get(key) {
+            lines.push(format!("{key} = {value}"));
+        }
+    }
+    lines.push(String::new());
+    lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn section(name: &str, entries: &[(&str, &str)]) -> Section {
+        Section {
+            name: name.to_string(),
+            entries: entries
+                .iter()
+                .map(|(key, value)| (key.to_string(), value.to_string()))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn a_vendor_needs_only_its_api_and_model() {
+        let opus = model(&section("opus", &[("api", "anthropic"), ("model", "claude-opus-5-5")])).unwrap();
+        assert_eq!(opus.model.url, "https://api.anthropic.com");
+        assert_eq!(opus.model.key, KeySource::Env("ANTHROPIC_API_KEY".to_string()));
+        assert_eq!(opus.model.vendor, "Anthropic");
+        assert_eq!(opus.model.signature(), "claude-opus-5-5 (Anthropic)");
+    }
+
+    #[test]
+    fn a_compatible_server_needs_its_address_and_is_named_from_it() {
+        let missing = model(&section("local", &[("api", "compatible"), ("model", "llama3.3")])).unwrap_err();
+        assert!(missing.contains("needs url"), "{missing}");
+        let local = model(&section(
+            "local",
+            &[
+                ("api", "compatible"),
+                ("model", "llama3.3"),
+                ("url", "http://localhost:11434/v1/"),
+            ],
+        ))
+        .unwrap();
+        assert_eq!(local.model.url, "http://localhost:11434/v1");
+        assert_eq!(local.model.vendor, "Ollama");
+        assert_eq!(local.model.key, KeySource::None);
+        let routed = model(&section(
+            "router",
+            &[
+                ("api", "compatible"),
+                ("model", "x"),
+                ("url", "https://openrouter.ai/api/v1"),
+                ("key_env", "OPENROUTER_API_KEY"),
+            ],
+        ))
+        .unwrap();
+        assert_eq!(routed.model.vendor, "OpenRouter");
+    }
+
+    #[test]
+    fn a_key_is_never_kept_in_the_file() {
+        let kept = model(&section(
+            "opus",
+            &[("api", "anthropic"), ("model", "m"), ("api_key", "abc")],
+        ))
+        .unwrap_err();
+        assert!(kept.contains("must not keep a key"), "{kept}");
+        let pasted = model(&section(
+            "opus",
+            &[
+                ("api", "anthropic"),
+                ("model", "m"),
+                ("key_env", "sk-ant-api03-abcdefghijklmnopqrstuvwxyz"),
+            ],
+        ))
+        .unwrap_err();
+        assert!(pasted.contains("looks like a key itself"), "{pasted}");
+        let command = model(&section(
+            "opus",
+            &[
+                ("api", "anthropic"),
+                ("model", "m"),
+                ("key_command", "op read op://x/y"),
+            ],
+        ))
+        .unwrap();
+        assert_eq!(command.model.key, KeySource::Command("op read op://x/y".to_string()));
+    }
+
+    #[test]
+    fn prices_jobs_and_levels_are_read() {
+        let haiku = model(&section(
+            "haiku",
+            &[
+                ("api", "anthropic"),
+                ("model", "claude-haiku-5-5"),
+                ("price_in", "0.10"),
+                ("price_out", "0.50"),
+                ("for", "check, extract"),
+                ("above", "sex 2"),
+            ],
+        ))
+        .unwrap();
+        assert_eq!(
+            haiku.model.prices.map(|p| (p.input, p.output, p.cache_read)),
+            Some((100_000, 500_000, 100_000))
+        );
+        assert_eq!(haiku.jobs, vec![Job::Check, Job::Extract]);
+        assert_eq!(haiku.above, Some(("sex".to_string(), 2)));
+        let half = model(&section("x", &[("api", "openai"), ("model", "m"), ("price_in", "1")])).unwrap_err();
+        assert!(half.contains("go together"), "{half}");
+    }
+
+    #[test]
+    fn the_default_model_for_a_job_is_the_marked_one_then_the_one_for_the_job() {
+        let models = models(&parse(
+            "[opus]\napi = anthropic\nmodel = a\n\n[haiku]\napi = anthropic\nmodel = b\nfor = extract\n",
+        ))
+        .unwrap();
+        assert_eq!(chosen(&models, Job::Draft).map(|m| m.model.name.as_str()), Some("opus"));
+        assert_eq!(
+            chosen(&models, Job::Extract).map(|m| m.model.name.as_str()),
+            Some("haiku")
+        );
+    }
+
+    #[test]
+    fn a_section_is_replaced_in_place_and_the_rest_kept() {
+        let text = "; my models\n[opus]\napi = anthropic\nmodel = a\n\n[local]\napi = compatible\n";
+        let changed = with_section(
+            text,
+            "opus",
+            &["[opus]".to_string(), "api = openai".to_string(), String::new()],
+        );
+        assert_eq!(
+            changed,
+            "; my models\n[opus]\napi = openai\n\n[local]\napi = compatible\n"
+        );
+        let removed = with_section(text, "local", &[]);
+        assert_eq!(removed, "; my models\n[opus]\napi = anthropic\nmodel = a\n");
+        let added = with_section(text, "new", &["[new]".to_string(), "api = gemini".to_string()]);
+        assert!(added.ends_with("api = compatible\n\n[new]\napi = gemini\n"), "{added}");
+    }
+}

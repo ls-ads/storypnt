@@ -12,6 +12,7 @@
 //! - `versions`: state versions, prose versions and drafts.
 //! - `proposals`: what agents ask for, kept for the author to apply or
 //!   reject. Agents reach it only through `policy`.
+//! - `runs`: model runs and their steps, as the story keeps them.
 
 mod check;
 mod compare;
@@ -21,6 +22,7 @@ mod export;
 mod find;
 mod order;
 mod proposals;
+mod runs;
 mod versions;
 
 use std::collections::HashMap;
@@ -33,14 +35,14 @@ use crate::store::{ObjectRow, Store};
 use crate::world::{Object, World};
 
 pub use crate::history::{Branch, Receipt, Touched};
-pub use crate::store::{DraftRow, VersionRow};
+pub use crate::store::{DraftRow, ModelUse, NewRun, RunRow, StepEnd, StepRow, VersionRow};
 pub use check::Checked;
 pub use compare::{DraftsCompared, SceneCompared};
 pub use define::DefinitionTarget;
 pub use export::{Exported, Files, export_place, ready_to_write, write_export, write_whole};
 pub use order::Order;
 pub use proposals::{Applied, Asked, EditLine, Proposal, Proposed, SavedProse, Standing, Target};
-pub use versions::{Difference, SceneLine, StateVersion, count_words};
+pub use versions::{Difference, SceneLine, StateVersion, Written, count_words};
 
 /// An open story.
 pub struct Story {

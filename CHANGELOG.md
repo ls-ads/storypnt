@@ -176,6 +176,41 @@ This project follows [Semantic Versioning](https://semver.org/).
   each with the words around the match. Enter goes to the field on its
   sheet, or into the scene at the match, and `n` goes on from there. A
   story of 500,000 words is searched in about 15 ms.
+- `storypnt config` sets up the models storypnt may call, in
+  `providers.ini` in your configuration folder: by flags, or by questions
+  at a terminal, with `list`, `show`, `edit`, `check` and `remove`. Four
+  wire formats reach nearly every vendor: Anthropic's, OpenAI's, Google's,
+  and the Chat Completions format that OpenRouter, Mistral, xAI,
+  DeepSeek, Ollama, LM Studio and llama.cpp speak. A key comes from the
+  environment or from a command you name and is never written down; one
+  typed into `providers.ini` is refused. `config check NAME` asks the
+  vendor whether the model answers and what it reads, writes and costs,
+  and sends no story.
+- `storypnt write STORY [WHAT]` drafts the book, the stale scenes, or a
+  chapter, part or scene, with no terminal view. First it shows each
+  scene it will send, the models and who sells them, how much text goes
+  and what it should cost, and waits for a yes (`--yes` where nobody can
+  be asked). A run stops at a limit in money and in tokens, half as much
+  again as the estimate unless `--limit` or `--limit-tokens` says
+  otherwise. Each step is kept as it ends, so a run that is stopped or
+  killed carries on where it was the next time; a state version is made
+  before every run, and a run through the whole book is a draft of it.
+- Each scene a model drafts is kept as a new version, marked with the
+  model, its vendor, the brief it was sent and the tokens and money it
+  took. An
+  answer the model refuses, one cut off at its limit and a call that
+  fails are told apart, and none is kept as a draft. A run leaves out the
+  scenes you wrote and those marked final unless you name them, and a
+  scene you change while a model writes it keeps your text, with the
+  model's kept beside it.
+- A stale scene whose events are unchanged is revised: the model gets
+  the scene and a list of how its brief now differs, and answers with
+  only the passages to replace. A scene stale only because the one before it now
+  ends differently has just its opening rewritten.
+- The part every brief shares is sent first and marked for the vendor's
+  prompt cache, and the estimate counts the saving. Estimates are worked
+  out on this machine, never by sending the story to be counted, and
+  learn from the story's own versions how much each model writes.
 
 ### Changed
 
@@ -204,6 +239,9 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A brief calls a scene with no title of its own by the event it tells
+  before its first prose is kept, as it does after, so a scene is not
+  stale the moment its first draft is kept.
 - A change is worked out from the story as the file holds it once the
   write lock is taken, so a change made while another program is writing
   keeps what that program wrote.

@@ -13,6 +13,22 @@ pub fn home_dir() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
+/// `%APPDATA%\storypnt` on Windows, `$XDG_CONFIG_HOME/storypnt` or
+/// `~/.config/storypnt` elsewhere: where `providers.ini` is.
+pub fn config_dir() -> Option<PathBuf> {
+    let base = if cfg!(windows) {
+        std::env::var_os("APPDATA")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    } else {
+        std::env::var_os("XDG_CONFIG_HOME")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| home_dir().map(|home| home.join(".config")))
+    };
+    base.map(|dir| dir.join("storypnt"))
+}
+
 /// `%LOCALAPPDATA%\storypnt` on Windows, `$XDG_STATE_HOME/storypnt` or
 /// `~/.local/state/storypnt` elsewhere.
 pub fn state_dir() -> Option<PathBuf> {

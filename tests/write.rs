@@ -1,0 +1,405 @@
+//! `storypnt write`, run as a person or a script would run it, against a
+//! stand-in vendor on this machine, never a vendor's own model (ENG-012).
+//! (GEN-001, GEN-004, GEN-005, GEN-010, SAFE-002, SAFE-003, SAFE-004,
+//! MODEL-007, TEXT-003, TEXT-008, WORLD-010)
+
+mod common;
+mod standin;
+
+use std::path::PathBuf;
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
+
+use common::Folder;
+use serde_json::json;
+use standin::{Piece, Reply, Standin, data};
+use storypnt::model::Id;
+use storypnt::tools::Story;
+
+/// A story of `events`, each told in a scene of its own, and a home for
+/// `providers.ini` with one model on the stand-in.
+struct Bench {
+    folder: Folder,
+    story: PathBuf,
+    events: Vec<Id>,
+}
+
+impl Bench {
+    fn new(events: &[&str], standin: &Standin, settings: &str) -> Bench {
+        let folder = Folder::new();
+        let story = folder.file("tides.storypnt");
+        let mut made = Story::create(&story).unwrap();
+        let events = events
+            .iter()
+            .map(|summary| made.add_event_near(None, true, summary).unwrap())
+            .collect();
+        made.close().unwrap();
+        let config = folder.path().join("storypnt");
+        std::fs::create_dir_all(&config).unwrap();
+        std::fs::write(
+            config.join("providers.ini"),
+            format!(
+                "[local]\napi = compatible\nmodel = llama3.3\nurl = {}/v1\n{settings}",
+                standin.url
+            ),
+        )
+        .unwrap();
+        Bench { folder, story, events }
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_storypnt"));
+        command
+            .arg("write")
+            .arg(&self.story)
+            .args(args)
+            .env("APPDATA", self.folder.path())
+            .env("XDG_CONFIG_HOME", self.folder.path())
+            .stdin(Stdio::null());
+        // The stand-in is on this machine: no proxy may stand between.
+        for proxy in [
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "ALL_PROXY",
+            "http_proxy",
+            "https_proxy",
+            "all_proxy",
+        ] {
+            command.env_remove(proxy);
+        }
+        command
+    }
+
+    fn write(&self, args: &[&str]) -> Output {
+        self.command(args).output().expect("storypnt should start")
+    }
+
+    fn open(&self) -> Story {
+        Story::open(&self.story).unwrap()
+    }
+
+    /// The text of the scene that tells event `n`, if it has any.
+    fn prose(&self, n: usize) -> Option<String> {
+        self.open().prose(&self.events[n]).unwrap().map(|(_, text)| text)
+    }
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).replace("\r\n", "\n")
+}
+
+fn ok(output: &Output) -> String {
+    assert!(
+        output.status.success(),
+        "failed: {}\n{}",
+        text(&output.stderr),
+        text(&output.stdout)
+    );
+    text(&output.stdout)
+}
+
+fn error(output: &Output) -> String {
+    assert_eq!(output.status.code(), Some(1), "should fail: {}", text(&output.stdout));
+    text(&output.stderr)
+}
+
+/// An answer in the Chat Completions format: `pieces` of text, then how it
+/// ended (`stop`, `length` or `content_filter`) and the tokens it used.
+fn answer(pieces: &[&str], finish: &str) -> Reply {
+    let mut events = Vec::new();
+    for piece in pieces {
+        let chunk = json!({"id": "c1", "choices": [{"index": 0, "delta": {"content": piece}, "finish_reason": null}]});
+        events.push(data(&chunk.to_string()));
+    }
+    let chunk = json!({"id": "c1", "choices": [{"index": 0, "delta": {}, "finish_reason": finish}]});
+    events.push(data(&chunk.to_string()));
+    events.push(data(
+        r#"{"id":"c1","choices":[],"usage":{"prompt_tokens":1200,"completion_tokens":300}}"#,
+    ));
+    events.push(data("[DONE]"));
+    Reply::Stream(events)
+}
+
+fn written(scene: &str) -> Reply {
+    answer(&[&format!("The tide came in over {scene}. "), "Nobody came."], "stop")
+}
+
+/// Every request the stand-in was sent to write something.
+fn asked(standin: &Standin) -> Vec<serde_json::Value> {
+    standin
+        .requests()
+        .iter()
+        .filter(|seen| seen.method == "POST")
+        .map(|seen| seen.json())
+        .collect()
+}
+
+#[test]
+fn a_book_is_drafted_scene_by_scene_and_kept_with_who_wrote_it() {
+    let standin = Standin::start(vec![written("the quay"), written("the bell"), written("the light")]);
+    let bench = Bench::new(&["The storm", "The bell", "The light"], &standin, "");
+    let shown = ok(&bench.write(&["--yes"]));
+    assert!(shown.starts_with("Draft the book.\n  local: llama3.3 ("), "{shown}");
+    assert!(shown.contains("free: it runs on this machine"), "{shown}");
+    assert!(shown.contains("which stay on this machine"), "{shown}");
+    assert!(shown.contains("3 scenes: 3 to draft."), "{shown}");
+    assert!(shown.contains("Run 1 started."), "{shown}");
+    assert!(shown.contains("[2/3] drafting \"The bell\" with local"), "{shown}");
+    assert!(
+        shown.contains("Run 1 done: draft 1 made.\nSpent $0 and 4,500 tokens in all."),
+        "{shown}"
+    );
+
+    // Each scene was sent its own brief, the scene before quoted in the next.
+    let asked = asked(&standin);
+    assert_eq!(asked.len(), 3);
+    let sent = |n: usize| asked[n]["messages"].to_string();
+    assert!(sent(0).contains("The storm") && !sent(0).contains("over the quay"));
+    assert!(sent(1).contains("The tide came in over the quay"), "{}", sent(1));
+
+    assert_eq!(
+        bench.prose(1).as_deref(),
+        Some("The tide came in over the bell. Nobody came.")
+    );
+    let mut story = bench.open();
+    let (version, _) = story.prose(&bench.events[0]).unwrap().unwrap();
+    assert_eq!(version.writer, "model");
+    let host = standin.url.trim_start_matches("http://");
+    assert_eq!(version.name, format!("llama3.3 ({host})"));
+    assert_eq!((version.tokens_in, version.tokens_out), (1_200, 300));
+    assert_eq!(
+        story.drafts().unwrap().len(),
+        1,
+        "a run through the book is a draft of it"
+    );
+    let states = story.state_versions().unwrap();
+    assert!(states.iter().any(|state| state.label == "before run 1"), "{states:?}");
+    let runs = story.runs().unwrap();
+    assert_eq!((runs[0].state.as_str(), runs[0].tokens_in), ("done", 3_600));
+}
+
+#[test]
+fn nothing_is_sent_without_a_yes() {
+    let standin = Standin::start(vec![written("the quay")]);
+    let bench = Bench::new(&["The storm"], &standin, "");
+    let refused = error(&bench.write(&[]));
+    assert!(refused.contains("a run waits for your yes: add --yes"), "{refused}");
+    assert!(standin.requests().is_empty());
+    assert!(bench.open().runs().unwrap().is_empty());
+}
+
+#[test]
+fn a_run_stops_cleanly_at_its_limit_and_says_so() {
+    let standin = Standin::start(vec![written("the quay"), written("the bell")]);
+    let priced = "price_in = 3\nprice_out = 15\n";
+    let bench = Bench::new(&["The storm", "The bell"], &standin, priced);
+    let shown = text(&bench.write(&["--yes", "--limit", "0.0001"]).stdout);
+    assert!(shown.contains("Estimate: $0."), "{shown}");
+    assert!(shown.contains("Stops at $0.0001 or"), "{shown}");
+    assert!(
+        shown.contains("Run 1 stopped: \"The storm\" would pass the limit"),
+        "{shown}"
+    );
+    assert!(
+        !shown.contains("[1/2]"),
+        "a step stopped before it began is not shown as begun: {shown}"
+    );
+    assert!(standin.requests().is_empty(), "nothing is sent past the limit");
+
+    // A token limit with room for one scene but not two.
+    let bench = Bench::new(&["The storm", "The bell"], &standin, "");
+    let plan = text(&bench.write(&["--limit-tokens", "1"]).stdout);
+    let per_scene: u64 = plan
+        .lines()
+        .find(|line| line.contains("\"The storm\""))
+        .and_then(|line| line.rsplit('(').next())
+        .and_then(|cost| cost.split_whitespace().next())
+        .map(|tokens| tokens.replace(',', "").parse().unwrap())
+        .unwrap();
+    // The stand-in counts 1,500 tokens for each answer: room for the first
+    // scene's estimate, and not for the second's after the first.
+    let room = (per_scene + 1_000).to_string();
+    let output = bench.write(&["--yes", "--limit-tokens", &room]);
+    let failed = error(&output);
+    assert!(failed.contains("run 1 stopped"), "{failed}");
+    assert_eq!(asked(&standin).len(), 1);
+    assert!(bench.prose(0).is_some() && bench.prose(1).is_none());
+}
+
+#[test]
+fn a_refusal_is_told_apart_and_nothing_of_it_is_kept() {
+    let standin = Standin::start(vec![
+        answer(&["I would rather not."], "content_filter"),
+        answer(&["The tide came in", " and kept coming."], "length"),
+        written("the light"),
+    ]);
+    let bench = Bench::new(&["The storm", "The bell", "The light"], &standin, "");
+    let shown = ok(&bench.write(&["--yes"]));
+    assert!(
+        shown.contains("failed: refused: the vendor's content filter stopped it"),
+        "{shown}"
+    );
+    assert!(shown.contains("failed: cut off at"), "{shown}");
+    assert!(
+        shown.contains("Run 1 done: 2 steps did not finish; draft 1 made."),
+        "{shown}"
+    );
+    assert_eq!((bench.prose(0), bench.prose(1)), (None, None));
+    assert!(bench.prose(2).is_some());
+    let story = bench.open();
+    let steps = story.run_steps(1).unwrap();
+    assert_eq!(steps[0].state, "failed");
+    assert!(steps[0].note.starts_with("refused"), "{}", steps[0].note);
+}
+
+#[test]
+fn the_authors_own_scene_is_left_alone_by_a_run_through_the_book() {
+    let standin = Standin::start(vec![written("the bell")]);
+    let bench = Bench::new(&["The storm", "The bell"], &standin, "");
+    let mut story = bench.open();
+    story
+        .save_prose(&bench.events[0], "Ada wrote this herself.", "author", "")
+        .unwrap();
+    story.close().unwrap();
+    let shown = ok(&bench.write(&["--yes"]));
+    assert!(shown.contains("left  \"The storm\": yours"), "{shown}");
+    assert_eq!(asked(&standin).len(), 1);
+    assert_eq!(bench.prose(0).as_deref(), Some("Ada wrote this herself."));
+}
+
+#[test]
+fn a_scene_named_is_drafted_and_nothing_else() {
+    let standin = Standin::start(vec![written("the bell")]);
+    let bench = Bench::new(&["The storm", "The bell"], &standin, "");
+    let shown = ok(&bench.write(&["scene", "the bell", "--yes"]));
+    assert!(shown.starts_with("Draft the scene \"The bell\"."), "{shown}");
+    assert_eq!((bench.prose(0).is_some(), bench.prose(1).is_some()), (false, true));
+    let missing = error(&bench.write(&["chapter", "Nowhere"]));
+    assert!(missing.contains("there is no chapter called \"Nowhere\""), "{missing}");
+}
+
+#[test]
+fn a_killed_run_carries_on_where_it_was() {
+    let hanging = Reply::Stream(vec![
+        data(r#"{"id":"c1","choices":[{"index":0,"delta":{"content":"The tide"},"finish_reason":null}]}"#),
+        Piece::Silent,
+    ]);
+    let standin = Standin::start(vec![
+        written("the quay"),
+        hanging,
+        written("the bell"),
+        written("the light"),
+    ]);
+    let bench = Bench::new(&["The storm", "The bell", "The light"], &standin, "");
+    let mut running = bench.command(&["--yes"]).stdout(Stdio::null()).spawn().unwrap();
+    let began = Instant::now();
+    while asked(&standin).len() < 2 {
+        assert!(
+            began.elapsed() < Duration::from_secs(20),
+            "the second scene was never asked for"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    running.kill().unwrap();
+    running.wait().unwrap();
+    assert!(bench.prose(0).is_some() && bench.prose(1).is_none());
+
+    let started_again = error(&bench.write(&["book", "--yes"]));
+    assert!(
+        started_again.contains("run 1 (the book) has not finished"),
+        "{started_again}"
+    );
+    let shown = ok(&bench.write(&["--yes"]));
+    assert!(shown.starts_with("Carry on run 1: the book."), "{shown}");
+    assert!(shown.contains("2 scenes: 2 to draft."), "{shown}");
+    assert_eq!(asked(&standin).len(), 4, "the first scene was not written twice");
+    assert_eq!(
+        bench.prose(1).as_deref(),
+        Some("The tide came in over the bell. Nobody came.")
+    );
+    let story = bench.open();
+    assert_eq!(story.runs().unwrap().len(), 1);
+    assert_eq!(story.runs().unwrap()[0].state, "done");
+    assert_eq!(story.scene_versions(&scene_of(&bench, 0)).unwrap().len(), 1);
+}
+
+/// The scene that tells event `n`.
+fn scene_of(bench: &Bench, n: usize) -> Id {
+    bench.open().prose(&bench.events[n]).unwrap().unwrap().0.scene
+}
+
+#[test]
+fn a_rebuild_seams_and_revises_only_the_passages_that_change() {
+    let seam = "<<<<<<< FIND\nThe tide came in over the bell.\n=======\nAfter the quarrel, the tide came in over the bell.\n>>>>>>> END\n";
+    let revise = "<<<<<<< FIND\nNobody came.\n=======\nNobody came, and the fog stayed.\n>>>>>>> END\n";
+    let standin = Standin::start(vec![
+        written("the quay"),
+        written("the bell"),
+        written("the light"),
+        answer(&[seam], "stop"),
+        answer(&[revise], "stop"),
+    ]);
+    let bench = Bench::new(&["The storm", "The bell", "The light"], &standin, "");
+    ok(&bench.write(&["--yes"]));
+
+    // The author changes how the first scene ends, and the weather of the
+    // third: the second is stale only for the scene before it, the third
+    // for its own fields.
+    let third = scene_of(&bench, 2);
+    let mut story = bench.open();
+    story
+        .save_prose(
+            &bench.events[0],
+            "The tide came in over the quay. Ada and Bram quarrelled.",
+            "author",
+            "",
+        )
+        .unwrap();
+    let world = story.world().unwrap();
+    let weather = world
+        .field_by_key(&world.kind_by_key("scene").unwrap().id, "weather")
+        .unwrap()
+        .id
+        .clone();
+    story
+        .set_text(&third, &weather, storypnt::model::Side::Both, "fog")
+        .unwrap();
+    story.close().unwrap();
+
+    let shown = ok(&bench.write(&["stale", "--yes"]));
+    assert!(shown.starts_with("Draft the stale scenes."), "{shown}");
+    assert!(shown.contains("2 scenes: 1 to seam, 1 to revise."), "{shown}");
+    let asked = asked(&standin);
+    assert_eq!(asked.len(), 5);
+    assert!(
+        asked[3]["messages"]
+            .to_string()
+            .contains("THE SCENE'S OPENING AS IT STANDS")
+    );
+    assert!(
+        asked[4]["messages"]
+            .to_string()
+            .contains("WHAT HAS CHANGED IN THE BRIEF SINCE IT WAS WRITTEN")
+    );
+    assert_eq!(
+        bench.prose(1).as_deref(),
+        Some("After the quarrel, the tide came in over the bell. Nobody came.")
+    );
+    assert_eq!(
+        bench.prose(2).as_deref(),
+        Some("The tide came in over the light. Nobody came, and the fog stayed.")
+    );
+    let mut story = bench.open();
+    let stale: Vec<usize> = story
+        .scene_lines()
+        .unwrap()
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| !line.stale.is_empty())
+        .map(|(at, _)| at)
+        .collect();
+    assert!(
+        stale.is_empty(),
+        "every scene is built from the story as it stands: {stale:?}"
+    );
+}

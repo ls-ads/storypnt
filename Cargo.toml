@@ -10,8 +10,10 @@ homepage = "https://datapnt.com"
 [dependencies]
 ratatui = "0.30"
 rusqlite = { version = "0.43", features = ["bundled"] }
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
 serde_json = "1.0.154"
 unicode-segmentation = "1.13"
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
 
 [lints.rust]
 unsafe_code = "forbid"

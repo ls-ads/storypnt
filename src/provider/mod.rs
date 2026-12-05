@@ -1,0 +1,549 @@
+//! Calling a model: the one place storypnt reaches the network. (DIST-007,
+//! SAFE-007)
+//!
+//! Nearly every vendor speaks one of four wire formats, so storypnt speaks
+//! those four and nothing else (MODEL-001):
+//!
+//! - `anthropic` — Anthropic's Messages API.
+//! - `openai` — OpenAI's Responses API.
+//! - `compatible` — Chat Completions, which most others speak: Mistral,
+//!   xAI, DeepSeek, OpenRouter, and Ollama, LM Studio or llama.cpp on your
+//!   own machine.
+//! - `gemini` — Google's Gemini API.
+//!
+//! Each lives in a module of its own behind one interface, `Format`: how
+//! to ask, and how to read the events of the answer. Everything else (the
+//! connection, the stream, stopping, telling an ending apart) is here and
+//! in `http`, the same for all four (MODEL-003).
+//!
+//! How a call is stopped is D-026: every call makes its own ureq agent, and
+//! pulling its `Stop` shuts that agent down, which drops the connection at
+//! once, so the vendor stops writing and billing (SAFE-005). No read of the
+//! answer waits for ever, so a thread blocked on a vendor that does not
+//! notice the close still wakes up, sees the stop and lets go.
+//!
+//! Nothing here ever sends a request a second time by itself: a call that
+//! failed may already be running, and charging, at the vendor.
+
+mod anthropic;
+mod chat;
+mod gemini;
+mod http;
+pub mod key;
+pub mod prices;
+mod responses;
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde_json::Value as Json;
+
+pub use key::{Key, KeySource};
+pub use prices::{Prices, Source};
+
+/// How long one read of an answer may wait before the worker looks at its
+/// stop. Long, because before the answer's head arrives running out of
+/// time ends the call, and a busy vendor can be slow to start; after the
+/// head it only wakes the worker, which reads on. (D-026)
+pub const WAIT: Duration = Duration::from_secs(60);
+
+/// How many waits in a row with nothing arriving before a call is given
+/// up: five minutes of silence, at `WAIT`.
+const SILENT_WAITS: u32 = 5;
+
+/// A wire format: which of the four a model is reached through.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wire {
+    Anthropic,
+    OpenAi,
+    Compatible,
+    Gemini,
+}
+
+impl Wire {
+    pub const ALL: [Wire; 4] = [Wire::Anthropic, Wire::OpenAi, Wire::Compatible, Wire::Gemini];
+
+    /// The word for it in `providers.ini`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Wire::Anthropic => "anthropic",
+            Wire::OpenAi => "openai",
+            Wire::Compatible => "compatible",
+            Wire::Gemini => "gemini",
+        }
+    }
+
+    /// The word read back, with the spellings a person is likely to type.
+    pub fn from_name(name: &str) -> Option<Wire> {
+        match name.trim().to_lowercase().as_str() {
+            "anthropic" | "claude" => Some(Wire::Anthropic),
+            "openai" | "responses" => Some(Wire::OpenAi),
+            "compatible" | "openai-compatible" | "chat" => Some(Wire::Compatible),
+            "gemini" | "google" => Some(Wire::Gemini),
+            _ => None,
+        }
+    }
+
+    /// Where the vendor answers, when the author names nowhere else.
+    /// Chat Completions has no one home, so the author always names it.
+    pub fn default_url(self) -> Option<&'static str> {
+        match self {
+            Wire::Anthropic => Some("https://api.anthropic.com"),
+            Wire::OpenAi => Some("https://api.openai.com/v1"),
+            Wire::Compatible => None,
+            Wire::Gemini => Some("https://generativelanguage.googleapis.com"),
+        }
+    }
+
+    /// The environment variable a vendor's own tools read the key from,
+    /// used when the author names no other source.
+    pub fn default_key(self) -> Option<&'static str> {
+        match self {
+            Wire::Anthropic => Some("ANTHROPIC_API_KEY"),
+            Wire::OpenAi => Some("OPENAI_API_KEY"),
+            Wire::Compatible => None,
+            Wire::Gemini => Some("GEMINI_API_KEY"),
+        }
+    }
+
+    /// The vendor, as a person names it.
+    pub fn vendor(self) -> &'static str {
+        match self {
+            Wire::Anthropic => "Anthropic",
+            Wire::OpenAi => "OpenAI",
+            Wire::Compatible => "OpenAI-compatible",
+            Wire::Gemini => "Google",
+        }
+    }
+
+    fn format(self) -> &'static dyn Format {
+        match self {
+            Wire::Anthropic => &anthropic::Anthropic,
+            Wire::OpenAi => &responses::Responses,
+            Wire::Compatible => &chat::Chat,
+            Wire::Gemini => &gemini::Gemini,
+        }
+    }
+}
+
+/// One model the author has set up: all it takes to call it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Model {
+    /// The author's own name for it, as `providers.ini` heads it.
+    pub name: String,
+    pub wire: Wire,
+    /// The vendor's id for the model: `claude-opus-5-5`.
+    pub id: String,
+    /// Where the vendor answers, without a trailing slash.
+    pub url: String,
+    /// Who sells it, as shown beside each version it writes (TEXT-003).
+    pub vendor: String,
+    pub key: KeySource,
+    /// Prices per million tokens and the limits, where the author set them.
+    pub prices: Option<Prices>,
+    pub context: Option<u64>,
+    pub max_output: Option<u64>,
+}
+
+impl Model {
+    /// The model's name and vendor, as a version records them.
+    pub fn signature(&self) -> String {
+        format!("{} ({})", self.id, self.vendor)
+    }
+
+    /// Whether it runs on this machine, where nothing leaves it and
+    /// nothing is paid for.
+    pub fn is_local(&self) -> bool {
+        let rest = self.url.split_once("://").map_or(self.url.as_str(), |(_, rest)| rest);
+        let host = rest.split(['/', ':']).next().unwrap_or("");
+        matches!(host, "localhost" | "127.0.0.1" | "[::1]") || host.ends_with(".localhost")
+    }
+
+    /// What it charges, and where that figure comes from: the author's own,
+    /// else storypnt's dated table, else nothing for a model on this
+    /// machine. `None` when nobody knows. (MODEL-004)
+    pub fn price(&self) -> Option<(Prices, Source)> {
+        if let Some(prices) = self.prices {
+            return Some((prices, Source::Author));
+        }
+        if let Some(prices) = prices::listed(&self.id) {
+            return Some((prices, Source::Table));
+        }
+        self.is_local().then_some((Prices::FREE, Source::Local))
+    }
+}
+
+/// What a model is asked: one brief, in two parts.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ask {
+    /// What every scene of the book shares, sent first and marked for the
+    /// vendor's prompt cache, so later calls pay less for it. (MODEL-008)
+    pub stable: String,
+    /// The rest of the brief: this scene's own.
+    pub varying: String,
+    /// The most the answer may run to, in tokens, thinking included.
+    pub max_output: u64,
+}
+
+/// Tokens a call used, as the vendor counted them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Usage {
+    /// Every token sent, those read from the cache and written to it too.
+    pub input: u64,
+    /// Every token written back, any thinking included.
+    pub output: u64,
+    /// Of `input`, how many were read from the vendor's cache.
+    pub cache_read: u64,
+    /// Of `input`, how many were written to it.
+    pub cache_write: u64,
+}
+
+impl Usage {
+    /// What it cost at `prices`, in millionths of a dollar.
+    pub fn cost(&self, prices: &Prices) -> u64 {
+        let plain = self.input.saturating_sub(self.cache_read + self.cache_write);
+        prices::cost(plain, prices.input)
+            + prices::cost(self.cache_read, prices.cache_read)
+            + prices::cost(self.cache_write, prices.cache_write)
+            + prices::cost(self.output, prices.output)
+    }
+
+    /// What the cache saved against sending everything at the full price,
+    /// in millionths of a dollar. (MODEL-008)
+    pub fn saved(&self, prices: &Prices) -> u64 {
+        let full = prices::cost(self.input, prices.input) + prices::cost(self.output, prices.output);
+        full.saturating_sub(self.cost(prices))
+    }
+}
+
+/// How an answer ended. Only a finished one is a draft: the others are
+/// shown against the scene and never kept as if finished. (MODEL-007)
+#[derive(Clone, Debug, PartialEq)]
+pub enum Ending {
+    /// The model came to the end of what it had to say.
+    Finished,
+    /// It reached the most it was allowed to write and was cut off.
+    CutOff,
+    /// The model, or the vendor's filter, would not write it: in the
+    /// vendor's words where it gave any.
+    Refused(String),
+    /// Stopped from this side: by the author, or by the run's limit.
+    Stopped,
+    /// It failed: what went wrong, said plainly.
+    Failed(Failure),
+}
+
+/// What went wrong with a call.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Failure {
+    pub message: String,
+    /// Whether it failed before any answer began: the vendor may still be
+    /// working on it, and charging for it, so it is not sent again without
+    /// the author. (D-026)
+    pub before_answer: bool,
+}
+
+/// Everything a call brought back.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Answer {
+    pub text: String,
+    pub usage: Usage,
+    pub ending: Ending,
+}
+
+/// The way to stop a call from another thread. Pulling it shuts the
+/// vendor's connection there and then. (SAFE-005, D-026)
+#[derive(Clone, Default)]
+pub struct Stop {
+    pulled: Arc<AtomicBool>,
+    agent: Arc<Mutex<Option<ureq::Agent>>>,
+}
+
+impl Stop {
+    pub fn new() -> Stop {
+        Stop::default()
+    }
+
+    /// Stop: the call in flight ends now, and any call made with this stop
+    /// afterwards ends before it starts.
+    pub fn pull(&self) {
+        self.pulled.store(true, Ordering::SeqCst);
+        let agent = self.agent.lock().map(|mut agent| agent.take()).unwrap_or(None);
+        if let Some(agent) = agent {
+            agent.shutdown();
+        }
+    }
+
+    pub fn pulled(&self) -> bool {
+        self.pulled.load(Ordering::SeqCst)
+    }
+
+    /// Hold on to a clone of the agent a call is made with, so pulling can
+    /// shut it down. False if the stop was pulled already.
+    fn hold(&self, agent: &ureq::Agent) -> bool {
+        if let Ok(mut held) = self.agent.lock() {
+            *held = Some(agent.clone());
+        }
+        // Pulled while the agent was being handed over: shut it down here,
+        // since `pull` may have found nothing to shut.
+        if self.pulled() {
+            self.pull();
+            return false;
+        }
+        true
+    }
+
+    fn let_go(&self) {
+        if let Ok(mut held) = self.agent.lock() {
+            *held = None;
+        }
+    }
+}
+
+/// The limits a vendor reports for a model, where it reports them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct About {
+    pub context: Option<u64>,
+    pub max_output: Option<u64>,
+    /// Prices, from the few vendors that say (OpenRouter).
+    pub prices: Option<Prices>,
+}
+
+/// A request, ready to send.
+pub(crate) struct Request {
+    pub url: String,
+    pub headers: Vec<(&'static str, String)>,
+    /// `None` for a request that only asks (a GET).
+    pub body: Option<Json>,
+}
+
+/// One event of a server-sent stream: its name, if it has one, and its
+/// data lines joined.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Sse {
+    pub event: Option<String>,
+    pub data: String,
+}
+
+/// What a vendor's events have told so far.
+#[derive(Debug, Default)]
+pub(crate) struct Got {
+    pub text: String,
+    pub usage: Usage,
+    /// How the vendor said the answer ended, once it has.
+    pub end: Option<Ending>,
+}
+
+/// One wire format. Adding a vendor that speaks none of the four means
+/// writing one of these, in a module of its own, and passing the tests in
+/// `tests/providers.rs`. (MODEL-003)
+pub(crate) trait Format: Sync {
+    /// The request that asks `model` for `ask`, as a stream.
+    fn ask(&self, model: &Model, key: Option<&Key>, ask: &Ask) -> Request;
+    /// A fresh reader for one answer's events.
+    fn reader(&self) -> Box<dyn Reader>;
+    /// The request that asks the vendor about the model, if it can be asked.
+    fn about(&self, model: &Model, key: Option<&Key>) -> Option<Request>;
+    /// What the vendor's reply to `about` says of the model.
+    fn read_about(&self, model: &Model, reply: &Json) -> Result<About, String>;
+}
+
+/// Reads one answer's events, in order.
+pub(crate) trait Reader {
+    /// Take in one event. An `Err` is the vendor's own error, sent in the
+    /// stream after the answer began.
+    fn event(&mut self, event: &Sse, got: &mut Got) -> Result<(), String>;
+
+    /// The vendor closed the stream: say how the answer ended, if the
+    /// events have said so without the vendor's last word.
+    fn at_end(&mut self, _got: &mut Got) {}
+}
+
+/// Ask `model` for `ask`, handing each piece of text to `on_text` as it
+/// arrives, until the answer ends or `stop` is pulled. `wait` is how long
+/// one read may wait (`WAIT`, but shorter in tests). The key is borrowed
+/// for this call only (SAFE-006).
+pub fn call(
+    model: &Model,
+    key: Option<&Key>,
+    ask: &Ask,
+    stop: &Stop,
+    wait: Duration,
+    on_text: &mut dyn FnMut(&str, &Usage),
+) -> Answer {
+    let format = model.wire.format();
+    let request = format.ask(model, key, ask);
+    let mut reader = format.reader();
+    let mut got = Got::default();
+    let failed = |message: String, before_answer: bool| Ending::Failed(Failure { message, before_answer });
+
+    let agent = http::agent(wait);
+    if !stop.hold(&agent) {
+        return Answer {
+            text: String::new(),
+            usage: Usage::default(),
+            ending: Ending::Stopped,
+        };
+    }
+    let opened = http::open(&agent, &request, model);
+    let mut stream = match opened {
+        Ok(stream) => stream,
+        Err(_) if stop.pulled() => {
+            stop.let_go();
+            return Answer {
+                text: String::new(),
+                usage: Usage::default(),
+                ending: Ending::Stopped,
+            };
+        }
+        Err(error) => {
+            stop.let_go();
+            let before_answer = error.before_answer;
+            return Answer {
+                text: String::new(),
+                usage: Usage::default(),
+                ending: failed(error.message, before_answer),
+            };
+        }
+    };
+
+    let mut silent = 0;
+    let ending = loop {
+        if stop.pulled() {
+            break Ending::Stopped;
+        }
+        match stream.next() {
+            http::Next::Event(event) => {
+                silent = 0;
+                let before = got.text.len();
+                if let Err(message) = reader.event(&event, &mut got) {
+                    break failed(message, false);
+                }
+                // Text that arrives after a stop is not wanted (D-026).
+                if stop.pulled() {
+                    break Ending::Stopped;
+                }
+                if got.text.len() > before {
+                    on_text(&got.text[before..], &got.usage);
+                }
+                if got.end.is_some() {
+                    break got.end.take().unwrap_or(Ending::Finished);
+                }
+            }
+            http::Next::Alive => silent = 0,
+            http::Next::Waited => {
+                silent += 1;
+                if silent >= SILENT_WAITS {
+                    break failed("the vendor sent nothing for five minutes".to_string(), false);
+                }
+            }
+            http::Next::End => {
+                reader.at_end(&mut got);
+                break match got.end.take() {
+                    Some(ending) => ending,
+                    None => failed("the connection closed before the answer ended".to_string(), false),
+                };
+            }
+            http::Next::Failed(_) if stop.pulled() => break Ending::Stopped,
+            http::Next::Failed(message) => break failed(message, false),
+        }
+    };
+    // Dropping the stream closes the connection, if the vendor has not.
+    drop(stream);
+    stop.let_go();
+    Answer {
+        text: got.text,
+        usage: got.usage,
+        ending,
+    }
+}
+
+/// Ask the vendor what it says of `model`: its limits, and its prices where
+/// it gives them. Costs nothing, and sends no story text. (MODEL-004)
+pub fn about(model: &Model, key: Option<&Key>, wait: Duration) -> Result<About, String> {
+    let format = model.wire.format();
+    let Some(request) = format.about(model, key) else {
+        return Ok(About::default());
+    };
+    let agent = http::agent(wait);
+    let reply = http::fetch(&agent, &request, model)?;
+    format.read_about(model, &reply)
+}
+
+/// `text` with every character a URL path cannot hold as it is written as
+/// `%XX`, for a model's id in a path.
+pub(crate) fn in_path(text: &str) -> String {
+    let mut out = String::new();
+    for byte in text.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(char::from(byte)),
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}
+
+/// A number from a reply, if it is one.
+pub(crate) fn number(value: &Json) -> Option<u64> {
+    value
+        .as_u64()
+        .or_else(|| value.as_str().and_then(|text| text.parse().ok()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn model(url: &str) -> Model {
+        Model {
+            name: "local".to_string(),
+            wire: Wire::Compatible,
+            id: "llama".to_string(),
+            url: url.to_string(),
+            vendor: "Ollama".to_string(),
+            key: KeySource::None,
+            prices: None,
+            context: None,
+            max_output: None,
+        }
+    }
+
+    #[test]
+    fn a_model_on_this_machine_is_free_and_one_elsewhere_is_unknown() {
+        assert_eq!(
+            model("http://localhost:11434/v1").price(),
+            Some((Prices::FREE, Source::Local))
+        );
+        assert_eq!(
+            model("http://127.0.0.1:8080").price(),
+            Some((Prices::FREE, Source::Local))
+        );
+        assert_eq!(model("https://openrouter.ai/api/v1").price(), None);
+    }
+
+    #[test]
+    fn the_cache_saves_what_it_reads_at_less_than_the_full_price() {
+        let prices = Prices {
+            input: 4_000_000,
+            output: 20_000_000,
+            cache_read: 200_000,
+            cache_write: 5_000_000,
+        };
+        let usage = Usage {
+            input: 10_000,
+            output: 1_000,
+            cache_read: 8_000,
+            cache_write: 0,
+        };
+        // 2,000 tokens at $4, 8,000 at $0.20 and 1,000 at $20 a million.
+        assert_eq!(usage.cost(&prices), 8_000 + 1_600 + 20_000);
+        assert_eq!(usage.saved(&prices), 40_000 + 20_000 - 29_600);
+    }
+
+    #[test]
+    fn a_models_id_is_made_safe_for_a_path() {
+        assert_eq!(in_path("gemini-4-neon"), "gemini-4-neon");
+        assert_eq!(in_path("a/b c"), "a%2Fb%20c");
+    }
+}

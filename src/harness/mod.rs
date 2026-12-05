@@ -1,0 +1,30 @@
+//! The built-in harness: models storypnt calls itself to write the book.
+//! (GEN-001, GEN-004, GEN-005, GEN-007, GEN-013, SAFE-003, SAFE-004)
+//!
+//! A run is planned first: the scenes it covers in reading order, what
+//! each is to have done to it (drafted, seamed, revised or kept), by which
+//! model, and what that is expected to take and cost. The author sees the
+//! plan and says yes before anything is sent. Then the worker goes through
+//! it step by step, on a thread of its own, keeping each step's end as it
+//! comes, so a run that is stopped, or a storypnt that is killed, carries
+//! on from where it was.
+//!
+//! A model here is sent a brief and sends back prose: it is given no tools
+//! of any kind, so it can reach nothing but the text it writes. (GEN-009)
+//!
+//! - `plan`: what a run covers, and the plan the author confirms.
+//! - `estimate`: tokens and money, worked out before anything is sent.
+//! - `revise`: asking for only the passages to change, and making them.
+//! - `work`: the worker.
+//! - `words`: a plan in words, as the faces show it.
+
+mod estimate;
+mod plan;
+mod revise;
+mod words;
+mod work;
+
+pub use estimate::{CACHE_MIN, SCENE_WORDS};
+pub use plan::{Action, Passed, Plan, Scope, Step, default_limit, plan, plan_resume, unfinished, unfinished_run};
+pub use words::{counted, step_line, summary};
+pub use work::{Report, start, work};

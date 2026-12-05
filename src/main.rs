@@ -26,6 +26,8 @@ fn main() -> ExitCode {
         Command::Export { story, format, out } => export_story(&story, format.as_deref(), out.as_deref()),
         Command::Dump { story, out } => dump_story(&story, out.as_deref()),
         Command::Load { text, out } => load_story(&text, out.as_deref()),
+        Command::Config(args) => configure(&args),
+        Command::Write(write) => write_story(&write),
         Command::Usage => {
             eprintln!("{}", cli::USAGE);
             return ExitCode::FAILURE;
@@ -40,6 +42,22 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// `storypnt config`: questions are asked only of a person at a terminal.
+fn configure(args: &[String]) -> Result<(), String> {
+    use std::io::IsTerminal;
+    let asking = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+    let mut input = std::io::stdin().lock();
+    storypnt::config_cli::run(args, &mut input, &mut std::io::stdout(), asking)
+}
+
+/// `storypnt write`: a person is asked for their yes only at a terminal.
+fn write_story(write: &cli::Write) -> Result<(), String> {
+    use std::io::IsTerminal;
+    let asking = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+    let mut input = std::io::stdin().lock();
+    storypnt::write_cli::run(write, &mut input, &mut std::io::stdout(), asking)
 }
 
 fn new_story(path: &Path) -> Result<(), String> {

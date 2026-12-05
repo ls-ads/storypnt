@@ -20,7 +20,12 @@ Usage:
                           write the whole story as one text file, for git
   storypnt load TEXT [--out STORY]
                           make a new story file from what dump wrote
+  storypnt write STORY [WHAT] [--model NAME] [--limit DOLLARS]
+        [--limit-tokens N] [--yes] [--new]
+                          draft with a model, without the terminal view
   storypnt mcp STORY      serve the story to an agent over MCP, on stdio
+  storypnt config [COMMAND]
+                          the models storypnt may call: config --help says more
   storypnt --help         show this help
   storypnt --version      show the version
 
@@ -36,6 +41,16 @@ changed since, so every file can be traced to a draft. Without --out the
 file goes beside the story, named for it and the draft; the format, when
 not named, follows the ending of --out, or else is markdown. chapters is a
 folder with a Markdown file for each chapter.
+
+write drafts what needs it in WHAT: the book (the default), stale (the
+scenes whose story has changed since they were written), or chapter,
+part or scene followed by its name. It shows what the run will send,
+to which model, and what it is expected to cost, then waits for y; with
+--yes it starts without asking, which it must where nobody can be asked.
+A run stops at its limit, half as much again as the estimate unless
+--limit or --limit-tokens says otherwise. A run that was stopped, or
+killed, carries on where it was the next time write is run, unless
+--new starts another.
 
 dump writes the story's kinds, fields and objects and the current prose
 of each scene, beside the story as STORY.txt unless --out names the file.
@@ -79,8 +94,31 @@ pub enum Command {
     /// `load TEXT [--out STORY]`: make a new story file from that text.
     /// (FILE-009)
     Load { text: PathBuf, out: Option<PathBuf> },
+    /// `config [COMMAND]`: the models in `providers.ini`, with the words
+    /// after it as given. (CLI-003)
+    Config(Vec<String>),
+    /// `write STORY [WHAT] [options]`: draft with a model, with no terminal
+    /// view. (GEN-010, CLI-002)
+    Write(Write),
     /// Anything else, or nothing at all: print the usage as an error.
     Usage,
+}
+
+/// What `write` was asked: the story, what to draft in it and how.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Write {
+    pub story: PathBuf,
+    /// What to draft, as typed: empty for the book, or `book`, `stale`,
+    /// or `chapter`, `part` or `scene` and a name.
+    pub what: Vec<String>,
+    pub model: Option<String>,
+    /// The limits as typed: dollars, and tokens.
+    pub limit: Option<String>,
+    pub limit_tokens: Option<String>,
+    /// Start without asking.
+    pub yes: bool,
+    /// Start a new run even though one stopped before it finished.
+    pub new: bool,
 }
 
 /// Read the arguments that follow the program's name. They are taken as the
@@ -98,6 +136,10 @@ pub fn parse(args: &[OsString]) -> Command {
             Some((story, out)) => Command::Dump { story, out },
             None => Command::Usage,
         },
+        [word, rest @ ..] if word == "write" => parse_write(rest),
+        [word, rest @ ..] if word == "config" => {
+            Command::Config(rest.iter().map(|arg| arg.to_string_lossy().into_owned()).collect())
+        }
         [word, rest @ ..] if word == "load" => match parse_with_out(rest) {
             Some((text, out)) => Command::Load { text, out },
             None => Command::Usage,
@@ -110,7 +152,7 @@ pub fn parse(args: &[OsString]) -> Command {
 /// A word that names a command, so a story by that name is opened as
 /// `./new`, as the usage says.
 fn is_command(arg: &OsStr) -> bool {
-    ["new", "mcp", "check", "export", "dump", "load"]
+    ["new", "mcp", "check", "export", "dump", "load", "config", "write"]
         .iter()
         .any(|word| arg == *word)
 }
@@ -137,6 +179,49 @@ fn parse_export(args: &[OsString]) -> Command {
     }
     match story {
         Some(story) => Command::Export { story, format, out },
+        None => Command::Usage,
+    }
+}
+
+/// What follows `write`: the story first, then what to draft and the
+/// options, in any order.
+fn parse_write(args: &[OsString]) -> Command {
+    let mut write = Write::default();
+    let mut story = None;
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        let text = arg.to_string_lossy().into_owned();
+        let (flag, attached) = match text.split_once('=') {
+            Some((flag, value)) if flag.starts_with("--") => (flag.to_string(), Some(value.to_string())),
+            _ => (text.clone(), None),
+        };
+        let mut value = || {
+            attached
+                .clone()
+                .or_else(|| args.next().map(|arg| arg.to_string_lossy().into_owned()))
+        };
+        match flag.as_str() {
+            "--model" | "-m" => match value() {
+                Some(name) => write.model = Some(name),
+                None => return Command::Usage,
+            },
+            "--limit" => match value() {
+                Some(limit) => write.limit = Some(limit),
+                None => return Command::Usage,
+            },
+            "--limit-tokens" => match value() {
+                Some(limit) => write.limit_tokens = Some(limit),
+                None => return Command::Usage,
+            },
+            "--yes" | "-y" if attached.is_none() => write.yes = true,
+            "--new" if attached.is_none() => write.new = true,
+            _ if is_flag(arg) => return Command::Usage,
+            _ if story.is_none() => story = Some(PathBuf::from(arg)),
+            _ => write.what.push(text),
+        }
+    }
+    match story {
+        Some(story) => Command::Write(Write { story, ..write }),
         None => Command::Usage,
     }
 }
@@ -230,6 +315,30 @@ mod tests {
     fn help_has_a_long_and_a_short_flag() {
         assert_eq!(parsed(&["--help"]), Command::Help);
         assert_eq!(parsed(&["-h"]), Command::Help);
+    }
+
+    #[test]
+    fn write_takes_what_to_draft_and_its_options_in_any_order() {
+        let Command::Write(write) = parsed(&[
+            "write",
+            "tides",
+            "chapter",
+            "Low Water",
+            "--limit=5",
+            "-m",
+            "opus",
+            "--yes",
+        ]) else {
+            panic!("not a write");
+        };
+        assert_eq!(write.story, PathBuf::from("tides"));
+        assert_eq!(write.what, ["chapter", "Low Water"]);
+        assert_eq!(write.limit.as_deref(), Some("5"));
+        assert_eq!(write.model.as_deref(), Some("opus"));
+        assert!(write.yes && !write.new);
+        assert_eq!(parsed(&["write"]), Command::Usage);
+        assert_eq!(parsed(&["write", "tides", "--model"]), Command::Usage);
+        assert_eq!(parsed(&["write", "tides", "--fast"]), Command::Usage);
     }
 
     #[test]
