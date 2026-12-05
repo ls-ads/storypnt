@@ -79,19 +79,22 @@ impl Server {
     /// Read requests from `input` and answer them on `output`, until
     /// `input` ends.
     pub fn serve(&mut self, mut input: impl BufRead, mut output: impl Write) -> io::Result<()> {
-        let mut line = String::new();
+        // Read bytes, not text: a line that is not UTF-8, as a host on a
+        // Windows code page may send, gets an error like any line that is
+        // not JSON, and the lines after it are still answered.
+        let mut line = Vec::new();
         loop {
             line.clear();
-            if input.read_line(&mut line)? == 0 {
+            if input.read_until(b'\n', &mut line)? == 0 {
                 return Ok(());
             }
-            let text = line.trim();
-            if text.is_empty() {
-                continue;
-            }
-            let reply = match serde_json::from_str::<Json>(text) {
-                Ok(message) => self.answer(&message),
-                Err(error) => Some(failure(Json::Null, PARSE_ERROR, &format!("not JSON: {error}"))),
+            let reply = match std::str::from_utf8(&line) {
+                Ok(text) if text.trim().is_empty() => continue,
+                Ok(text) => match serde_json::from_str::<Json>(text.trim()) {
+                    Ok(message) => self.answer(&message),
+                    Err(error) => Some(failure(Json::Null, PARSE_ERROR, &format!("not JSON: {error}"))),
+                },
+                Err(_) => Some(failure(Json::Null, PARSE_ERROR, "not JSON: the line is not UTF-8")),
             };
             if let Some(reply) = reply {
                 serde_json::to_writer(&mut output, &reply).map_err(io::Error::other)?;

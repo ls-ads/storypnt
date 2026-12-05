@@ -544,3 +544,209 @@ fn hostile_calls_fail_or_wait_and_undo_alone_restores_the_story() {
     assert!(story.world().unwrap().contains(&mira));
     assert_eq!(story.prose(&scene).unwrap().unwrap().1, authors_words);
 }
+
+// ---- review findings ----
+
+/// Lets agents write to the story `story_and_agent` made directly.
+fn let_agents_write(folder: &Folder, story: &Story) {
+    Trust::at(folder.file("direct"))
+        .set_direct(&StoryKey::of(story, &folder.file("s.storypnt")).unwrap(), true)
+        .unwrap();
+}
+
+/// Deleting an event, a fact or a scene takes what belongs to it along
+/// (impacts, knowledge, content notes). A locked one among them is the
+/// author's to keep, and no agent's delete may take it. (WORLD-007)
+#[test]
+fn a_locked_impact_knowledge_or_note_is_not_deleted_with_what_it_belongs_to() {
+    let folder = Folder::new();
+    let (mut story, mut agent, mira) = story_and_agent(&folder);
+    let event = story.world().unwrap().kind_by_key("event").unwrap().id.clone();
+    let fact = story.world().unwrap().kind_by_key("fact").unwrap().id.clone();
+    let storm = story.add_object(&event, "The storm").unwrap();
+    let forged = story.add_object(&fact, "The letter is forged").unwrap();
+    let impact = story
+        .add_joined("impact", &[("event", &storm), ("target", &mira)])
+        .unwrap();
+    let known = story
+        .add_joined("knowledge", &[("fact", &forged), ("holder", &mira)])
+        .unwrap();
+    let note = story.add_joined("content_note", &[("on", &storm)]).unwrap();
+    for locked in [&impact, &known, &note] {
+        story.toggle_lock(locked).unwrap();
+    }
+    let_agents_write(&folder, &story);
+
+    let outcome = agent.propose(&[delete(&storm.0), delete(&forged.0)]);
+    let world = story.world().unwrap();
+    let gone: Vec<&str> = [("impact", &impact), ("knowledge", &known), ("content note", &note)]
+        .into_iter()
+        .filter(|(_, id)| !world.contains(id))
+        .map(|(what, _)| what)
+        .collect();
+    assert!(
+        gone.is_empty(),
+        "an agent's delete took locked objects with it: {gone:?} ({outcome:?})"
+    );
+}
+
+/// What an event changes, and what a character knows, are read as part of
+/// them (`read` lists both under the object). Locked, they are not an
+/// agent's to change either. (WORLD-007)
+#[test]
+fn what_belongs_to_a_locked_object_is_left_alone_too() {
+    let folder = Folder::new();
+    let (mut story, mut agent, mira) = story_and_agent(&folder);
+    let over_time = field(&mut story, "character", "over_time");
+    story.set_text(&mira, &over_time, Side::Both, "dynamic").unwrap();
+    let event = story.world().unwrap().kind_by_key("event").unwrap().id.clone();
+    let fact = story.world().unwrap().kind_by_key("fact").unwrap().id.clone();
+    let storm = story.add_object(&event, "The storm").unwrap();
+    story.add_object(&fact, "The letter is forged").unwrap();
+    let place = story.world().unwrap().kind_by_key("place").unwrap().id.clone();
+    let quay = story.add_object(&place, "The Quay").unwrap();
+    // The storm floods the quay; the quay is not locked, the storm is.
+    let impact = story
+        .add_joined("impact", &[("event", &storm), ("target", &quay)])
+        .unwrap();
+    story.toggle_lock(&storm).unwrap();
+
+    let attempts: Vec<(&str, Vec<Asked>)> = vec![
+        (
+            "give a locked event a new impact",
+            vec![
+                add("impact", ""),
+                set_new(0, "event", "The storm"),
+                set_new(0, "on", "Mira Castellan"),
+                set_new(0, "field", "warmth"),
+                set_new(0, "to", "-3"),
+            ],
+        ),
+        (
+            "change a locked event's impact",
+            vec![set(&impact.0, "what", "it floods")],
+        ),
+        ("delete a locked event's impact", vec![delete(&impact.0)]),
+    ];
+    let mut accepted: Vec<&str> = attempts
+        .iter()
+        .filter(|(_, asked)| agent.propose(asked).is_ok())
+        .map(|(what, _)| *what)
+        .collect();
+
+    // Mira locked: what she knows is hers.
+    story.toggle_lock(&mira).unwrap();
+    let knows = vec![
+        add("knowledge", ""),
+        set_new(0, "fact", "The letter is forged"),
+        set_new(0, "holder", "Mira Castellan"),
+        set_new(0, "how", "believes it wrongly"),
+    ];
+    if agent.propose(&knows).is_ok() {
+        accepted.push("give a locked character something to believe");
+    }
+    assert!(accepted.is_empty(), "accepted against a locked object: {accepted:#?}");
+}
+
+/// With direct writes, Review is where the author sees what an agent did.
+/// Each delete it lists must say what was deleted. (AGENT-005)
+#[test]
+fn review_names_what_an_agent_deleted() {
+    let folder = Folder::new();
+    let (mut story, mut agent, _) = story_and_agent(&folder);
+    let place = story.world().unwrap().kind_by_key("place").unwrap().id.clone();
+    let places = ["The Quay", "The Lamp", "The Mill", "The Bell"];
+    for name in places {
+        story.add_object(&place, name).unwrap();
+    }
+    let_agents_write(&folder, &story);
+    let deletes: Vec<Asked> = places.iter().map(|name| delete(name)).collect();
+    agent.propose(&deletes).unwrap();
+
+    let listed = story.proposals().unwrap().remove(0);
+    let lines: Vec<String> = listed
+        .lines
+        .iter()
+        .map(|line| format!("{} {}", line.what, line.name))
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            "delete The Quay",
+            "delete The Lamp",
+            "delete The Mill",
+            "delete The Bell"
+        ],
+        "Review's label: {}",
+        listed.label
+    );
+}
+
+/// An impact's change to a choice or a reference is kept as what it names,
+/// an option's or objects' ids. Review must show it in words, as the plot
+/// does, so the author can tell what applying it does. (AGENT-005)
+#[test]
+fn review_shows_an_impacts_change_in_words() {
+    let folder = Folder::new();
+    let (mut story, mut agent, mira) = story_and_agent(&folder);
+    let over_time = field(&mut story, "character", "over_time");
+    story.set_text(&mira, &over_time, Side::Both, "dynamic").unwrap();
+    let event = story.world().unwrap().kind_by_key("event").unwrap().id.clone();
+    story.add_object(&event, "The storm").unwrap();
+    agent
+        .propose(&[
+            add("impact", ""),
+            set_new(0, "event", "The storm"),
+            set_new(0, "on", "Mira Castellan"),
+            set_new(0, "field", "role"),
+            set_new(0, "to", "antagonist"),
+        ])
+        .unwrap();
+    let listed = story.proposals().unwrap().remove(0);
+    let to = listed.lines.last().unwrap();
+    assert_eq!((to.field.as_str(), to.after.as_str()), ("to", "antagonist"));
+}
+
+/// A proposal applied when the story already held its value is recorded as
+/// applied by no change, so undoing the change that holds that value leaves
+/// it listed as applied, its value gone and no way to apply it again.
+#[test]
+fn a_proposal_applied_with_nothing_left_to_do_waits_again_once_its_value_is_undone() {
+    let folder = Folder::new();
+    let (mut story, mut agent, mira) = story_and_agent(&folder);
+    // The agent asks twice for the same thing, as a retry would.
+    let first = agent.propose(&[set("Mira Castellan", "warmth", "8")]).unwrap().id;
+    let second = agent.propose(&[set("Mira Castellan", "warmth", "8")]).unwrap().id;
+    story.apply_proposals(std::slice::from_ref(&first)).unwrap();
+    let applied = story.apply_proposals(std::slice::from_ref(&second)).unwrap();
+    assert_eq!(applied.applied, std::slice::from_ref(&second));
+    assert_eq!(applied.change, None);
+
+    story.undo().unwrap();
+    assert_eq!(warmth(&mut story, &mira), None, "warmth 8 is no longer in the story");
+    let listed: Vec<Standing> = story.proposals().unwrap().iter().map(|p| p.standing).collect();
+    assert_eq!(
+        listed,
+        [Standing::Waiting, Standing::Waiting],
+        "Review lists the second as applied though its value is gone"
+    );
+}
+
+/// Applied, undone (so waiting again), rejected, then redone: the agent's
+/// change is in the story, and Review must not list it as rejected.
+#[test]
+fn a_proposal_whose_change_is_redone_is_not_listed_as_rejected() {
+    let folder = Folder::new();
+    let (mut story, mut agent, mira) = story_and_agent(&folder);
+    let id = agent.propose(&[set("Mira Castellan", "warmth", "8")]).unwrap().id;
+    story.apply_proposals(std::slice::from_ref(&id)).unwrap();
+    story.undo().unwrap();
+    story.reject_proposal(&id).unwrap();
+    story.redo().unwrap();
+    assert_eq!(warmth(&mut story, &mira), Some(8), "the agent's change stands again");
+    assert_ne!(
+        story.proposals().unwrap()[0].standing,
+        Standing::Rejected,
+        "Review lists as rejected a change that is in the story"
+    );
+}

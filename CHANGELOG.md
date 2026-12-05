@@ -233,3 +233,24 @@ This project follows [Semantic Versioning](https://semver.org/).
   Plot leaves out the dial columns that do not fit.
 - A search pasted into `/` goes to its match, and keys typed together with
   `y` are no longer lost.
+- A lock now covers what belongs to the locked object: an event's impacts
+  and what they change, who knows a fact, and the notes on an object. An
+  agent cannot add to them, change them, point them at a locked object, or
+  take them away by deleting what they belong to.
+- `u` in Review takes back the decision made there. When a later change
+  sits on top of it, such as an agent's direct write, `u` says so and
+  leaves both alone instead of undoing the later change.
+- A proposal reads as applied only while its change stands: once that
+  change is undone it waits again, and redoing it makes it applied, not
+  rejected.
+- Review names what an agent deleted, and shows an impact's change in the
+  words of the field it changes.
+- An agent's name is shown without invisible characters, and a name that
+  reads as the author's, such as "you" or "the author", is shown with
+  "agent" before it.
+- An agent's write made just after the author undid something says that
+  it started a new branch of the story's history, in the agent's reply
+  and on the author's screen, and that the undone change is kept.
+- The MCP server answers a line that is not UTF-8 with a parse error and
+  goes on serving, and a change that carries `"add": null` is not counted
+  as an add when a later change names it by `#N`.

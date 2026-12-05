@@ -266,6 +266,43 @@ impl Story {
         Ok(history::redo_path(&self.store, self.store.head()?)?.len())
     }
 
+    /// One change in the history, by its number: who made it, what it
+    /// was, and whether the story stands after it.
+    pub fn history_change(&self, seq: i64) -> Result<Option<crate::store::Change>, String> {
+        self.store.change(seq)
+    }
+
+    /// The change redo would bring back first, if there is one.
+    pub fn next_redo(&self) -> Result<Option<i64>, String> {
+        self.store.redo_from(self.store.head()?)
+    }
+
+    /// Whether undo or redo can still reach change `seq` from here: it is
+    /// behind the current change, or ahead of it on the branch visited
+    /// last. A change another program makes on top of an undone one
+    /// leaves that one on a branch of its own, reached only by `g-`.
+    /// (D-033)
+    pub fn reaches(&self, seq: i64) -> Result<bool, String> {
+        let head = self.store.head()?;
+        if history::redo_path(&self.store, head)?.contains(&seq) {
+            return Ok(true);
+        }
+        let parents: HashMap<i64, i64> = self
+            .store
+            .tree()?
+            .into_iter()
+            .map(|(seq, parent, _)| (seq, parent))
+            .collect();
+        let mut at = head;
+        while at != 0 {
+            if at == seq {
+                return Ok(true);
+            }
+            at = parents.get(&at).copied().unwrap_or(0);
+        }
+        Ok(false)
+    }
+
     /// Step to the state the story was in just before or after this one,
     /// by when it was in them, whatever branch they are on (`g-` and `g+`). Gives back
     /// what was undone and redone on the way; empty at either end.

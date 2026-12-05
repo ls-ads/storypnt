@@ -1538,6 +1538,94 @@ fn direct_on_lets_agents_write_at_once_on_this_machine_and_off_stops_them() {
     agent.close().unwrap();
 }
 
+/// `u` in Review takes back the last decision made there, and never a
+/// change an agent wrote directly after it in its place: while one sits on
+/// top, `u` says so and keeps the decision, and takes it back once it is
+/// the last change again. (interface: Review)
+#[test]
+fn u_in_review_takes_back_the_last_decision_not_a_later_agents_change() {
+    let mut session = wide_with_two_objects();
+    let mut agent = session.agent("claude-code");
+    agent.propose(&[set("Mira Castellan", "warmth", "8")]).unwrap();
+    session.app.look_for_outside_changes();
+    session.keys("5gtja");
+    assert_eq!(warmth_in(&session.path), Some(8));
+
+    // Agents may now write directly; one renames the place.
+    session.keys(":direct on\n");
+    agent
+        .propose(&[set("The Salt Stair", "name", "The Salt Steps")])
+        .unwrap();
+    session.app.look_for_outside_changes();
+
+    session.keys("u");
+    assert_eq!(warmth_in(&session.path), Some(8), "{}", session.status());
+    assert!(
+        session
+            .status()
+            .starts_with("a later change sits on top of that decision: name on The Salt Stair by claude-code"),
+        "{}",
+        session.status()
+    );
+    session.keys("1gt");
+    assert!(session.shows("The Salt Steps"), "the agent's change stands");
+
+    // Once the agent's change is undone, the decision is the last change.
+    session.keys("u5gtu");
+    assert_eq!(warmth_in(&session.path), None, "{}", session.status());
+    agent.close().unwrap();
+}
+
+/// The Draft view calls the author "you". An agent that calls itself
+/// "you" must not have its prose shown as the author's. (AGENT-005, TEXT-003)
+#[test]
+fn an_agent_calling_itself_you_is_not_shown_as_the_author() {
+    let mut stair = None;
+    let mut session = Session::made(|story| {
+        stair = Some(story.add_event_near(None, true, "The stair gives way").unwrap());
+    });
+    let stair = stair.unwrap();
+    let mut agent = session.agent("you");
+    agent.save_prose(&stair, "The stair gave way under her.").unwrap();
+    agent.close().unwrap();
+    session.app.look_for_outside_changes();
+    session.keys("3gtjj");
+    assert!(
+        session.shows("The stair gave way under her."),
+        "{:#?}",
+        session.screen()
+    );
+    assert!(
+        !session.shows("v1 · you · 6 words"),
+        "an agent's version reads as the author's:\n{}",
+        session.screen().join("\n")
+    );
+}
+
+/// Review calls the author's versions "(author)". An agent whose name is
+/// "author" behind a character that prints as nothing must not get the
+/// same words for its own, where the author decides. (AGENT-005, SAFE-002)
+#[test]
+fn review_never_shows_an_agents_version_as_the_authors() {
+    let folder = Folder::new();
+    let path = folder.file("tides.storypnt");
+    let mut story = Story::create(&path).unwrap();
+    let stair = story.add_event_near(None, true, "The stair gives way").unwrap();
+    story.save_prose(&stair, "The stair gave way.", AUTHOR, "").unwrap();
+    let mut session = Session::start(story, "tides", path, (120, 24), folder);
+    let mut agent = session.agent("\u{200B}author");
+    let saved = agent.save_prose(&stair, "It fell.").unwrap().unwrap();
+    assert!(!saved.current, "it waits behind the author's");
+    agent.close().unwrap();
+    session.app.look_for_outside_changes();
+    session.keys("5gt");
+    let screen = session.screen().join("\n");
+    assert!(
+        !screen.contains("version 1 (author) → version 2 (author)"),
+        "the agent's version reads as the author's:\n{screen}"
+    );
+}
+
 #[test]
 fn review_says_what_it_is_for_when_nothing_waits_and_lists_its_keys() {
     let mut session = Session::new();
@@ -3505,4 +3593,25 @@ fn random_keys_resizes_and_outside_deletes_never_fall_over() {
         agent.close().unwrap();
         proposer.close().unwrap();
     }
+}
+
+/// An agent writing directly while the author is a step back sets the
+/// undone change aside on a branch of its own. The author is told, as
+/// for a change of their own, or redo would seem to have lost it. (D-033)
+#[test]
+fn an_agents_write_that_starts_a_branch_is_announced() {
+    let mut session = wide_with_two_objects();
+    session.keys(":direct on\n");
+    session.keys("u");
+    let mut agent = session.agent("claude-code");
+    agent.propose(&[set("Mira Castellan", "warmth", "8")]).unwrap();
+    agent.close().unwrap();
+    assert!(session.app.look_for_outside_changes());
+    assert!(
+        session
+            .status()
+            .contains("another program's change started a new branch · the change is kept · g- reaches them"),
+        "{}",
+        session.status()
+    );
 }

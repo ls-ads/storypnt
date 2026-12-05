@@ -160,11 +160,13 @@ impl App {
     }
 
     /// `u` in Review: take back the last decision made here. A rejection
-    /// is lifted; an application is undone as any change is. With no
-    /// decision made here, `u` undoes as it does everywhere.
+    /// is lifted; an application is undone as any change is, while it is
+    /// the last change. With no decision made here, `u` undoes as it does
+    /// everywhere.
     pub(super) fn undo_decision(&mut self, times: isize) {
         match self.review.decisions.pop() {
-            None | Some(Decision::Applied(_)) => self.walk_history(times.max(1), false),
+            None => self.walk_history(times.max(1), false),
+            Some(Decision::Applied(change)) => self.undo_application(change),
             Some(Decision::Rejected(ids)) => {
                 let mut reopened = Ok(());
                 for id in &ids {
@@ -174,6 +176,37 @@ impl App {
                     self.say("waiting again");
                 }
             }
+        }
+    }
+
+    /// Take back the change that applied a decision. Undo goes in order,
+    /// so while a later change sits on top of it (an agent writing
+    /// directly, a lock) `u` here would take that back instead: it says so
+    /// and keeps the decision, to be taken back once it is the last change
+    /// again.
+    fn undo_application(&mut self, change: i64) {
+        let head = match self.story.head() {
+            Ok(head) => head,
+            Err(error) => return self.message = Some((error, true)),
+        };
+        if head == change {
+            return self.walk_history(1, false);
+        }
+        match (self.story.history_change(change), self.story.history_change(head)) {
+            (Ok(Some(decided)), _) if !decided.applied => self.say("that decision has been undone already"),
+            (Ok(_), Ok(Some(later))) => {
+                self.review.decisions.push(Decision::Applied(change));
+                self.message = Some((
+                    format!(
+                        "a later change sits on top of that decision: {} by {} · u in another view \
+                         undoes changes in order",
+                        later.label, later.who
+                    ),
+                    true,
+                ));
+            }
+            (Err(error), _) | (_, Err(error)) => self.message = Some((error, true)),
+            (Ok(_), Ok(None)) => self.say("there is nothing to undo"),
         }
     }
 

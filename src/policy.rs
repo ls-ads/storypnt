@@ -36,15 +36,42 @@ const LONGEST_NAME: usize = 40;
 /// The name an agent's changes carry: what it calls itself, on one line and
 /// cut short, and never one that could be read as the author's.
 pub fn agent_name(given: &str) -> String {
-    let name: String = crate::values::one_line(given).chars().take(LONGEST_NAME).collect();
+    let visible: String = given.chars().filter(|c| !invisible(*c)).collect();
+    let words = crate::values::one_line(&visible)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let name: String = words.chars().take(LONGEST_NAME).collect();
     let name = name.trim();
     if name.is_empty() {
         "agent".to_string()
-    } else if name.to_lowercase().starts_with(AUTHOR) {
+    } else if reads_as_the_author(name) {
         format!("agent {name}")
     } else {
         name.to_string()
     }
+}
+
+/// The author is "author" in Review and in what agents read, and "you" in
+/// Draft, so an agent may call itself neither, with or without "the".
+fn reads_as_the_author(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    let core = lower.trim_matches(|c: char| !c.is_alphanumeric());
+    let core = core.strip_prefix("the ").unwrap_or(core);
+    core.starts_with(AUTHOR) || core == "you"
+}
+
+/// Characters a terminal prints as nothing: a name is read without them,
+/// or "author" behind a zero-width space would show as the author.
+fn invisible(c: char) -> bool {
+    matches!(c,
+        '\u{00AD}' | '\u{034F}' | '\u{061C}' | '\u{115F}' | '\u{1160}' | '\u{17B4}' | '\u{17B5}'
+        | '\u{180B}'..='\u{180F}'
+        | '\u{200B}'..='\u{200F}'
+        | '\u{202A}'..='\u{202E}'
+        | '\u{2060}'..='\u{206F}'
+        | '\u{3164}' | '\u{FE00}'..='\u{FE0F}' | '\u{FEFF}' | '\u{FFA0}'
+        | '\u{E0000}'..='\u{E0FFF}')
 }
 
 /// A story as this machine's own records know it: its id, which every
@@ -218,6 +245,13 @@ impl Agent {
         }
     }
 
+    /// Set when this agent's last change started a new branch of the
+    /// history: how many changes the author had undone, now kept on the
+    /// branch it left. Said once. (D-033)
+    pub fn take_branch_notice(&mut self) -> Option<usize> {
+        self.story.take_branch_notice()
+    }
+
     /// Keep prose for a scene as a new version, marked as this agent's.
     /// `None` if it is the current version already, word for word.
     pub fn save_prose(&mut self, target: &Id, text: &str) -> Result<Option<SavedProse>, String> {
@@ -237,5 +271,13 @@ mod tests {
         assert_eq!(agent_name("Author's helper"), "agent Author's helper");
         assert_eq!(agent_name("two\nlines"), "two lines");
         assert_eq!(agent_name(&"x".repeat(100)).len(), 40);
+        // What prints as nothing is dropped before the name is read.
+        assert_eq!(agent_name("\u{200B}author"), "agent author");
+        assert_eq!(agent_name("au\u{2060}thor\u{FEFF}"), "agent author");
+        assert_eq!(agent_name("\u{200B}"), "agent");
+        // Draft calls the author "you".
+        assert_eq!(agent_name("You"), "agent You");
+        assert_eq!(agent_name("the Author"), "agent the Author");
+        assert_eq!(agent_name("young reader"), "young reader");
     }
 }

@@ -258,27 +258,72 @@ fn resolve(store: &Store, world: &World, added: &[Id], asked: &Asked) -> Result<
     }
 }
 
-/// Refuse to touch a locked object, or an impact on one: the author has
-/// asked models and agents to leave it alone. (WORLD-007)
-fn unlocked(world: &World, object: &Id) -> Result<(), String> {
-    let locked = |id: &Id| world.object(id).is_some_and(|found| found.locked);
-    if locked(object) {
-        return Err(format!(
-            "{} is locked: the author has asked models and agents to leave it alone",
-            world.name(object)
-        ));
-    }
-    let impacts = if world.is_kind(object, "impact") {
-        vec![object.clone()]
-    } else {
-        world.pointing_at("impact", "event", object)
+/// The fields by which a record belongs to other objects: an impact to its
+/// event and to what it changes, a piece of knowledge to its fact and to
+/// whoever holds it, a content note to what it is on. A lock on any of
+/// them covers the record too.
+const BELONGS_TO: [(&str, &[&str]); 3] = [
+    ("impact", &["event", "target"]),
+    ("knowledge", &["fact", "holder"]),
+    ("content_note", &["on"]),
+];
+
+/// The objects a record belongs to, by `BELONGS_TO`.
+fn owners(world: &World, record: &Id) -> Vec<Id> {
+    let Some(kind) = world.kind_of(record) else {
+        return Vec::new();
     };
-    for impact in impacts {
+    BELONGS_TO
+        .iter()
+        .filter(|(key, _)| *key == kind.key)
+        .flat_map(|(_, fields)| fields.iter().filter_map(|field| world.reference(record, field)))
+        .collect()
+}
+
+/// Whether `field` is one by which a record of this kind belongs to
+/// another object.
+fn joins_by(kind: &str, field: &str) -> bool {
+    BELONGS_TO
+        .iter()
+        .any(|(key, fields)| *key == kind && fields.contains(&field))
+}
+
+/// Refuse to touch a locked object, or anything that is part of one: a
+/// record that belongs to it, or an event whose impacts change it. A
+/// delete takes an object's records with it, so a lock on any of them,
+/// or on what they belong to, refuses the delete too. The author has
+/// asked models and agents to leave it alone. (WORLD-007)
+fn unlocked(world: &World, object: &Id, deleting: bool) -> Result<(), String> {
+    let locked = |id: &Id| world.object(id).is_some_and(|found| found.locked);
+    let refused = |id: &Id, why: &str| {
+        Err(format!(
+            "{} is locked: the author has asked models and agents to leave it alone{why}",
+            world.name(id)
+        ))
+    };
+    if locked(object) {
+        return refused(object, "");
+    }
+    for owner in owners(world, object) {
+        if locked(&owner) {
+            return refused(&owner, ", and this belongs to it");
+        }
+    }
+    for impact in world.pointing_at("impact", "event", object) {
         if let Some(on) = world.reference(&impact, "target").filter(|on| locked(on)) {
-            return Err(format!(
-                "{} is locked: the author has asked models and agents to leave it alone, and that would change how they stand",
-                world.name(&on)
-            ));
+            return refused(&on, ", and that would change how they stand");
+        }
+    }
+    if deleting {
+        for (kind_key, field_key) in super::edit::TAKEN_WITH {
+            for record in world.pointing_at(kind_key, field_key, object) {
+                if locked(&record) {
+                    return refused(&record, ", and the delete would take it too");
+                }
+                if let Some(owner) = owners(world, &record).into_iter().find(|owner| locked(owner)) {
+                    return refused(&owner, ", and the delete would take what belongs to it");
+                }
+            }
         }
     }
     Ok(())
@@ -308,18 +353,17 @@ fn make(recorder: &mut Recorder<'_>, world: &World, edit: &Edit) -> Result<(), S
             if !world.contains(&edit.object) {
                 return Ok(());
             }
-            unlocked(world, &edit.object)?;
+            unlocked(world, &edit.object, true)?;
             delete(recorder, world, &edit.object).map(|_| ())
         }
         What::Set => {
-            unlocked(world, &edit.object)?;
+            unlocked(world, &edit.object, false)?;
             let field = edit.field.as_ref().ok_or("a change to a value must name its field")?;
             let found = field_of(world, &edit.object, field, edit.side)?;
-            if let (true, Some(Value::Text(on))) = (
-                world.is_kind(&edit.object, "impact") && found.key == "target",
-                &edit.after,
-            ) {
-                unlocked(world, &Id::new(on.as_str()))?;
+            // Joining a record to a locked object would make it part of it.
+            let kind = world.kind_of(&edit.object).map_or("", |kind| kind.key.as_str());
+            if let (true, Some(Value::Text(owner))) = (joins_by(kind, &found.key), &edit.after) {
+                unlocked(world, &Id::new(owner.as_str()), false)?;
             }
             set(recorder, world, &edit.object, found, edit.side, edit.after.clone()).map(|_| ())
         }
@@ -441,22 +485,21 @@ fn run_kept(
     Ok(())
 }
 
-/// Where a kept proposal stands: an applied one whose change has been
-/// undone waits again.
+/// Where a kept proposal stands. The change that applied it decides while
+/// it stands, whatever was decided since: a proposal rejected while its
+/// change was undone is applied again when redo brings the change back.
+/// Once that change is undone, an applied proposal waits again.
 fn standing(store: &Store, row: &ProposalRow) -> Result<Standing, String> {
+    let stands = match row.change_seq {
+        Some(seq) => store.change(seq)?.is_some_and(|change| change.applied),
+        None => false,
+    };
     Ok(match row.state {
+        _ if stands => Standing::Applied,
         ProposalState::Rejected => Standing::Rejected,
         ProposalState::Waiting => Standing::Waiting,
-        ProposalState::Applied => match row.change_seq {
-            None => Standing::Applied,
-            Some(seq) => {
-                if store.change(seq)?.is_some_and(|change| change.applied) {
-                    Standing::Applied
-                } else {
-                    Standing::Waiting
-                }
-            }
-        },
+        ProposalState::Applied if row.change_seq.is_some() => Standing::Waiting,
+        ProposalState::Applied => Standing::Applied,
     })
 }
 
@@ -543,7 +586,7 @@ impl Story {
         } else {
             return Err("prose belongs to a scene, or to the event a scene tells".to_string());
         };
-        unlocked(&world, &scene)?;
+        unlocked(&world, &scene, false)?;
         if let Some((_, current)) = self.prose(&scene)?
             && current == text
         {
@@ -557,7 +600,7 @@ impl Story {
         let saved = self.change_as(
             who,
             |recorder, world| {
-                unlocked(&world, &scene)?;
+                unlocked(&world, &scene, false)?;
                 let current_field = built_in_field(&world, "scene", "current")?;
                 let current = world.text(&scene, "current").map(Id::new);
                 let store = recorder.store();
@@ -752,8 +795,16 @@ impl Story {
                 Ok((outcome, label))
             },
             |store, seq, outcome| {
+                // A proposal whose values the story held already changes
+                // nothing, so no change of its own applies it: it is tied
+                // to the change the story stands at, and waits again if
+                // that is undone, as its values may go with it.
+                let tied = match seq {
+                    Some(seq) => Some(seq),
+                    None => Some(store.head()?).filter(|head| *head > 0),
+                };
                 for id in &outcome.applied {
-                    store.decide_proposal(id, ProposalState::Applied, seq)?;
+                    store.decide_proposal(id, ProposalState::Applied, tied)?;
                 }
                 outcome.change = seq;
                 Ok(())
@@ -773,7 +824,9 @@ impl Story {
             if standing(store, &row)? != Standing::Waiting {
                 return Err("only a waiting change can be rejected".to_string());
             }
-            store.decide_proposal(id, ProposalState::Rejected, None)
+            // The undone change that applied it is kept: redo brings it
+            // back, and with it the proposal's standing as applied.
+            store.decide_proposal(id, ProposalState::Rejected, row.change_seq)
         })
     }
 
@@ -788,12 +841,13 @@ impl Story {
             if row.state != ProposalState::Rejected {
                 return Err("only a rejected change can be brought back".to_string());
             }
-            store.decide_proposal(id, ProposalState::Waiting, None)
+            store.decide_proposal(id, ProposalState::Waiting, row.change_seq)
         })
     }
 
     /// A proposal's edits in words, read against the story as it is now.
-    /// Objects the proposal adds are named from the proposal.
+    /// Objects the proposal adds are named from the proposal, and objects
+    /// deleted since from what the file keeps of them.
     fn describe(&mut self, edits: &[Edit]) -> Result<Vec<EditLine>, String> {
         let world = self.world()?;
         let adds: HashMap<&Id, String> = edits
@@ -804,12 +858,50 @@ impl Story {
                 (&edit.object, name.to_string())
             })
             .collect();
+        let mut gone: HashMap<Id, String> = HashMap::new();
+        for edit in edits {
+            if !world.contains(&edit.object)
+                && !adds.contains_key(&edit.object)
+                && let Some(name) = self.deleted_name(&world, &edit.object)?
+            {
+                gone.insert(edit.object.clone(), name);
+            }
+        }
         let name = |id: &Id| -> String {
             match adds.get(id) {
                 Some(name) => name.clone(),
                 None if world.contains(id) => world.name(id).to_string(),
-                None => "(deleted)".to_string(),
+                None => gone.get(id).cloned().unwrap_or_else(|| "(deleted)".to_string()),
             }
+        };
+        // The field an impact changes, from the story or from this
+        // proposal, which may be what makes the impact.
+        let impact_field = |impact: &Id| -> Option<&Field> {
+            world.impact_field(impact).or_else(|| {
+                edits
+                    .iter()
+                    .filter(|edit| edit.object == *impact && edit.what == What::Set)
+                    .find(|edit| {
+                        edit.field
+                            .as_ref()
+                            .and_then(|field| world.field(field))
+                            .is_some_and(|field| field.key == "field")
+                    })
+                    .and_then(|edit| edit.after.as_ref()?.text())
+                    .and_then(|id| world.field(&Id::new(id)))
+            })
+        };
+        let is_impact = |object: &Id| {
+            world.is_kind(object, "impact")
+                || edits.iter().any(|edit| {
+                    edit.what == What::Add
+                        && edit.object == *object
+                        && edit
+                            .field
+                            .as_ref()
+                            .and_then(|kind| world.kind(kind))
+                            .is_some_and(|kind| kind.key == "impact")
+                })
         };
         let mut lines = Vec::with_capacity(edits.len());
         for edit in edits {
@@ -864,6 +956,18 @@ impl Story {
                         if version {
                             return self.version_words(value);
                         }
+                        // An impact's change is kept as typed for the field
+                        // it changes. An option or a reference is read in
+                        // that field's words, as the plot reads it; a
+                        // number keeps its sign, which says it moves.
+                        if field.key == "change"
+                            && is_impact(&edit.object)
+                            && let (Some(changed), Value::Text(text)) = (impact_field(&edit.object), value)
+                            && matches!(changed.shape, Shape::Choice(_) | Shape::Ref(_) | Shape::Refs(_))
+                            && let Ok(Some(meant)) = crate::values::change_value(changed, text, &world)
+                        {
+                            return Ok(world.shown(changed, &meant));
+                        }
                         Ok(match (&field.shape, value) {
                             (Shape::Ref(_), Value::Text(id)) => name(&Id::new(id.as_str())),
                             (Shape::Refs(_), Value::Text(ids)) => crate::model::ref_ids(ids)
@@ -903,6 +1007,28 @@ impl Story {
     }
 
     /// A prose version in words: `version 3 (author)`.
+    /// What a deleted object was called. Deleting hides an object and keeps
+    /// its values, so its name can still be read: a record named by what it
+    /// joins goes by its kind. `None` for an object the file never held.
+    fn deleted_name(&self, world: &World, object: &Id) -> Result<Option<String>, String> {
+        let Some(row) = self.store.object(object)? else {
+            return Ok(None);
+        };
+        let Some(kind) = world.kind(&row.kind) else {
+            return Ok(None);
+        };
+        let Some(name_field) = world.fields(&kind.id).iter().find(|field| field.is_name) else {
+            return Ok(Some(kind.label.clone()));
+        };
+        let name = self
+            .store
+            .values_of(object)?
+            .into_iter()
+            .find(|value| value.field == name_field.id)
+            .and_then(|value| value.value.text().map(str::to_string));
+        Ok(Some(name.unwrap_or_else(|| kind.label.clone())))
+    }
+
     fn version_words(&self, value: &Value) -> Result<String, String> {
         let Some(id) = value.text() else {
             return Ok("—".to_string());

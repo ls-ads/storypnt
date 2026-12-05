@@ -301,6 +301,79 @@ fn the_server_answers_a_line_at_a_time_until_input_ends() {
     server.into_agent().close().unwrap();
 }
 
+/// One line that is not UTF-8 (a host writing in a Windows code page, say)
+/// is a parse error like any other line that is not JSON; the server
+/// answers it and goes on.
+#[test]
+fn a_line_that_is_not_utf8_gets_a_parse_error_and_the_server_goes_on() {
+    let fixture = Fixture::new();
+    let mut server = fixture.server;
+    let mut input = b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\",\"params\":{\"note\":\"caf\xe9\"}}\n".to_vec();
+    input.extend_from_slice(b"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}\n");
+    let mut output = Vec::new();
+    let served = server.serve(&input[..], &mut output);
+    let replies = String::from_utf8(output).unwrap();
+    assert!(
+        served.is_ok(),
+        "the server stopped: {served:?}; it had said {replies:?}"
+    );
+    let replies: Vec<Json> = replies
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(replies.len(), 2, "{replies:#?}");
+    assert_eq!(error_code(&replies[0]), -32700);
+    assert_eq!(replies[1]["id"], 2);
+}
+
+/// `#N` names change N. A change that says `"add": null` beside its
+/// `set` is a set (null counts as absent everywhere else), so it must not
+/// shift what a later `#N` names.
+#[test]
+fn hash_n_names_the_change_it_says_when_a_change_carries_add_null() {
+    let mut fixture = Fixture::new();
+    let said = fixture.read(
+        "propose",
+        json!({ "changes": [
+            { "add": "character", "name": "Oren Vale" },
+            { "add": null, "set": "Mira Castellan", "field": "want", "value": "the lamp" },
+            { "add": "character", "name": "Ada Voss" },
+            { "add": "character", "name": "Bram Okafor" },
+            { "set": "#3", "field": "want", "value": "the sea" },
+        ] }),
+    );
+    assert!(said.contains("\n- want on Ada Voss: — → the sea"), "{said}");
+}
+
+/// D-033: when the author has undone a change and an agent then writes,
+/// the history forks there, and the reply to the agent tells it.
+#[test]
+fn a_direct_write_that_starts_a_branch_says_so() {
+    let mut fixture = Fixture::new();
+    let key = StoryKey::of(&fixture.story, &fixture.path).unwrap();
+    Trust::at(fixture.folder.file("direct")).set_direct(&key, true).unwrap();
+    // The author changes something, then undoes it: redo could bring it back.
+    let warmth = field(&mut fixture.story, "character", "warmth");
+    let mira = fixture.mira.clone();
+    fixture
+        .story
+        .set_value(&mira, &warmth, Side::Both, Some(Value::Number(9)))
+        .unwrap();
+    fixture.story.undo().unwrap();
+    assert_eq!(fixture.story.redoable().unwrap(), 1);
+
+    let made = fixture.read(
+        "propose",
+        json!({ "changes": [{ "add": "place", "name": "The Quay" }] }),
+    );
+    assert_eq!(
+        fixture.story.redoable().unwrap(),
+        0,
+        "the agent's change started a branch"
+    );
+    assert!(made.contains("branch"), "the tool result does not say so: {made}");
+}
+
 // ---- who is asking ----
 
 #[test]

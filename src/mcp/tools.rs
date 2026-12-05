@@ -350,13 +350,33 @@ fn propose(agent: &mut Agent, args: &Json) -> Result<String, String> {
         .ok_or("changes is a list of changes")?;
     let asked = asked_for(changes)?;
     let proposed = agent.propose(&asked)?;
-    Ok(proposal_text(&proposed))
+    Ok(format!("{}{}", proposal_text(&proposed), branch_note(agent)))
+}
+
+/// What an agent is told when its change started a new branch of the
+/// history, because the author had just undone something: nothing is
+/// lost, but the author's redo no longer reaches it. (D-033)
+fn branch_note(agent: &mut Agent) -> String {
+    match agent.take_branch_notice() {
+        None => String::new(),
+        Some(1) => "\nThe author had just undone a change: this one starts a new branch of the story's \
+                    history, and the undone change is kept on the branch it left, where the author can \
+                    still reach it."
+            .to_string(),
+        Some(kept) => format!(
+            "\nThe author had just undone {kept} changes: this one starts a new branch of the story's \
+             history, and those changes are kept on the branch it left, where the author can still \
+             reach them."
+        ),
+    }
 }
 
 /// The changes as the policy takes them. `#N` names what change N adds,
 /// which the policy counts among the adds alone.
 fn asked_for(changes: &[Json]) -> Result<Vec<Asked>, String> {
-    let adds_before = |n: usize| changes[..n].iter().filter(|change| change.get("add").is_some()).count();
+    // A key given as null is a key not given, here as everywhere else.
+    let adds = |change: &Json| change.get("add").is_some_and(|add| !add.is_null());
+    let adds_before = |n: usize| changes[..n].iter().filter(|change| adds(change)).count();
     let target = |text: &str, at: usize| -> Result<Target, String> {
         let Some(number) = text.trim().strip_prefix('#') else {
             return Ok(Target::Named(text.to_string()));
@@ -365,7 +385,7 @@ fn asked_for(changes: &[Json]) -> Result<Vec<Asked>, String> {
             .parse()
             .map_err(|_| format!("change {at}: #{number} is not a change's number"))?;
         match changes.get(n.wrapping_sub(1)) {
-            Some(change) if n < at && change.get("add").is_some() => Ok(Target::New(adds_before(n - 1))),
+            Some(change) if n < at && adds(change) => Ok(Target::New(adds_before(n - 1))),
             _ => Err(format!("change {at}: #{n} names no earlier change that adds something")),
         }
     };
@@ -443,7 +463,7 @@ fn save_prose(agent: &mut Agent, args: &Json) -> Result<String, String> {
     let world = agent.world()?;
     let version = &saved.version;
     let name = world.name(&version.scene);
-    Ok(if saved.current {
+    let kept = if saved.current {
         format!(
             "Kept as version {} of {name}, {} words. It is the current version.",
             version.number, version.words
@@ -453,7 +473,8 @@ fn save_prose(agent: &mut Agent, args: &Json) -> Result<String, String> {
             "Kept as version {} of {name}, {} words. The author's own version stays current; making yours current waits in Review.",
             version.number, version.words
         )
-    })
+    };
+    Ok(format!("{kept}{}", branch_note(agent)))
 }
 
 // ---- arguments ----

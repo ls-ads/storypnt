@@ -276,6 +276,10 @@ pub struct App {
     requests: VecDeque<Request>,
     /// How many changes redo would bring back: the `↶` badge.
     redoable: usize,
+    /// The change redo would bring back first, while there is one: if
+    /// another program then writes on top of it, the author is told where
+    /// it went. (D-033)
+    redo_next: Option<i64>,
     /// The newest state version, for the top line: `state 3+`.
     state_name: Option<String>,
     /// The views not worked out again since the story last changed.
@@ -317,6 +321,7 @@ impl App {
             search: None,
             requests: VecDeque::new(),
             redoable: 0,
+            redo_next: None,
             state_name: None,
             behind: Vec::new(),
             marks: HashMap::new(),
@@ -375,6 +380,10 @@ impl App {
         self.behind = View::ALL.to_vec();
         self.catch_up()?;
         self.redoable = self.story.redoable()?;
+        self.redo_next = match self.redoable {
+            0 => None,
+            _ => self.story.next_redo()?,
+        };
         self.state_name = self.story.state_name()?;
         self.waiting = self.story.waiting()?;
         Ok(())
@@ -416,19 +425,26 @@ impl App {
         let reloaded = self.reload();
         self.check(reloaded);
         if let Some(kept) = self.story.take_branch_notice() {
-            let changes = if kept == 1 {
-                "change is".to_string()
-            } else {
-                format!("{kept} undone changes are")
-            };
-            let note = format!("new branch · the {changes} kept · g- reaches them");
-            self.message = Some(match self.message.take() {
-                Some((said, false)) => (format!("{said} · {note}"), false),
-                Some(error) => error,
-                None => (note.clone(), false),
-            });
-            self.branch_note = Some(note);
+            self.branch_started(kept, "new branch");
         }
+    }
+
+    /// Say that a change started a new branch of the history, and keep
+    /// saying it until the next key: `kept` undone changes are on the
+    /// branch it left.
+    fn branch_started(&mut self, kept: usize, what: &str) {
+        let changes = if kept == 1 {
+            "change is".to_string()
+        } else {
+            format!("{kept} undone changes are")
+        };
+        let note = format!("{what} · the {changes} kept · g- reaches them");
+        self.message = Some(match self.message.take() {
+            Some((said, false)) => (format!("{said} · {note}"), false),
+            Some(error) => error,
+            None => (note.clone(), false),
+        });
+        self.branch_note = Some(note);
     }
 
     /// Read the story again if another process has changed it since it
@@ -441,8 +457,17 @@ impl App {
     fn notice_outside_changes(&mut self) -> Option<String> {
         match self.story.changed_elsewhere() {
             Ok(true) => {
+                let undone = self.redo_next.map(|next| (next, self.redoable));
                 let reloaded = self.reload();
                 self.check(reloaded);
+                // An agent writing directly while the author is a step
+                // back sets the undone change aside, as the author's own
+                // change would: say so, or redo would seem to have lost it.
+                if let Some((next, kept)) = undone
+                    && matches!(self.story.reaches(next), Ok(false))
+                {
+                    self.branch_started(kept, "another program's change started a new branch");
+                }
                 let typed = self.typed();
                 self.pending = None;
                 self.count.clear();

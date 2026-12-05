@@ -271,6 +271,10 @@ pub(super) fn add(
     Ok((object, format!("add {} {shown}", kind.label).trim_end().to_string()))
 }
 
+/// What deleting an object takes with it: the records of each kind that
+/// point at it by that field.
+pub(super) const TAKEN_WITH: [(&str, &str); 3] = [("impact", "event"), ("content_note", "on"), ("knowledge", "fact")];
+
 /// Delete one object, and what belongs to it: an event's impacts, an event's
 /// or a scene's content notes, a fact's knowledge. Gives back its kind's
 /// label.
@@ -280,7 +284,7 @@ pub(super) fn delete(recorder: &mut Recorder<'_>, world: &World, object: &Id) ->
         return Err(format!("the {} itself cannot be deleted", kind.label));
     }
     recorder.delete(object)?;
-    for (kind_key, field_key) in [("impact", "event"), ("content_note", "on"), ("knowledge", "fact")] {
+    for (kind_key, field_key) in TAKEN_WITH {
         for owned in world.pointing_at(kind_key, field_key, object) {
             recorder.delete(&owned)?;
         }
