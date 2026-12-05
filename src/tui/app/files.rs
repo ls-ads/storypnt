@@ -1,11 +1,14 @@
-//! The working copy, as the terminal view keeps it: taken up when the story
+//! Files beside the story. The working copy, taken up when the story
 //! opens, brought into step while the author is idle, and started, moved
-//! or stopped with `:files`. (EDIT-003, EDIT-004)
+//! or stopped with `:files` (EDIT-003, EDIT-004); and the book exported
+//! with `:export` (OUT-001).
 
 use std::path::{Path, PathBuf};
 
 use super::App;
+use crate::export::{FORMATS, Format};
 use crate::policy::StoryKey;
+use crate::tools::{export_place, ready_to_write, write_export};
 use crate::workcopy::{Looked, Places, WorkingCopy};
 
 impl App {
@@ -22,6 +25,7 @@ impl App {
         let beside = path.with_file_name(format!("{stem}-manuscript"));
         let kept = places.folder(&key);
         self.places = Some((places, key, beside));
+        self.story_path = Some(path);
         let Some(folder) = kept else { return };
         match WorkingCopy::open(&mut self.story, &folder) {
             Ok((copy, looked)) => {
@@ -125,6 +129,54 @@ impl App {
                     format!("{said} · {summary}")
                 });
                 self.check(remembered);
+            }
+            Err(error) => self.message = Some((error, true)),
+        }
+    }
+}
+
+impl App {
+    /// `:export` writes the book beside the story as Markdown, from the
+    /// newest draft or one made for it if the book has changed since;
+    /// `:export FORMAT`, `:export FILE` or `:export FORMAT FILE` say how
+    /// and where. (OUT-001, TEXT-008)
+    pub(super) fn export(&mut self, rest: &str) {
+        let Some(path) = self.story_path.clone() else {
+            return self.message = Some((
+                "storypnt cannot tell where this story is kept, so it cannot tell where the book goes".to_string(),
+                true,
+            ));
+        };
+        let (first, after) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+        let (format, file) = match Format::named(first) {
+            Some(format) => (Some(format), after.trim()),
+            // One word with no ending and no folder is a format misnamed,
+            // not a file to make.
+            None if !rest.is_empty() && !rest.contains(['.', '/', '\\', ' ']) => {
+                return self.message = Some((format!("there is no format called {rest}: say {FORMATS}"), true));
+            }
+            None => (None, rest),
+        };
+        let named = (!file.is_empty()).then(|| folder_named(file, path.parent().unwrap_or(Path::new(""))));
+        // Unnamed, the format follows the file's ending, or is Markdown.
+        let format = format
+            .or_else(|| named.as_deref().and_then(Format::of_file))
+            .unwrap_or(Format::Markdown);
+        if let Err(error) = ready_to_write(named.as_deref(), format) {
+            return self.message = Some((error, true));
+        }
+        let title = self.title.clone();
+        let exported = match self.story.export(format, &title) {
+            Ok(exported) => exported,
+            Err(error) => return self.message = Some((error, true)),
+        };
+        let place = export_place(&path, named.as_deref(), &exported);
+        match write_export(&place, &exported) {
+            Ok(_) => {
+                if exported.new_draft {
+                    self.refresh();
+                }
+                self.say(exported.told(&place).join(" · "));
             }
             Err(error) => self.message = Some((error, true)),
         }

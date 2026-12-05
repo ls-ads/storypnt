@@ -133,6 +133,14 @@ This project follows [Semantic Versioning](https://semver.org/).
   under a file's old name after a rename is still taken in. storypnt
   remembers the folder on this machine, outside the story, and deletes
   nothing in it.
+- Export: `storypnt export STORY [--format FORMAT] [--out PLACE]` and
+  `:export [FORMAT] [FILE]` write the book as one Markdown file, a
+  Markdown file for each chapter, plain text, or a single HTML file. Each
+  is of a draft, made for the export unless the newest draft holds the
+  book as it stands, and carries its number. Parts and chapters become
+  headings, scenes are parted by scene breaks, and scenes with no prose
+  yet are left out and counted. A book of 500,000 words exports in about
+  55 ms.
 
 ### Changed
 

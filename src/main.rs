@@ -3,7 +3,8 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use storypnt::cli::{self, Command};
-use storypnt::tools::Story;
+use storypnt::export::{FORMATS, Format};
+use storypnt::tools::{self, Story};
 use storypnt::tui;
 
 fn main() -> ExitCode {
@@ -22,6 +23,7 @@ fn main() -> ExitCode {
         Command::Open(path) => open_story(&path),
         Command::Mcp(path) => storypnt::mcp::run(&path),
         Command::Check(path) => return check_story(&path),
+        Command::Export { story, format, out } => export_story(&story, format.as_deref(), out.as_deref()),
         Command::Usage => {
             eprintln!("{}", cli::USAGE);
             return ExitCode::FAILURE;
@@ -54,12 +56,37 @@ fn open_story(path: &Path) -> Result<(), String> {
             error
         }
     })?;
-    // The story is known on screen by its file's name, without the ending.
-    let title = path.file_stem().map_or_else(
+    tui::run(story, title_of(path), path)
+}
+
+/// A story is known by its file's name, without the ending, until it has
+/// a title of its own.
+fn title_of(path: &Path) -> String {
+    path.file_stem().map_or_else(
         || path.display().to_string(),
         |stem| stem.to_string_lossy().into_owned(),
-    );
-    tui::run(story, title, path)
+    )
+}
+
+/// Write the book as a file, from the newest draft or one made for it.
+/// (OUT-001, TEXT-008)
+fn export_story(path: &Path, format: Option<&str>, out: Option<&Path>) -> Result<(), String> {
+    let format = match (format, out) {
+        (Some(name), _) => {
+            Format::named(name).ok_or_else(|| format!("there is no format called {name}: say {FORMATS}"))?
+        }
+        (None, Some(out)) => Format::of_file(out).unwrap_or(Format::Markdown),
+        (None, None) => Format::Markdown,
+    };
+    tools::ready_to_write(out, format)?;
+    let mut story = Story::open(path)?;
+    let exported = story.export(format, &title_of(path));
+    story.close()?;
+    let exported = exported?;
+    let place = tools::export_place(path, out, &exported);
+    tools::write_export(&place, &exported)?;
+    println!("{}", exported.told(&place).join("\n"));
+    Ok(())
 }
 
 /// Print what the checks find. Finding anything is a failure, so a script

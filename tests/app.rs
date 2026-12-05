@@ -1429,6 +1429,57 @@ fn files_keeps_the_manuscript_on_disk_and_takes_in_what_is_saved_there() {
 }
 
 #[test]
+fn export_writes_the_book_beside_the_story_and_says_which_draft() {
+    let folder = Folder::new();
+    let path = folder.file("tides.storypnt");
+    let mut story = Story::create(&path).unwrap();
+    let event = story.add_event_near(None, true, "The stair gives way").unwrap();
+    story.save_prose(&event, "The stair gave way.", AUTHOR, "").unwrap();
+    let mut session = Session::start(story, "tides", path, (240, 24), folder);
+    let html = session.folder.file("tides-draft-1.html");
+
+    session.keys(":export html\n");
+    assert_eq!(
+        session.status(),
+        format!("made draft 1 and wrote it as HTML to {}", html.display())
+    );
+    assert!(
+        std::fs::read_to_string(&html)
+            .unwrap()
+            .contains("<p>The stair gave way.</p>")
+    );
+    session.keys(":drafts\n");
+    assert!(session.shows("exported as HTML"));
+    session.keys("\x1b");
+
+    // A file named with its ending says the format; the draft serves again.
+    session.keys(":export shelf/book.txt\n");
+    assert_eq!(
+        session.status(),
+        format!(
+            "there is no folder {} to write the book in",
+            session.folder.file("shelf").display()
+        )
+    );
+    std::fs::create_dir(session.folder.file("shelf")).unwrap();
+    session.keys(":export shelf/book.txt\n");
+    assert_eq!(
+        session.status(),
+        format!(
+            "wrote draft 1 as plain text to {}",
+            session.folder.file("shelf").join("book.txt").display()
+        )
+    );
+    // A word that is not a format is not taken for a file's name.
+    session.keys(":export epub\n");
+    assert_eq!(
+        session.status(),
+        "there is no format called epub: say markdown, chapters, text or html"
+    );
+    assert!(!session.folder.file("epub").exists());
+}
+
+#[test]
 fn direct_on_lets_agents_write_at_once_on_this_machine_and_off_stops_them() {
     let mut session = wide_with_two_objects();
     session.keys(":direct\n");

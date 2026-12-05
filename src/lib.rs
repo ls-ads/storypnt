@@ -28,6 +28,9 @@
 //! - `plot` — the order of events, fortune lines, how things stand after
 //!   any event and who knows what, worked out from a `World`. Pure.
 //! - `content` — content levels and the ceilings that hold them. Pure.
+//! - `export` — the book as Markdown, plain text or HTML, from a draft.
+//!   Pure.
+//! - `names` — the names storypnt gives files, from cleaned titles.
 //! - `prose` — prose as it is kept: plain text with a small part of
 //!   Markdown, read into paragraphs, quotes, verse and scene breaks. Pure.
 //! - `targets` — word targets: the author's, and the shares of a parent's
@@ -48,10 +51,12 @@ pub mod check;
 pub mod cli;
 pub mod compile;
 pub mod content;
+pub mod export;
 pub mod folders;
 pub mod history;
 pub mod mcp;
 pub mod model;
+pub mod names;
 pub mod plot;
 pub mod policy;
 pub mod prose;

@@ -26,6 +26,7 @@ use std::time::SystemTime;
 
 use crate::compile::{Book, fingerprint};
 use crate::model::Id;
+use crate::names::file_title;
 use crate::plot::{self, Slot};
 use crate::policy::StoryKey;
 use crate::tools::{AUTHOR, Story};
@@ -36,9 +37,6 @@ pub const MANIFEST: &str = ".storypnt-copy";
 
 /// The first line of the record, naming its format.
 const HEADER: &str = "storypnt working copy 1";
-
-/// The longest a cleaned title runs in a file's name.
-const LONGEST_TITLE: usize = 40;
 
 /// When a file was last changed, and its length.
 type Stat = (Option<SystemTime>, u64);
@@ -590,29 +588,9 @@ fn file_names(world: &World, scenes: &[Slot]) -> Vec<String> {
         .zip(numbers)
         .map(|(slot, (chapter, n))| {
             let title = slot.id().map_or("", |id| world.name(id));
-            format!("{chapter:0chapter_width$}.{n:0scene_width$}-{}.md", clean(title))
+            format!("{chapter:0chapter_width$}.{n:0scene_width$}-{}.md", file_title(title))
         })
         .collect()
-}
-
-/// A title as part of a file name: lower-case letters and digits, with a
-/// hyphen for each run of anything else, cut short. (SAFE-008)
-fn clean(title: &str) -> String {
-    let mut cleaned = String::new();
-    for c in title.chars() {
-        if c.is_ascii_alphanumeric() {
-            cleaned.push(c.to_ascii_lowercase());
-        } else if c != '\'' && c != '’' && !cleaned.is_empty() && !cleaned.ends_with('-') {
-            cleaned.push('-');
-        }
-    }
-    let cut: String = cleaned.chars().take(LONGEST_TITLE).collect();
-    let cut = cut.trim_matches('-');
-    if cut.is_empty() {
-        "scene".to_string()
-    } else {
-        cut.to_string()
-    }
 }
 
 /// Whether `name` is one storypnt could have made for a scene's file.
@@ -681,16 +659,6 @@ impl Places {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_title_is_cleaned_to_letters_digits_and_hyphens() {
-        assert_eq!(clean("Ada's Letter"), "adas-letter");
-        assert_eq!(clean("../../etc/passwd"), "etc-passwd");
-        assert_eq!(clean("C:\\Windows\\System32"), "c-windows-system32");
-        assert_eq!(clean("Café — au lait!"), "caf-au-lait");
-        assert_eq!(clean("…"), "scene");
-        assert_eq!(clean(&"long ".repeat(20)).len(), 39);
-    }
 
     #[test]
     fn only_names_storypnt_makes_are_its_own() {

@@ -16,6 +16,7 @@
 mod check;
 mod define;
 mod edit;
+mod export;
 mod order;
 mod proposals;
 mod versions;
@@ -33,6 +34,7 @@ pub use crate::history::{Branch, Receipt, Touched};
 pub use crate::store::{DraftRow, VersionRow};
 pub use check::Checked;
 pub use define::DefinitionTarget;
+pub use export::{Exported, Files, export_place, ready_to_write, write_export};
 pub use order::Order;
 pub use proposals::{Applied, Asked, EditLine, Proposal, Proposed, SavedProse, Standing, Target};
 pub use versions::{Difference, SceneLine, StateVersion, count_words};

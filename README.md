@@ -18,6 +18,7 @@ Build it (see below), then:
 storypnt new mybook               # makes mybook.storypnt
 storypnt mybook.storypnt          # opens it
 storypnt check mybook.storypnt    # lists what the plan and drafts get wrong
+storypnt export mybook.storypnt   # writes the book beside it, as Markdown
 ```
 
 There are four views, World, Plot, Draft and Review, and `gt` goes round
@@ -63,6 +64,14 @@ them. Review is view 5: 4 is kept for the view that will run models.
   scene both changed, the file's text is kept as a version beside the
   current one, for you to choose with `v`. `:files DIR` uses another
   folder, `:files off` stops, and storypnt deletes nothing there.
+- **Books out.** `:export`, or `storypnt export`, writes the book as one
+  Markdown file, a Markdown file for each chapter, plain text, or a single
+  HTML file to read in a browser. Parts and chapters become headings and
+  scenes are parted by scene breaks. Every export is of a numbered draft,
+  made for it unless the newest draft already holds the book as it
+  stands, and the file names it; with no place given it goes beside the
+  story as `mybook-draft-3.md`. The Markdown is written for Pandoc, for
+  formats storypnt does not make yet.
 - **Versions.** Each scene keeps every version of itself (`v`).
   `:version` names the state the story is in and `:compare` shows what
   changed since; `:draft` keeps the whole book as it stands.

@@ -283,6 +283,54 @@ fn check_prints_its_findings_and_fails_only_when_it_finds_something() {
     assert_eq!(folder.names(), vec!["tides.storypnt"]);
 }
 
+/// `export` writes the newest draft beside the story, named for it, and
+/// makes the draft first if the book has changed; a format and a place can
+/// be named. (OUT-001, TEXT-008)
+#[test]
+fn export_writes_the_book_beside_the_story_named_for_its_draft() {
+    let folder = Folder::new();
+    let path = folder.file("tides.storypnt");
+    let mut story = storypnt::tools::Story::create(&path).unwrap();
+    let event = story.add_event_near(None, true, "The stair gives way").unwrap();
+    story
+        .save_prose(&event, "The stair gave *way*.", storypnt::tools::AUTHOR, "")
+        .unwrap();
+    story.close().unwrap();
+
+    let first = storypnt_in(folder.path(), &["export", "tides.storypnt"]);
+    assert_eq!(first.status.code(), Some(0), "{}", text(&first.stderr));
+    assert_eq!(
+        text(&first.stdout),
+        "made draft 1 and wrote it as Markdown to tides-draft-1.md\n"
+    );
+    let markdown = std::fs::read_to_string(folder.file("tides-draft-1.md")).unwrap();
+    assert!(markdown.ends_with("\nThe stair gave *way*.\n"), "{markdown}");
+
+    let html = storypnt_in(folder.path(), &["export", "tides.storypnt", "--out", "book.html"]);
+    assert_eq!(text(&html.stdout), "wrote draft 1 as HTML to book.html\n");
+    let book = std::fs::read_to_string(folder.file("book.html")).unwrap();
+    assert!(book.contains("<p>The stair gave <em>way</em>.</p>"), "{book}");
+
+    let chapters = storypnt_in(folder.path(), &["export", "--format", "chapters", "tides.storypnt"]);
+    assert_eq!(
+        text(&chapters.stdout),
+        "wrote draft 1 as Markdown by chapter to tides-draft-1 (1 file)\n"
+    );
+    assert_eq!(
+        folder.names(),
+        vec!["book.html", "tides-draft-1", "tides-draft-1.md", "tides.storypnt"]
+    );
+
+    let unknown = storypnt_in(folder.path(), &["export", "tides.storypnt", "--format", "epub"]);
+    assert_eq!(unknown.status.code(), Some(1));
+    assert_eq!(
+        text(&unknown.stderr),
+        "storypnt: there is no format called epub: say markdown, chapters, text or html\n"
+    );
+    let bare = storypnt(&["export"]);
+    assert_eq!(bare.status.code(), Some(1), "export needs a story");
+}
+
 #[test]
 fn check_on_a_story_that_is_not_there_makes_nothing() {
     let folder = Folder::new();

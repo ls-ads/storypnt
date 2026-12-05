@@ -246,6 +246,9 @@ pub struct App {
     /// Where this machine remembers the working copy's folder, the story as
     /// it knows it, and the folder `:files` uses when given none.
     places: Option<(Places, StoryKey, PathBuf)>,
+    /// Where the story file is, for what is written beside it: the working
+    /// copy and exports.
+    story_path: Option<PathBuf>,
     prompt: Option<Prompt>,
     picker: Option<(Picker, Goal)>,
     overlay: Option<Overlay>,
@@ -291,6 +294,7 @@ impl App {
             trust: None,
             working_copy: None,
             places: None,
+            story_path: None,
             story,
             world,
             title,
@@ -1370,6 +1374,7 @@ Everywhere
   ma  'a           mark what is under the cursor as a; go back to it
   :                a command: :version :versions :compare :draft :drafts
                    :branches :kind :define :knows :content :files
+                   :export
   ?                this list
   q                quit; every change is already saved";
 

@@ -19,6 +19,7 @@ use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 use storypnt::compile::Book as Briefs;
+use storypnt::export::Format;
 use storypnt::model::{Id, Side, Value};
 use storypnt::tools::{AUTHOR, Story};
 use storypnt::tui::App;
@@ -250,6 +251,13 @@ fn a_story_of_2000_objects_and_500000_words_stays_quick() {
     }
     assert_eq!(book.scenes().len(), CHAPTERS * EVENTS_PER_CHAPTER);
     within("every brief of the book", started.elapsed(), Duration::from_secs(1));
+
+    // OUT-001: the whole book set out as one HTML file, its draft made
+    // first. Done on the loop's thread, so it must not be felt as a wait.
+    let started = Instant::now();
+    let exported = story.export(Format::Html, "big").unwrap();
+    assert_eq!(exported.unwritten, 0);
+    within("export the book as HTML", started.elapsed(), Duration::from_millis(500));
     story.close().unwrap();
 
     // PERF-001: from opening the file to the first screen drawn.

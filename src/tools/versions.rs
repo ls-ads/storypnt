@@ -364,9 +364,21 @@ impl Story {
     /// Make a numbered version of the whole book: the current version of
     /// every scene that has one. (D-029, TEXT-008)
     pub fn make_draft(&mut self, label: &str) -> Result<i64, String> {
+        self.draft(label, false).map(|(number, _)| number)
+    }
+
+    /// The draft an export is of: the newest, if it holds the book as it
+    /// stands (the same version of every scene, from the same state
+    /// version), so exporting twice makes one draft; otherwise one made now.
+    /// Gives back its number, and whether it was made. (TEXT-008)
+    pub fn draft_for_export(&mut self, label: &str) -> Result<(i64, bool), String> {
+        self.draft(label, true)
+    }
+
+    fn draft(&mut self, label: &str, reuse: bool) -> Result<(i64, bool), String> {
         let label = crate::values::one_line(label);
         let cached = self.cache.clone();
-        let (number, read) = self.store.transaction(|store| {
+        let (made, read) = self.store.transaction(|store| {
             // Read with the write lock held, so the draft is the book as the
             // file has it, whatever another process wrote a moment ago.
             let (world, read) = super::world_under_lock(store, cached)?;
@@ -385,13 +397,19 @@ impl Story {
                     scenes.push((scene.id.clone(), current));
                 }
             }
+            if reuse && let Some(newest) = store.drafts()?.last() {
+                let held: HashSet<(Id, Id)> = store.draft_scenes(newest.number)?.into_iter().collect();
+                if newest.state_version == state_version && held == scenes.iter().cloned().collect() {
+                    return Ok(((newest.number, false), read));
+                }
+            }
             let number = store.insert_draft(&label, state_version, words, cost, &scenes)?;
-            Ok((number, read))
+            Ok(((number, true), read))
         })?;
         if let Some(read) = read {
             self.cache = Some(read);
         }
-        Ok(number)
+        Ok(made)
     }
 
     pub fn drafts(&self) -> Result<Vec<DraftRow>, String> {

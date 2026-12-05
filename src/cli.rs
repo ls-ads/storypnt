@@ -14,6 +14,8 @@ Usage:
   storypnt STORY          open a story
   storypnt new STORY      make a new, empty story file
   storypnt check STORY    check the plan and the drafts against the story
+  storypnt export STORY [--format FORMAT] [--out PLACE]
+                          write the book as markdown, chapters, text or html
   storypnt mcp STORY      serve the story to an agent over MCP, on stdio
   storypnt --help         show this help
   storypnt --version      show the version
@@ -24,6 +26,12 @@ quitting. Inside, press ? for the keys.
 
 check prints what it finds and changes nothing; it exits with 1 when it
 finds anything, so a script can stop on it.
+
+export writes the newest draft of the book, or makes one if the book has
+changed since, so every file can be traced to a draft. Without --out the
+file goes beside the story, named for it and the draft; the format, when
+not named, follows the ending of --out, or else is markdown. chapters is a
+folder with a Markdown file for each chapter.
 
 A story file whose name is a command word or starts with a dash is opened
 with its folder in front: storypnt ./new";
@@ -48,6 +56,13 @@ pub enum Command {
     /// `check STORY`: check the plan and every draft, and print what was
     /// found. (CHECK-001, CHECK-002, CHECK-005)
     Check(PathBuf),
+    /// `export STORY [--format FORMAT] [--out PLACE]`: write the book as a
+    /// file. The format is checked when it is used. (OUT-001)
+    Export {
+        story: PathBuf,
+        format: Option<String>,
+        out: Option<PathBuf>,
+    },
     /// Anything else, or nothing at all: print the usage as an error.
     Usage,
 }
@@ -62,6 +77,7 @@ pub fn parse(args: &[OsString]) -> Command {
         [word, target] if word == "new" && !is_flag(target) => Command::New(new_story_path(target)),
         [word, target] if word == "mcp" && !is_flag(target) => Command::Mcp(PathBuf::from(target)),
         [word, target] if word == "check" && !is_flag(target) => Command::Check(PathBuf::from(target)),
+        [word, rest @ ..] if word == "export" => parse_export(rest),
         [target] if !is_command(target) && !is_flag(target) => Command::Open(PathBuf::from(target)),
         _ => Command::Usage,
     }
@@ -70,7 +86,33 @@ pub fn parse(args: &[OsString]) -> Command {
 /// A word that names a command, so a story by that name is opened as
 /// `./new`, as the usage says.
 fn is_command(arg: &OsStr) -> bool {
-    arg == "new" || arg == "mcp" || arg == "check"
+    arg == "new" || arg == "mcp" || arg == "check" || arg == "export"
+}
+
+/// What follows `export`: the story, and the format and the place in any
+/// order after it.
+fn parse_export(args: &[OsString]) -> Command {
+    let mut story = None;
+    let mut format = None;
+    let mut out = None;
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        if arg == "--format" || arg == "-f" {
+            let Some(name) = args.next() else { return Command::Usage };
+            format = Some(name.to_string_lossy().into_owned());
+        } else if arg == "--out" || arg == "-o" {
+            let Some(path) = args.next() else { return Command::Usage };
+            out = Some(PathBuf::from(path));
+        } else if is_flag(arg) || story.is_some() {
+            return Command::Usage;
+        } else {
+            story = Some(PathBuf::from(arg));
+        }
+    }
+    match story {
+        Some(story) => Command::Export { story, format, out },
+        None => Command::Usage,
+    }
 }
 
 fn is_flag(arg: &OsStr) -> bool {
@@ -125,6 +167,30 @@ mod tests {
     fn version_has_a_long_and_a_short_flag() {
         assert_eq!(parsed(&["--version"]), Command::Version);
         assert_eq!(parsed(&["-V"]), Command::Version);
+    }
+
+    #[test]
+    fn export_takes_its_format_and_place_in_any_order_after_the_story() {
+        let export = |story: &str, format: Option<&str>, out: Option<&str>| Command::Export {
+            story: PathBuf::from(story),
+            format: format.map(str::to_string),
+            out: out.map(PathBuf::from),
+        };
+        assert_eq!(parsed(&["export", "tides"]), export("tides", None, None));
+        assert_eq!(
+            parsed(&["export", "tides", "--out", "b.html", "-f", "text"]),
+            export("tides", Some("text"), Some("b.html"))
+        );
+        assert_eq!(
+            parsed(&["export", "--format", "html", "tides"]),
+            export("tides", Some("html"), None)
+        );
+        assert_eq!(parsed(&["export"]), Command::Usage);
+        assert_eq!(parsed(&["export", "tides", "--out"]), Command::Usage);
+        assert_eq!(parsed(&["export", "tides", "other"]), Command::Usage);
+        assert_eq!(parsed(&["export", "tides", "--verbose"]), Command::Usage);
+        // A story called `export` is opened with its folder in front.
+        assert_eq!(parsed(&["./export"]), Command::Open(PathBuf::from("./export")));
     }
 
     #[test]
