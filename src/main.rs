@@ -100,7 +100,7 @@ fn export_story(path: &Path, format: Option<&str>, out: Option<&Path>) -> Result
     };
     tools::ready_to_write(out, format)?;
     let mut story = Story::open(path)?;
-    let exported = story.export(format, &title_of(path));
+    let exported = story.export(format, &title_of(path), Some(path));
     story.close()?;
     let exported = exported?;
     let place = tools::export_place(path, out, &exported);

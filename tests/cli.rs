@@ -323,11 +323,11 @@ fn export_writes_the_book_beside_the_story_named_for_its_draft() {
         vec!["book.html", "tides-draft-1", "tides-draft-1.md", "tides.storypnt"]
     );
 
-    let unknown = storypnt_in(folder.path(), &["export", "tides.storypnt", "--format", "epub"]);
+    let unknown = storypnt_in(folder.path(), &["export", "tides.storypnt", "--format", "pdf"]);
     assert_eq!(unknown.status.code(), Some(1));
     assert_eq!(
         text(&unknown.stderr),
-        "storypnt: there is no format called epub: say markdown, chapters, text or html\n"
+        "storypnt: there is no format called pdf: say markdown, chapters, text, html, epub or kindle\n"
     );
     let bare = storypnt(&["export"]);
     assert_eq!(bare.status.code(), Some(1), "export needs a story");

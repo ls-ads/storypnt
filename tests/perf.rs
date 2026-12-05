@@ -255,7 +255,7 @@ fn a_story_of_2000_objects_and_500000_words_stays_quick() {
     // OUT-001: the whole book set out as one HTML file, its draft made
     // first. Done on the loop's thread, so it must not be felt as a wait.
     let started = Instant::now();
-    let exported = story.export(Format::Html, "big").unwrap();
+    let exported = story.export(Format::Html, "big", None).unwrap();
     assert_eq!(exported.unwritten, 0);
     within("export the book as HTML", started.elapsed(), Duration::from_millis(500));
 

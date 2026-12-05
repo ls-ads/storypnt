@@ -2,7 +2,7 @@
 //! from the story's publishing sheet (OUT-005); the language it is written
 //! in; and the content notes a reader may be shown (OUT-011).
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::model::Id;
 use crate::world::World;
@@ -48,11 +48,14 @@ pub enum NotesAt {
     Nowhere,
 }
 
-/// A topic the book's content notes name, and the most it is shown.
+/// A topic the book's content notes name, how far the book goes with it
+/// at most, and the chapters that hold it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BookNote {
     pub topic: String,
     pub shown: Option<String>,
+    /// Each chapter's place among the chapters set out, from 0.
+    pub chapters: Vec<usize>,
 }
 
 impl Details {
@@ -250,7 +253,7 @@ fn language_tag(spelling: &str) -> Option<String> {
 
 /// Whether `text` is written as a language tag: two or three letters,
 /// then any parts after hyphens (`en`, `en-GB`, `es-419`, `zh-Hant`).
-fn is_tag(text: &str) -> bool {
+pub(super) fn is_tag(text: &str) -> bool {
     let mut parts = text.split('-');
     let first = parts.next().unwrap_or_default();
     (2..=3).contains(&first.len())
@@ -258,41 +261,82 @@ fn is_tag(text: &str) -> bool {
         && parts.all(|part| (2..=8).contains(&part.len()) && part.chars().all(|c| c.is_ascii_alphanumeric()))
 }
 
-/// The topics the content notes on what the book sets out name, each once
-/// with the most it is shown, in alphabetical order. `set_out` holds the
-/// scenes and events of every scene that is in the book.
-pub fn book_notes(world: &World, set_out: &HashSet<Id>) -> Vec<BookNote> {
+/// The topics the content notes on what the book sets out name, each once,
+/// with how far it is shown at most and the chapters that hold it, in
+/// alphabetical order. `set_out` holds the scenes and events of every scene that is in
+/// the book, each with its chapter's place among the chapters set out.
+pub fn book_notes(world: &World, set_out: &HashMap<Id, usize>) -> Vec<BookNote> {
     let strength = |shown: Option<&str>| match shown {
         Some("in detail") => 3,
         Some("on the page") => 2,
         Some("only mentioned") => 1,
         _ => 0,
     };
-    let mut topics: BTreeMap<String, Option<&str>> = BTreeMap::new();
+    let mut topics: BTreeMap<String, (Option<&str>, BTreeSet<usize>)> = BTreeMap::new();
     for note in world.objects_of_key("content_note") {
         let Some(topic) = world.reference(&note.id, "topic") else {
             continue;
         };
-        if !world.reference(&note.id, "on").is_some_and(|on| set_out.contains(&on)) {
+        let Some(chapter) = world.reference(&note.id, "on").and_then(|on| set_out.get(&on)) else {
             continue;
-        }
+        };
         let name = world.name(&topic).trim().to_string();
         if name.is_empty() {
             continue;
         }
         let shown = world.choice(&note.id, "shown");
-        let most = topics.entry(name).or_insert(shown);
+        let (most, chapters) = topics.entry(name).or_insert((shown, BTreeSet::new()));
         if strength(shown) > strength(*most) {
             *most = shown;
         }
+        chapters.insert(*chapter);
     }
     topics
         .into_iter()
-        .map(|(topic, shown)| BookNote {
+        .map(|(topic, (shown, chapters))| BookNote {
             topic,
             shown: shown.map(str::to_string),
+            chapters: chapters.into_iter().collect(),
         })
         .collect()
+}
+
+/// The UUID an ebook with no ISBN is known by: made from the random ids
+/// of the story's own sheet and its publishing sheet, so it is the same
+/// at every export of the story and no other story's. (OUT-005)
+pub fn book_uuid(world: &World) -> String {
+    let story = world.story().map(|story| story.id.to_string()).unwrap_or_default();
+    let sheet = world
+        .objects_of_key("publishing")
+        .first()
+        .map(|sheet| sheet.id.to_string())
+        .unwrap_or_default();
+    let seed = format!("{story}{sheet}");
+    let mut bytes = [0u8; 16];
+    let hex: Vec<u8> = (0..seed.len() / 2)
+        .filter_map(|at| seed.get(at * 2..at * 2 + 2))
+        .filter_map(|pair| u8::from_str_radix(pair, 16).ok())
+        .collect();
+    if hex.len() == 16 && seed.len() == 32 {
+        bytes.copy_from_slice(&hex);
+    } else {
+        // Ids storypnt did not make as hex are folded in instead.
+        for (at, byte) in seed.bytes().enumerate() {
+            bytes[at % 16] = bytes[at % 16].rotate_left(3) ^ byte;
+        }
+    }
+    // Marked as a random UUID: version 4, and the variant of RFC 4122.
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..]
+    )
 }
 
 /// Whether `isbn` is an ISBN whose check digit is right: thirteen digits,

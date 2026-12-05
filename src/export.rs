@@ -1,5 +1,6 @@
 //! Books out: the manuscript as one Markdown file, a Markdown file for each
-//! chapter, plain text, or a single HTML file. (OUT-001)
+//! chapter, plain text, a single HTML file (OUT-001), or an EPUB ebook
+//! (OUT-002), for Kindle or for any other store (OUT-009).
 //!
 //! Pure, as `compile` is: it is given the story and each scene's text, and
 //! gives back the text of the files. `tools` makes the draft that every
@@ -14,7 +15,7 @@
 //! (TEXT-007) and written in each format's own terms, so what is markup in
 //! storypnt is markup in the file, and what is not stays text.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::path::Path;
 
 use crate::compile::Book;
@@ -24,14 +25,17 @@ use crate::plot;
 use crate::prose::{self, Block, Span};
 use crate::world::{UNNAMED, World};
 
+pub mod cover;
 pub mod details;
+pub mod epub;
 pub mod typography;
+pub mod xml;
 
 use details::{BookNote, Details};
 use typography::Marks;
 
 /// The formats, by the names the author gives them.
-pub const FORMATS: &str = "markdown, chapters, text or html";
+pub const FORMATS: &str = "markdown, chapters, text, html, epub or kindle";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
@@ -43,6 +47,10 @@ pub enum Format {
     Text,
     /// One HTML file, needing nothing beside it.
     Html,
+    /// An EPUB ebook, for any reader and every store but Amazon's.
+    Epub,
+    /// An EPUB ebook as Kindle Direct Publishing takes it.
+    Kindle,
 }
 
 impl Format {
@@ -52,6 +60,8 @@ impl Format {
             "chapters" => Some(Format::Chapters),
             "text" | "txt" => Some(Format::Text),
             "html" | "htm" => Some(Format::Html),
+            "epub" => Some(Format::Epub),
+            "kindle" | "kdp" => Some(Format::Kindle),
             _ => None,
         }
     }
@@ -63,6 +73,7 @@ impl Format {
             "md" | "markdown" => Some(Format::Markdown),
             "txt" | "text" => Some(Format::Text),
             "html" | "htm" => Some(Format::Html),
+            "epub" => Some(Format::Epub),
             _ => None,
         }
     }
@@ -74,6 +85,17 @@ impl Format {
             Format::Chapters => "Markdown by chapter",
             Format::Text => "plain text",
             Format::Html => "HTML",
+            Format::Epub => "EPUB",
+            Format::Kindle => "EPUB for Kindle",
+        }
+    }
+
+    /// The format a file of this one is known as when it is read back: an
+    /// EPUB for Kindle is an EPUB.
+    pub fn read_back_as(self) -> Format {
+        match self {
+            Format::Kindle => Format::Epub,
+            format => format,
         }
     }
 
@@ -84,7 +106,13 @@ impl Format {
             Format::Chapters => None,
             Format::Text => Some("txt"),
             Format::Html => Some("html"),
+            Format::Epub | Format::Kindle => Some("epub"),
         }
+    }
+
+    /// Whether it is an ebook, which takes a cover.
+    pub fn is_ebook(self) -> bool {
+        matches!(self, Format::Epub | Format::Kindle)
     }
 }
 
@@ -114,6 +142,17 @@ pub fn written_as(head: &str) -> Option<Format> {
     lines.next().filter(|line| is_stamp(line)).map(|_| Format::Text)
 }
 
+/// The format of an archive storypnt wrote, read from its first few
+/// thousand bytes, or `None` for any other file. An EPUB begins with its
+/// `mimetype`, and storypnt's mark is first in the package that follows.
+pub fn packed_as(head: &[u8]) -> Option<Format> {
+    let holds = |mark: &[u8]| head.windows(mark.len()).any(|window| window == mark);
+    let epub = head.starts_with(b"PK\x03\x04")
+        && head.get(30..58) == Some(b"mimetypeapplication/epub+zip".as_slice())
+        && holds(epub::MARK.as_bytes());
+    epub.then_some(Format::Epub)
+}
+
 /// Whether `line` is a draft's stamp in full, "draft 3 · state 14", as
 /// every draft made since drafts recorded their state is stamped. The
 /// shorter "draft 3" is not taken as one: an author's own draft may well
@@ -131,6 +170,12 @@ pub struct Manuscript {
     pub title: String,
     /// Which draft this is, and of which state: "draft 3 · state 14".
     pub stamp: String,
+    /// When the draft was made, in seconds since 1970: the date a file
+    /// that carries one is given, so a draft always makes the same file.
+    pub made: i64,
+    /// The UUID an ebook with no ISBN is known by, the same at every
+    /// export of the story.
+    pub uuid: String,
     /// The language, as a BCP 47 tag, when storypnt can name it.
     pub lang: Option<String>,
     /// The publishing details, from the story's publishing sheet.
@@ -157,15 +202,18 @@ pub struct Chapter {
 }
 
 impl Manuscript {
-    /// The book set out from the story. `prose` holds each scene's text in
-    /// reading order, as `compile::Book` has the scenes.
-    pub fn new(world: &World, title: &str, stamp: &str, prose: &[Option<String>]) -> Manuscript {
+    /// The book set out from the story, of the draft stamped `stamp` and
+    /// made at `made`. `prose` holds each scene's text in reading order, as
+    /// `compile::Book` has the scenes.
+    pub fn new(world: &World, title: &str, stamp: &str, made: i64, prose: &[Option<String>]) -> Manuscript {
         let book = Book::new(world);
         let part_order = plot::parts(world);
         let chapter_order = plot::chapters(world);
         let mut manuscript = Manuscript {
             title: title.to_string(),
             stamp: stamp.to_string(),
+            made,
+            uuid: details::book_uuid(world),
             lang: details::lang_of(world),
             details: Details::of(world),
             notes: Vec::new(),
@@ -175,16 +223,16 @@ impl Manuscript {
         // Where the last scene set out was: its part and its chapter.
         let mut last: Option<(Option<Id>, Option<Id>)> = None;
         // The scenes and events set out, whose content notes the book's
-        // readers may be shown.
-        let mut set_out = HashSet::new();
+        // readers may be shown, each with the place of its chapter among
+        // those set out.
+        let mut set_out = HashMap::new();
+        let mut chapters: usize = 0;
         for (slot, text) in book.scenes().iter().zip(prose) {
             let blocks = text.as_deref().map(scene_blocks).unwrap_or_default();
             if blocks.is_empty() {
                 manuscript.unwritten += 1;
                 continue;
             }
-            set_out.extend(slot.scene.iter().cloned());
-            set_out.extend(slot.events.iter().cloned());
             let chapter = slot.chapter.clone();
             let part = chapter.as_ref().and_then(|chapter| world.reference(chapter, "part"));
             let here = (part.clone(), chapter.clone());
@@ -204,8 +252,12 @@ impl Manuscript {
                         name,
                         scenes: Vec::new(),
                     });
+                    chapters += 1;
                 }
                 last = Some(here);
+            }
+            for id in slot.scene.iter().chain(&slot.events) {
+                set_out.insert(id.clone(), chapters.saturating_sub(1));
             }
             if let Some(chapter) = manuscript.parts.last_mut().and_then(|part| part.chapters.last_mut()) {
                 chapter.scenes.push(blocks);
@@ -234,6 +286,9 @@ impl Manuscript {
         details.dedication = lines(&self.details.dedication);
         details.acknowledgements = lines(&self.details.acknowledgements);
         details.about = lines(&self.details.about);
+        for note in &mut set.notes {
+            note.topic = line(&note.topic);
+        }
         for part in &mut set.parts {
             part.name = part.name.as_deref().map(line);
             for chapter in &mut part.chapters {
@@ -356,11 +411,35 @@ pub fn markdown_chapters(book: &Manuscript) -> Vec<(String, String)> {
 }
 
 /// The pieces as Markdown, under a metadata block that Pandoc reads: the
-/// title, the language, and the draft. Each file carries its draft, so it
-/// can be traced back on its own.
+/// title, the language, what the publishing sheet gives (OUT-005), and the
+/// draft. Each file carries its draft, so it can be traced back on its own.
 fn render_markdown(book: &Manuscript, pieces: &[Piece]) -> String {
+    let details = &book.details;
     let mut out = String::from("---\n");
-    out.push_str(&format!("title: {}\n", yaml_string(&markdown_inline(&book.title))));
+    let mut field = |key: &str, text: &str| out.push_str(&format!("{key}: {}\n", yaml_string(&markdown_inline(text))));
+    field("title", &book.title);
+    let fields = [
+        ("subtitle", &details.subtitle),
+        ("author", &details.author),
+        ("publisher", &details.publisher),
+        ("rights", &details.rights),
+        ("description", &details.description),
+        ("belongs-to-collection", &details.series),
+    ];
+    for (key, text) in fields {
+        if let Some(text) = text {
+            field(key, text);
+        }
+    }
+    if let (Some(_), Some(number)) = (&details.series, details.series_number) {
+        out.push_str(&format!("group-position: {number}\n"));
+    }
+    for (key, list) in [("subject", &details.categories), ("keywords", &details.keywords)] {
+        if !list.is_empty() {
+            let items: Vec<String> = list.iter().map(|item| yaml_string(&markdown_inline(item))).collect();
+            out.push_str(&format!("{key}: [{}]\n", items.join(", ")));
+        }
+    }
     if let Some(lang) = &book.lang {
         out.push_str(&format!("lang: {lang}\n"));
     }
@@ -574,6 +653,24 @@ pub fn html(book: &Manuscript) -> String {
         "<meta name=\"storypnt\" content=\"{}\">\n",
         escape_html(&book.stamp)
     ));
+    let details = &book.details;
+    let keywords = details.keywords.join(", ");
+    let named = [
+        ("author", details.author.as_deref()),
+        ("description", details.description.as_deref()),
+        (
+            "keywords",
+            Some(keywords.as_str()).filter(|keywords| !keywords.is_empty()),
+        ),
+    ];
+    for (name, content) in named {
+        if let Some(content) = content {
+            out.push_str(&format!(
+                "<meta name=\"{name}\" content=\"{}\">\n",
+                escape_html(content)
+            ));
+        }
+    }
     out.push_str(&format!("<title>{}</title>\n", escape_html(&book.title)));
     out.push_str(STYLE);
     out.push_str("</head>\n<body>\n");
@@ -745,8 +842,11 @@ mod tests {
     fn a_format_is_known_by_its_name_or_its_files_ending() {
         assert_eq!(Format::named("Markdown"), Some(Format::Markdown));
         assert_eq!(Format::named("txt"), Some(Format::Text));
-        assert_eq!(Format::named("epub"), None);
+        assert_eq!(Format::named("pdf"), None);
+        assert_eq!(Format::named("EPUB"), Some(Format::Epub));
+        assert_eq!(Format::named("kdp"), Some(Format::Kindle));
         assert_eq!(Format::of_file(Path::new("book.HTML")), Some(Format::Html));
+        assert_eq!(Format::of_file(Path::new("book.epub")), Some(Format::Epub));
         assert_eq!(Format::of_file(Path::new("book")), None);
     }
 

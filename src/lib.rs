@@ -38,7 +38,8 @@
 //!   Pure.
 //! - `dump` — a whole story as one plain text file, and the reading of it
 //!   back: the format of `storypnt dump` and `storypnt load`. Pure.
-//! - `export` — the book as Markdown, plain text or HTML, from a draft.
+//! - `export` — the book as Markdown, plain text, HTML or an ebook, from a
+//!   draft.
 //!   Pure.
 //! - `find` — one search through every name, value and scene's prose, and
 //!   the matching `/` shares with it. Pure.

@@ -2,13 +2,16 @@
 //! file can always be traced to one (TEXT-008): the newest draft if it
 //! holds the book as it stands, or one made for the export. The draft's
 //! prose is set out by `export`, and the files are written where the
-//! author says.
+//! author says. An ebook (OUT-002) takes its cover from the image beside
+//! the story named for it, if there is one.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use super::Story;
 use crate::compile;
+use crate::export::cover::Image;
+use crate::export::epub::{self, Store};
 use crate::export::{self, Format, Manuscript};
 use crate::model::Id;
 
@@ -25,19 +28,31 @@ pub struct Exported {
     /// The scenes set out, and those left out because they have no prose.
     pub scenes: usize,
     pub unwritten: usize,
+    /// Anything more the author should be told: where an ebook's cover
+    /// came from, and what it lacks.
+    pub said: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Files {
     One(String),
     Folder(Vec<(String, String)>),
+    /// A zip archive: an EPUB.
+    Zip(Vec<u8>),
 }
 
 impl Story {
     /// The book in `format`, from the newest draft if it holds the book as
     /// it stands and from a new one if not. `title` is used when the story
-    /// has no title of its own. Writes nothing to disk.
-    pub fn export(&mut self, format: Format, title: &str) -> Result<Exported, String> {
+    /// has no title of its own. `story`, the story's file, is where an
+    /// ebook's cover is looked for beside it. Writes nothing to disk.
+    pub fn export(&mut self, format: Format, title: &str, story: Option<&Path>) -> Result<Exported, String> {
+        // The cover is read first, so an image that cannot be used stops
+        // the export before a draft is made for it.
+        let cover = match story {
+            Some(story) if format.is_ebook() => cover_beside(story)?,
+            _ => None,
+        };
         let (draft, new_draft) = self.draft_for_export(&format!("exported as {}", format.name()))?;
         let row = self
             .drafts()?
@@ -62,12 +77,24 @@ impl Story {
             0 => format!("draft {draft}"),
             state => format!("draft {draft} · state {state}"),
         };
-        let book = Manuscript::new(&world, own.unwrap_or(title), &stamp, &prose);
+        let book = Manuscript::new(&world, own.unwrap_or(title), &stamp, row.made, &prose);
+        let mut said = Vec::new();
         let files = match format {
             Format::Markdown => Files::One(export::markdown(&book)),
             Format::Chapters => Files::Folder(export::markdown_chapters(&book)),
             Format::Text => Files::One(export::text(&book)),
             Format::Html => Files::One(export::html(&book)),
+            Format::Epub | Format::Kindle => {
+                let store = if format == Format::Kindle {
+                    Store::Kindle
+                } else {
+                    Store::Any
+                };
+                let made = epub::epub(&book, store, cover.as_ref().map(|(_, image)| image))?;
+                said.push(cover_told(story, cover.as_ref().map(|(name, _)| name.as_str()), store));
+                said.extend(made.said);
+                Files::Zip(made.bytes)
+            }
         };
         Ok(Exported {
             format,
@@ -76,7 +103,65 @@ impl Story {
             files,
             scenes: book.scenes(),
             unwritten: book.unwritten,
+            said,
         })
+    }
+}
+
+/// The files an ebook's cover is looked for in: beside the story, named
+/// for it, `tides-cover.jpg` or `tides-cover.png` beside `tides.storypnt`.
+/// The names are made from the story's own file name and never from text
+/// in the story. (SAFE-008)
+pub fn cover_files(story: &Path) -> Vec<PathBuf> {
+    let stem = story.file_stem().map_or("story".into(), |stem| stem.to_string_lossy());
+    ["jpg", "jpeg", "png", "JPG", "JPEG", "PNG"]
+        .iter()
+        .map(|ending| story.with_file_name(format!("{stem}-cover.{ending}")))
+        .collect()
+}
+
+/// The cover beside `story`, with its file's name, if there is one. An
+/// image there that is not a JPEG or a PNG is an error, not passed over:
+/// the author meant it for the cover.
+fn cover_beside(story: &Path) -> Result<Option<(String, Image)>, String> {
+    for path in cover_files(story) {
+        match std::fs::read(&path) {
+            Ok(bytes) => {
+                let name = path
+                    .file_name()
+                    .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+                return match Image::read(bytes) {
+                    Some(image) => Ok(Some((name, image))),
+                    None => Err(format!(
+                        "{} is not a JPEG or a PNG, so it cannot be the cover",
+                        path.display()
+                    )),
+                };
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("cannot read {}: {error}", path.display())),
+        }
+    }
+    Ok(None)
+}
+
+/// What the author is told of an ebook's cover.
+fn cover_told(story: Option<&Path>, cover: Option<&str>, store: Store) -> String {
+    let looked = story.map(|story| {
+        let names: Vec<String> = cover_files(story)
+            .iter()
+            .take(3)
+            .filter_map(|path| path.file_name().map(|name| name.to_string_lossy().into_owned()))
+            .collect();
+        format!(" ({})", names.join(", "))
+    });
+    let looked = looked.unwrap_or_default();
+    match (cover, store) {
+        (Some(name), _) => format!("its cover is {name}"),
+        (None, Store::Any) => format!("there is no cover image beside the story{looked}, so the cover is plain"),
+        (None, Store::Kindle) => {
+            format!("there is no cover image beside the story{looked}, so it has none: KDP adds the cover you upload")
+        }
     }
 }
 
@@ -100,6 +185,7 @@ impl Exported {
             (_, 1) => lines.push("1 scene with no prose yet is left out".to_string()),
             (_, many) => lines.push(format!("{many} scenes with no prose yet are left out")),
         }
+        lines.extend(self.said.iter().cloned());
         lines
     }
 }
@@ -107,11 +193,18 @@ impl Exported {
 /// Where an export goes: the place the author named, or inside it when it
 /// is a folder and the export is one file. With none named, beside the
 /// story, named for it and the draft (`tides-draft-3.md`), so that each
-/// draft's file stands beside the last one's rather than over it.
+/// draft's file stands beside the last one's rather than over it. A book
+/// for Kindle is named so as well (`tides-draft-3-kindle.epub`), so it
+/// stands beside the EPUB for every other store.
 pub fn export_place(story: &Path, named: Option<&Path>, exported: &Exported) -> PathBuf {
     let stem = story.file_stem().map_or("story".into(), |stem| stem.to_string_lossy());
+    let store = if exported.format == Format::Kindle {
+        "-kindle"
+    } else {
+        ""
+    };
     let name = match exported.format.ending() {
-        Some(ending) => format!("{stem}-draft-{}.{ending}", exported.draft),
+        Some(ending) => format!("{stem}-draft-{}{store}.{ending}", exported.draft),
         None => format!("{stem}-draft-{}", exported.draft),
     };
     match named {
@@ -121,19 +214,20 @@ pub fn export_place(story: &Path, named: Option<&Path>, exported: &Exported) -> 
     }
 }
 
-/// Write `text` as the file at `path`, whole: it is written beside its
+/// Write `bytes` as the file at `path`, whole: it is written beside its
 /// place and moved in, so no reader sees half of it. A file already there
 /// is written over only when storypnt made it as the same sort of file as
-/// `text` (`made_as`), so a slip of `--out`, or a file of the author's
+/// `bytes` (`made_as`), so a slip of `--out`, or a file of the author's
 /// that has the name an export would take, cannot cost the author a file.
-pub fn write_whole(path: &Path, text: &str) -> Result<(), String> {
-    may_write(path, made_as(text))?;
+pub fn write_whole(path: &Path, bytes: impl AsRef<[u8]>) -> Result<(), String> {
+    let bytes = bytes.as_ref();
+    may_write(path, made_as(bytes))?;
     let name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
     let fresh = path.with_file_name(format!(".{name}.new"));
-    std::fs::write(&fresh, text).map_err(|error| format!("cannot write {}: {error}", fresh.display()))?;
+    std::fs::write(&fresh, bytes).map_err(|error| format!("cannot write {}: {error}", fresh.display()))?;
     std::fs::rename(&fresh, path).map_err(|error| {
         let _ = std::fs::remove_file(&fresh);
         format!("cannot write {}: {error}", path.display())
@@ -159,7 +253,7 @@ fn may_write(path: &Path, made: Option<Made>) -> Result<(), String> {
             path.display()
         ));
     }
-    let there = made_as(&String::from_utf8_lossy(&head));
+    let there = made_as(&head);
     if there.is_none() || there != made {
         return Err(format!(
             "{} is there already and is not a file storypnt made like this one; \
@@ -180,11 +274,15 @@ enum Made {
 
 /// What storypnt made a file as, read from its start, or `None` for a
 /// file it did not make.
-fn made_as(head: &str) -> Option<Made> {
-    if crate::dump::begins_a_dump(head) {
+fn made_as(head: &[u8]) -> Option<Made> {
+    if let Some(format) = export::packed_as(head) {
+        return Some(Made::Book(format));
+    }
+    let head = String::from_utf8_lossy(&head[..head.len().min(4096)]);
+    if crate::dump::begins_a_dump(&head) {
         return Some(Made::Dump);
     }
-    export::written_as(head).map(Made::Book)
+    export::written_as(&head).map(Made::Book)
 }
 
 /// The first few thousand bytes of the file at `path`: enough to hold
@@ -226,7 +324,7 @@ pub fn ready_to_write(named: Option<&Path>, format: Format) -> Result<(), String
         }
         // A file there already is checked now, so that no draft is made
         // for a book that cannot be written.
-        _ => may_write(place, Some(Made::Book(format))),
+        _ => may_write(place, Some(Made::Book(format.read_back_as()))),
     }
 }
 
@@ -235,9 +333,10 @@ pub fn ready_to_write(named: Option<&Path>, format: Format) -> Result<(), String
 /// written beside its place and moved in, so no reader sees half of one.
 /// Gives back what was written.
 pub fn write_export(place: &Path, exported: &Exported) -> Result<Vec<PathBuf>, String> {
-    let write = |path: &Path, text: &str| write_whole(path, text).map(|()| path.to_path_buf());
+    let write = |path: &Path, bytes: &[u8]| write_whole(path, bytes).map(|()| path.to_path_buf());
     match &exported.files {
-        Files::One(text) => Ok(vec![write(place, text)?]),
+        Files::One(text) => Ok(vec![write(place, text.as_bytes())?]),
+        Files::Zip(bytes) => Ok(vec![write(place, bytes)?]),
         Files::Folder(files) => {
             // The names are storypnt's own, made from numbers and cleaned
             // titles, so each lands inside the folder. (SAFE-008) Every
@@ -245,13 +344,13 @@ pub fn write_export(place: &Path, exported: &Exported) -> Result<Vec<PathBuf>, S
             // author's among them leaves the folder as it was.
             if place.is_dir() {
                 for (name, text) in files {
-                    may_write(&place.join(name), made_as(text))?;
+                    may_write(&place.join(name), made_as(text.as_bytes()))?;
                 }
             }
             std::fs::create_dir_all(place).map_err(|error| format!("cannot make {}: {error}", place.display()))?;
             files
                 .iter()
-                .map(|(name, text)| write(&place.join(name), text))
+                .map(|(name, text)| write(&place.join(name), text.as_bytes()))
                 .collect()
         }
     }

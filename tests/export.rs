@@ -9,93 +9,9 @@ mod common;
 use std::path::{Path, PathBuf};
 
 use common::Folder;
+use common::stair::Book;
 use storypnt::export::Format;
-use storypnt::model::{Id, Side};
 use storypnt::tools::{AUTHOR, Exported, Files, Story, export_place, ready_to_write, write_export, write_whole};
-
-struct Book {
-    story: Story,
-    folder: Folder,
-}
-
-impl Book {
-    /// "The Salt Stair": two parts and three chapters, a scene in no
-    /// chapter, one with no prose yet, and prose with every mark storypnt
-    /// reads and characters Markdown would take for its own.
-    fn new() -> Book {
-        let folder = Folder::new();
-        let story = Story::create(&folder.file("stair.storypnt")).unwrap();
-        let mut book = Book { story, folder };
-        let story_id = book.story.world().unwrap().story().unwrap().id.clone();
-        book.set(&story_id, "name", "The Salt Stair: a \"novel\"");
-        book.set(&story_id, "spelling", "British English");
-        book.add("part", "One: The Quay");
-        book.add("part", "Two");
-        for (chapter, part) in [
-            ("The Letter", "One: The Quay"),
-            ("Low Water", "One: The Quay"),
-            ("Ledger & Lies", "Two"),
-        ] {
-            let chapter = book.add("chapter", chapter);
-            book.set(&chapter, "part", part);
-        }
-        book.event(
-            "The stair gives way",
-            Some("The Letter"),
-            Some(
-                "The stair gave way under *her*, the sixth landing, the one she had\nalways mistrusted.\n\n\
-                 She fell # floors, give or take: 2 * 3 of them.\n\n***\n\nWhen she woke, the gulls were [still] there.",
-            ),
-        );
-        book.event(
-            "Oswin lies",
-            Some("The Letter"),
-            Some("> Dear Mira,\n>\n> The Board sends its regards & its <regrets>.\n\nOswin _smiled_."),
-        );
-        book.event("Pell finds the ledger", Some("Low Water"), None);
-        book.event(
-            "The town reads the ledger",
-            Some("Ledger & Lies"),
-            Some(
-                "| The tide comes in\n|   the tide goes out\n|\n| and the town forgets.\n\n\
-                 - not a list, but a dash\n\n1984. The year the ledger began.",
-            ),
-        );
-        book.event("The tide turns", None, Some("The tide turned at $5 a fathom, @dawn."));
-        book
-    }
-
-    fn add(&mut self, kind_key: &str, name: &str) -> Id {
-        let kind = self.story.world().unwrap().kind_by_key(kind_key).unwrap().id.clone();
-        self.story.add_object(&kind, name).unwrap()
-    }
-
-    fn set(&mut self, object: &Id, key: &str, text: &str) {
-        let world = self.story.world().unwrap();
-        let kind = world.kind_of(object).unwrap();
-        let field = world.field_by_key(&kind.id, key).unwrap().id.clone();
-        self.story.set_text(object, &field, Side::Both, text).unwrap();
-    }
-
-    fn event(&mut self, summary: &str, chapter: Option<&str>, prose: Option<&str>) -> Id {
-        let event = self.story.add_event_near(None, true, summary).unwrap();
-        if let Some(chapter) = chapter {
-            self.set(&event, "chapter", chapter);
-        }
-        if let Some(prose) = prose {
-            self.story.save_prose(&event, prose, AUTHOR, "").unwrap();
-        }
-        event
-    }
-
-    fn export(&mut self, format: Format) -> Exported {
-        self.story.export(format, "stair").unwrap()
-    }
-
-    fn path(&self) -> PathBuf {
-        self.folder.file("stair.storypnt")
-    }
-}
 
 fn golden(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -127,7 +43,7 @@ fn compare(name: &str, text: &str) {
 fn one(exported: &Exported) -> &str {
     match &exported.files {
         Files::One(text) => text,
-        Files::Folder(_) => panic!("one file was wanted"),
+        Files::Folder(_) | Files::Zip(_) => panic!("one file of text was wanted"),
     }
 }
 
@@ -331,10 +247,30 @@ fn a_named_file_of_the_authors_is_refused_before_any_draft_is_made() {
 fn a_story_with_no_prose_exports_its_title_and_says_so() {
     let folder = Folder::new();
     let mut story = Story::create(&folder.file("empty.storypnt")).unwrap();
-    let exported = story.export(Format::Text, "empty").unwrap();
+    let exported = story.export(Format::Text, "empty", None).unwrap();
     assert_eq!(one(&exported), "empty\ndraft 1 · state 1\n");
     assert_eq!(
         exported.told(Path::new("empty-draft-1.txt"))[1],
         "no scene has prose yet, so it holds only the title"
     );
+}
+
+/// The publishing sheet goes into every format that carries such things:
+/// Pandoc's metadata block in Markdown, and HTML's head. (OUT-005)
+#[test]
+fn the_publishing_sheet_is_carried_by_markdown_and_html() {
+    let mut book = Book::new();
+    book.publish();
+    let markdown = one(&book.export(Format::Markdown)).to_string();
+    assert!(
+        markdown.contains("subtitle: \"A Novel of the Quay\"\nauthor: \"Mira Vance\"\n"),
+        "{markdown}"
+    );
+    assert!(markdown.contains("belongs-to-collection: \"The Tide Books\"\ngroup-position: 2\n"));
+    assert!(markdown.contains("keywords: [\"harbour town\", \"ledger\"]\n"));
+    let html = one(&book.export(Format::Html)).to_string();
+    assert!(html.contains("<meta name=\"author\" content=\"Mira Vance\">"), "{html}");
+    assert!(html.contains("<meta name=\"keywords\" content=\"harbour town, ledger\">"));
+    // The contact block is for a manuscript's first page alone.
+    assert!(!markdown.contains("Quay Street") && !html.contains("Quay Street"));
 }

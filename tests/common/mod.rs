@@ -5,6 +5,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
+pub mod stair;
+
 /// A marker no story text contains, so a test can look for the folder's
 /// name inside a story file and know that a match is a leak.
 pub const MARKER: &str = "zq7-test-folder";

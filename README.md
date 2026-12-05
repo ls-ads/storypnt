@@ -69,14 +69,24 @@ round them.
   current one, for you to choose with `v`. `:files DIR` uses another
   folder, `:files off` stops, and storypnt deletes nothing there.
 - **Books out.** `:export`, or `storypnt export`, writes the book as one
-  Markdown file, a Markdown file for each chapter, plain text, or a single
-  HTML file to read in a browser. Parts and chapters become headings and
-  scenes are parted by scene breaks. Every export is of a numbered draft,
+  Markdown file, a Markdown file for each chapter, plain text, a single
+  HTML file to read in a browser, or an ebook. Parts and chapters become
+  headings and scenes are parted by scene breaks, and quotes, apostrophes
+  and dashes are set as the book's language sets them. Every export is of
+  a numbered draft,
   made for it unless the newest draft already holds the book as it
   stands, and the file names it; with no place given it goes beside the
   story as `mybook-draft-3.md`. It writes over no file but a book of its
   own in the same format. The Markdown is written for Pandoc, for
   formats storypnt does not make yet.
+- **Ebooks.** `:export epub` writes an EPUB 3 for any reader, and for
+  Kobo, Apple, Google Play and the distributors; `:export
+  kindle` writes the one Kindle Direct Publishing takes. The publishing
+  sheet, under Publishing in the World view, gives the title page, the
+  notices and the matter at the back, the details stores read, and where
+  the content notes go. The cover is the JPEG or PNG beside the story
+  named for it, `mybook-cover.jpg`, or else a plain one. storypnt checks
+  each ebook as epubcheck would before it writes it.
 - **Versions.** Each scene keeps every version of itself (`v`), each
   named for who wrote it, and `c` compares two word by word: the words
   taken out struck through, the words put in underlined. A scene whose
@@ -307,8 +317,8 @@ set it properly.
 - **Beside your editor, not instead of it.** You write and revise prose in
   your own editor. storypnt keeps the world, runs the models and checks the
   draft against what the story says is true.
-- **Books out.** Export to the formats writers hand in and publish:
-  manuscript, e-book and print.
+- **Books out.** Export to the rest of the formats writers hand in and
+  publish: the manuscript, and print.
 
 It is one program, driven from the keyboard with vim keys, for Linux, macOS
 and Windows.

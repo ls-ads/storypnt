@@ -166,7 +166,7 @@ impl App {
             return self.message = Some((error, true));
         }
         let title = self.title.clone();
-        let exported = match self.story.export(format, &title) {
+        let exported = match self.story.export(format, &title, Some(&path)) {
             Ok(exported) => exported,
             Err(error) => return self.message = Some((error, true)),
         };

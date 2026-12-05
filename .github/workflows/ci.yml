@@ -53,6 +53,20 @@ jobs:
       - name: Test in tmux
         if: runner.os != 'Windows'
         run: cargo test --locked --test tmux -- --ignored
+      # epubcheck is the proof that the ebooks storypnt makes are valid
+      # (OUT-002, OUT-010): a test writes them, and every one must pass
+      # with no error and no warning. Ubuntu's package is signed, so it
+      # needs no checksum of its own.
+      - name: Check ebooks with epubcheck
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q epubcheck
+          epubcheck --version
+          STORYPNT_EPUBCHECK="$RUNNER_TEMP/ebooks" cargo test --locked --test epub ebooks_are_written_for_epubcheck_when_asked
+          for book in "$RUNNER_TEMP"/ebooks/*.epub; do
+            echo "== $book"
+            epubcheck --failonwarnings "$book"
+          done
       - name: Build release
         env:
           RUSTFLAGS: ${{ matrix.rustflags }}

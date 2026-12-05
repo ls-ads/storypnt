@@ -15,7 +15,8 @@ Usage:
   storypnt new STORY      make a new, empty story file
   storypnt check STORY    check the plan and the drafts against the story
   storypnt export STORY [--format FORMAT] [--out PLACE]
-                          write the book as markdown, chapters, text or html
+                          write the book as markdown, chapters, text, html,
+                          epub or kindle
   storypnt dump STORY [--out FILE]
                           write the whole story as one text file, for git
   storypnt load TEXT [--out STORY]
@@ -42,7 +43,10 @@ export writes the newest draft of the book, or makes one if the book has
 changed since, so every file can be traced to a draft. Without --out the
 file goes beside the story, named for it and the draft; the format, when
 not named, follows the ending of --out, or else is markdown. chapters is a
-folder with a Markdown file for each chapter.
+folder with a Markdown file for each chapter. epub is an ebook for any
+reader or store, and kindle the same book as Kindle Direct Publishing
+takes it; an ebook's cover is the JPEG or PNG beside the story named for
+it, as tides-cover.jpg beside tides.storypnt.
 
 write drafts what needs it in WHAT: the book (the default), stale (the
 scenes whose story has changed since they were written), or chapter,

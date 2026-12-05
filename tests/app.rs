@@ -1511,12 +1511,12 @@ fn export_writes_the_book_beside_the_story_and_says_which_draft() {
         )
     );
     // A word that is not a format is not taken for a file's name.
-    session.keys(":export epub\n");
+    session.keys(":export pdf\n");
     assert_eq!(
         session.status(),
-        "there is no format called epub: say markdown, chapters, text or html"
+        "there is no format called pdf: say markdown, chapters, text, html, epub or kindle"
     );
-    assert!(!session.folder.file("epub").exists());
+    assert!(!session.folder.file("pdf").exists());
 }
 
 #[test]

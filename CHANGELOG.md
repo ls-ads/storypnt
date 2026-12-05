@@ -289,6 +289,26 @@ This project follows [Semantic Versioning](https://semver.org/).
   and a Markdown export keeps it so, for a program such as Pandoc to set.
   The language comes from the story's spelling, written as words, such as
   English (UK), or as a tag, such as en-GB.
+- Ebooks: `:export epub`, or `storypnt export --format epub`, writes an
+  EPUB 3 for any reader and for Kobo, Apple, Google Play and the
+  distributors; `kindle` writes the one Kindle Direct Publishing
+  takes, which carries its cover in the package only and is given only
+  the spaces a Kindle shows. Each part and chapter is a page of its own,
+  with a list of contents. The publishing sheet gives the title page, the
+  notices, the dedication, the acknowledgements and the lines about the
+  author, and the details a store or a reader's software reads, with
+  accessibility metadata. The content notes have a page of their own,
+  before the text or after it with a note in the notices pointing to it,
+  as the sheet says. The cover is the JPEG or PNG beside the story named
+  for it, such as `tides-cover.jpg` beside `tides.storypnt`; without one,
+  the cover is plain, the title and the author's name, and a book for
+  Kindle has none, since KDP adds the cover you upload. Before it writes
+  an ebook, storypnt checks its structure as epubcheck would and writes
+  none that fails; CI runs epubcheck itself on the books the tests make.
+  The same draft makes the same file, byte for byte.
+- Markdown's metadata block, which Pandoc reads, and HTML's head carry the
+  publishing sheet's details: subtitle, author, publisher, rights,
+  description, series, categories and keywords.
 
 ### Changed
 
