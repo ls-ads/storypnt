@@ -183,7 +183,7 @@ impl RunPane {
 
     fn step_words(&self, at: usize) -> String {
         let step = &self.steps[at];
-        format!("{:>3}  {:<6}  {}", step.n, step.job, self.titles[at])
+        format!("{:>3}  {:<7}  {}", step.n, step.job, self.titles[at])
     }
 
     /// How a run stands, as the list says it: at work here, stopping, or

@@ -6,6 +6,10 @@
 //! The steps of a new run can be changed here, each one's action or
 //! whether it runs at all, and the estimate follows. A run carried on
 //! keeps the steps it was given.
+//!
+//! The readings of a scene follow its writing: left out with it, and when
+//! it keeps the prose as it is, since there is then nothing new to read.
+//! `e` and `c` leave out, or put back, every reading of one kind.
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -65,9 +69,13 @@ impl PlanBox {
         let Some(step) = self.planned.get(self.cursor) else {
             return false;
         };
-        // A scene with no prose yet can only be drafted.
-        let mut fates = vec![Some(Action::Draft)];
-        if step.drafted {
+        // A reading is in the run or out of it. A scene with no prose yet
+        // can only be drafted.
+        let mut fates = match step.action.reads() {
+            true => vec![Some(step.action)],
+            false => vec![Some(Action::Draft)],
+        };
+        if step.drafted && !step.action.reads() {
             fates.extend([Some(Action::Revise), Some(Action::Seam), Some(Action::Keep)]);
         }
         fates.push(None);
@@ -100,13 +108,52 @@ impl PlanBox {
         true
     }
 
+    /// Leave every reading that does `action` out of the run, or, when
+    /// they are all out already, put them back. Gives back whether there
+    /// are any.
+    pub fn readings(&mut self, action: Action) -> bool {
+        if !self.changeable() {
+            return false;
+        }
+        let of_it: Vec<usize> = (0..self.planned.len())
+            .filter(|at| self.planned[*at].action == action)
+            .collect();
+        let back = of_it.iter().all(|at| self.fates[*at].is_none());
+        for at in &of_it {
+            self.fates[*at] = back.then_some(action);
+        }
+        self.refit();
+        !of_it.is_empty()
+    }
+
+    /// Whether the plan has readings to leave out or put back.
+    fn has_readings(&self) -> bool {
+        self.planned.iter().any(|step| step.action.reads())
+    }
+
+    /// What step `at` does in the run as it now stands, if it runs: a
+    /// reading runs only while the writing it follows does, and writes.
+    fn runs(&self, at: usize) -> Option<Action> {
+        let action = self.fates[at]?;
+        let writing = (0..at)
+            .rev()
+            .find(|before| !self.planned[*before].action.reads())
+            .filter(|before| self.planned[*before].target == self.planned[at].target);
+        match writing {
+            Some(writing) if action.reads() && matches!(self.fates[writing], None | Some(Action::Keep)) => None,
+            _ => Some(action),
+        }
+    }
+
     /// The plan's steps as the fates now have them.
     fn refit(&mut self) {
-        self.plan.steps = self
-            .planned
-            .iter()
-            .zip(&self.fates)
-            .filter_map(|(step, fate)| fate.map(|action| Step { action, ..step.clone() }))
+        self.plan.steps = (0..self.planned.len())
+            .filter_map(|at| {
+                self.runs(at).map(|action| Step {
+                    action,
+                    ..self.planned[at].clone()
+                })
+            })
             .collect();
     }
 
@@ -134,29 +181,34 @@ impl PlanBox {
         lines.push((String::new(), false));
         let mut kept = self.plan.steps.iter();
         let mut cursor = lines.len();
-        for (n, (step, fate)) in self.planned.iter().zip(&self.fates).enumerate() {
+        for (n, step) in self.planned.iter().enumerate() {
             if n == self.cursor {
                 cursor = lines.len();
             }
-            lines.push(match fate.and_then(|_| kept.next()) {
+            let why = match self.fates[n] {
+                Some(_) => "left out with its writing",
+                None => "left out of this run",
+            };
+            lines.push(match self.runs(n).and_then(|_| kept.next()) {
                 Some(step) => (harness::step_line(n + 1, step), false),
-                None => (
-                    format!("{:>4}  leave   \"{}\": left out of this run", n + 1, step.title),
-                    true,
-                ),
+                None => (format!("{:>4}  leave    \"{}\": {why}", n + 1, step.title), true),
             });
         }
         for passed in &self.plan.passed {
-            lines.push((format!("      left  \"{}\": {}", passed.title, passed.why), true));
+            lines.push((format!("      left     \"{}\": {}", passed.title, passed.why), true));
         }
         (lines, cursor)
     }
 
     pub fn draw(&mut self, frame: &mut Frame, area: Rect, theme: &Theme) {
-        let footer = match (self.changeable(), self.models.len() > 1) {
-            (true, true) => "y start · h l change a step · Space leave it out · m model · Esc leave",
-            (true, false) => "y start · h l change a step · Space leave it out · Esc leave",
-            (false, _) => "y carry it on · Esc leave",
+        let footer = match (self.changeable(), self.has_readings(), self.models.len() > 1) {
+            (true, true, true) => {
+                "y start · h l change a step · Space leave it out · e c readings · m model · Esc leave"
+            }
+            (true, true, false) => "y start · h l change a step · Space leave it out · e c readings · Esc leave",
+            (true, false, true) => "y start · h l change a step · Space leave it out · m model · Esc leave",
+            (true, false, false) => "y start · h l change a step · Space leave it out · Esc leave",
+            (false, _, _) => "y carry it on · Esc leave",
         };
         let (lines, cursor) = self.lines();
         let widest = lines

@@ -17,6 +17,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use serde_json::Value as Json;
+
 use crate::history::Recorder;
 use crate::model::{Field, Id, Kind, Shape, Side, Value};
 use crate::store::{Edit, NewVersion, ProposalRow, ProposalState, Store, VersionRow, What};
@@ -59,6 +61,71 @@ pub enum Target {
     /// One the same proposal adds, by its place among the proposal's adds:
     /// 0 for the first. For an object with no name yet, such as an impact.
     New(usize),
+}
+
+/// Changes as agents and models write them in JSON, read into the edits
+/// a proposal is made of: `{add: kind, name}`, `{set: object, field,
+/// value, way?}` or `{delete: object}`. `#N` names what change N adds,
+/// which `Target::New` counts among the adds alone.
+pub fn asked_from_json(changes: &[Json]) -> Result<Vec<Asked>, String> {
+    // A key given as null is a key not given, here as everywhere else.
+    let adds = |change: &Json| change.get("add").is_some_and(|add| !add.is_null());
+    let adds_before = |n: usize| changes[..n].iter().filter(|change| adds(change)).count();
+    let target = |text: &str, at: usize| -> Result<Target, String> {
+        let Some(number) = text.trim().strip_prefix('#') else {
+            return Ok(Target::Named(text.to_string()));
+        };
+        let n: usize = number
+            .parse()
+            .map_err(|_| format!("change {at}: #{number} is not a change's number"))?;
+        match changes.get(n.wrapping_sub(1)) {
+            Some(change) if n < at && adds(change) => Ok(Target::New(adds_before(n - 1))),
+            _ => Err(format!("change {at}: #{n} names no earlier change that adds something")),
+        }
+    };
+    let mut asked = Vec::new();
+    for (n, change) in changes.iter().enumerate() {
+        let at = n + 1;
+        let text = |key: &str| -> Result<Option<&str>, String> {
+            match change.get(key) {
+                None | Some(Json::Null) => Ok(None),
+                Some(Json::String(text)) => Ok(Some(text.as_str())),
+                Some(_) => Err(format!("change {at}: {key} is text")),
+            }
+        };
+        let value_text = match change.get("value") {
+            None | Some(Json::Null) => None,
+            Some(Json::String(text)) => Some(text.clone()),
+            Some(Json::Number(number)) => Some(number.to_string()),
+            Some(Json::Bool(yes)) => Some(if *yes { "yes" } else { "no" }.to_string()),
+            Some(_) => return Err(format!("change {at}: value is text, a number, or yes or no")),
+        };
+        let one = match (text("add")?, text("set")?, text("delete")?) {
+            (Some(kind), None, None) => Asked::Add {
+                kind: kind.to_string(),
+                name: text("name")?.unwrap_or("").to_string(),
+            },
+            (None, Some(object), None) => Asked::Set {
+                object: target(object, at)?,
+                field: text("field")?
+                    .ok_or_else(|| format!("change {at}: say which field"))?
+                    .to_string(),
+                way: match text("way")? {
+                    None | Some("") => Side::Both,
+                    Some("ab") => Side::AB,
+                    Some("ba") => Side::BA,
+                    Some(other) => return Err(format!("change {at}: way is ab or ba, not {other}")),
+                },
+                value: value_text.ok_or_else(|| format!("change {at}: say the value (\"\" empties it)"))?,
+            },
+            (None, None, Some(object)) => Asked::Delete {
+                object: target(object, at)?,
+            },
+            _ => return Err(format!("change {at}: give one of add, set or delete")),
+        };
+        asked.push(one);
+    }
+    Ok(asked)
 }
 
 /// Where a proposal stands for the author.
@@ -510,10 +577,25 @@ impl Story {
     /// back, and keep them as a proposal for the author. Nothing in the
     /// story changes. (AGENT-003)
     pub(crate) fn propose(&mut self, who: &str, asked: &[Asked]) -> Result<Proposed, String> {
+        self.propose_about(who, None, asked)
+    }
+
+    /// The same, with what the edits came from heading the proposal's
+    /// label: the scene a model read them in. (GEN-006)
+    pub(crate) fn propose_about(
+        &mut self,
+        who: &str,
+        about: Option<&str>,
+        asked: &[Asked],
+    ) -> Result<Proposed, String> {
         let cached = self.cache.clone();
         let (kept, read) = self.store.transaction(|store| {
             let (world, read) = super::world_under_lock(store, cached)?;
             let (edits, label) = store.trial(|store| run_asked(&mut Recorder::new(store), world, asked))?;
+            let label = match about {
+                Some(about) => format!("{about}: {label}"),
+                None => label,
+            };
             let id = store.insert_proposal(who, &label, ProposalState::Waiting, None, &edits)?;
             Ok(((id, label, edits), read))
         })?;

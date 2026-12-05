@@ -219,6 +219,9 @@ llama.cpp). The key comes from the environment (`ANTHROPIC_API_KEY`,
 command you name (`--key-command "pass show anthropic"`); storypnt never
 writes a key down. `storypnt config path` says where `providers.ini` is,
 and `storypnt config` alone lists what is set up.
+A vendor is reached through the proxy the environment names
+(`HTTPS_PROXY`, `HTTP_PROXY` or `ALL_PROXY`, less what `NO_PROXY` lists),
+and its certificate is checked against the system's own.
 
 Then:
 
@@ -242,6 +245,18 @@ next time. Scenes you wrote yourself, and scenes marked final, are left
 alone unless you name them. A stale scene whose own events have not
 changed is revised in place, or only its opening rewritten, rather than
 written again.
+
+Each scene a run writes is then read by a model twice, each reading a
+step of the run with its own price. One reading looks for what the prose
+says that the story does not hold yet, such as a new character, a
+place or what someone now knows, and offers it in Review as a proposal
+from the model; nothing goes into the story until you apply it. The
+other reads the prose against the scene's limits on violence and sexual
+content and against the story's records, and what it finds shows with
+the checks: under `x` in Draft, in `:checks`, and from `storypnt check`.
+In the plan, `e` and `c` leave either kind out, as `--no-extract` and
+`--no-check` do for `write`. `providers.ini` can give each kind its own
+model, with `for = extract` or `for = check`.
 
 A run uses the model marked `default = yes` in `providers.ini`, or the
 first, unless `--model NAME` names another. A scene can name its own in

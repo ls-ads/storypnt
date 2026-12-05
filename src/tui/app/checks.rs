@@ -2,6 +2,9 @@
 //! it: a draft's into the scene's prose, at its words where it has them;
 //! the plan's to the record it goes against. In the Draft view, Enter on a
 //! scene's findings lists just those. (CHECK-004)
+//!
+//! What a model found reading a scene's current prose in a run is listed
+//! after the checks' own, and goes to the scene the same way. (CHECK-008)
 
 use super::command::scene_numbers;
 use super::{App, Goal, View};
@@ -19,11 +22,18 @@ impl App {
             Err(error) => return self.message = Some((error, true)),
         };
         let drafted = format!("{} of {} scenes drafted", checked.drafted, checked.scenes);
-        if checked.findings.is_empty() {
+        let read: Vec<Finding> = checked.readings.iter().flat_map(|reading| reading.findings()).collect();
+        if checked.findings.is_empty() && read.is_empty() {
             return self.say(format!("the checks find nothing · {drafted}"));
         }
-        let title = format!("{} · {drafted} · Enter goes to one", counted(checked.findings.len()));
-        self.pick_finding(title, checked.findings);
+        let title = format!(
+            "{}{} · {drafted} · Enter goes to one",
+            counted(checked.findings.len()),
+            from_models(read.len())
+        );
+        let mut findings = checked.findings;
+        findings.extend(read);
+        self.pick_finding(title, findings);
     }
 
     /// Enter on a scene's findings in the Draft view: just those.
@@ -31,15 +41,24 @@ impl App {
         let Some(target) = self.draft.scene().and_then(|scene| scene.slot.id().cloned()) else {
             return;
         };
-        let findings = match self.story.check_scene(&target) {
+        let mut findings = match self.story.check_scene(&target) {
             Ok(Some(findings)) => findings,
             Ok(None) => return self.say("this scene is not in the book"),
             Err(error) => return self.message = Some((error, true)),
         };
-        if findings.is_empty() {
+        let read = match self.story.model_reading(&target) {
+            Ok(reading) => reading.map(|reading| reading.findings()).unwrap_or_default(),
+            Err(error) => return self.message = Some((error, true)),
+        };
+        if findings.is_empty() && read.is_empty() {
             return self.say("the checks find nothing here");
         }
-        let title = format!("{} · Enter goes to one", counted(findings.len()));
+        let title = format!(
+            "{}{} · Enter goes to one",
+            counted(findings.len()),
+            from_models(read.len())
+        );
+        findings.extend(read);
         self.pick_finding(title, findings);
     }
 
@@ -114,5 +133,14 @@ fn counted(findings: usize) -> String {
     match findings {
         1 => "1 finding".to_string(),
         n => format!("{n} findings"),
+    }
+}
+
+/// What models' readings add to a list's count, kept apart: a model's
+/// reading is its judgement, not a rule.
+fn from_models(read: usize) -> String {
+    match read {
+        0 => String::new(),
+        n => format!(" and {n} from a model's reading"),
     }
 }

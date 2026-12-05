@@ -81,6 +81,10 @@ pub enum Check {
     Speaker,
     /// A phrase that comes again and again in one scene.
     Repeated,
+    /// Not a rule: what a model said reading a draft in a run, kept by the
+    /// run and listed beside the checks' own. `book` and `scene` never
+    /// find it. (CHECK-008)
+    Read,
 }
 
 impl Check {
@@ -106,6 +110,7 @@ impl Check {
             Check::Viewpoint => "point of view",
             Check::Speaker => "speaker not in the scene",
             Check::Repeated => "repeated phrase",
+            Check::Read => "read by a model",
         }
     }
 
@@ -146,6 +151,76 @@ pub fn scene(world: &World, at: usize, text: Option<&str>) -> Vec<Finding> {
         found.extend(Drafts::new(&book).check(at, text));
     }
     found
+}
+
+/// What a model found reading a scene's current prose, as the run step
+/// that read it keeps it. Its judgement, not a rule: shown with the
+/// findings but apart from them, and never counted among them. (CHECK-008)
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModelReading {
+    /// The scene's place in the book.
+    pub scene: usize,
+    pub model: String,
+    pub run: i64,
+    /// A line to sum it up, then a line for each thing it found.
+    pub note: String,
+}
+
+impl ModelReading {
+    /// What it found, a finding to each line after its first, to list and
+    /// go to beside the checks' own: a place against the records carries
+    /// the words of the prose it quotes.
+    pub fn findings(&self) -> Vec<Finding> {
+        self.note
+            .lines()
+            .skip(1)
+            .filter_map(|line| line.strip_prefix("- "))
+            .map(|line| {
+                let place = line
+                    .strip_prefix("against the records: \"")
+                    .and_then(|rest| rest.split_once("\": "))
+                    .map(|(words, _)| words.trim_end_matches('…').to_string())
+                    .filter(|words| !words.is_empty());
+                Finding {
+                    check: Check::Read,
+                    scene: Some(self.scene),
+                    about: Vec::new(),
+                    text: format!("{line} ({} in run {})", self.model, self.run),
+                    place,
+                }
+            })
+            .collect()
+    }
+}
+
+/// Models' readings as text for a person, a scene to a paragraph; nothing
+/// when there are none.
+pub fn readings_report(world: &World, readings: &[ModelReading]) -> String {
+    if readings.is_empty() {
+        return String::new();
+    }
+    let book = Book::new(world);
+    let scenes = book.scenes();
+    let mut text = String::from("Read by a model, apart from the checks:\n");
+    for reading in readings {
+        let name = scenes
+            .get(reading.scene)
+            .and_then(|slot| slot.id())
+            .map_or("", |id| world.name(id));
+        let mut lines = reading.note.lines();
+        text.push_str(&format!(
+            "\nScene {}, \"{name}\", by {} in run {}: {}\n",
+            reading.scene + 1,
+            reading.model,
+            reading.run,
+            lines.next().unwrap_or("")
+        ));
+        for line in lines {
+            text.push_str(line);
+            text.push('\n');
+        }
+    }
+    text
 }
 
 /// The findings as text for a person: the plan's under one heading, then
@@ -191,5 +266,37 @@ fn count(n: usize) -> String {
     match n {
         1 => "1 finding".to_string(),
         n => format!("{n} findings"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_models_reading_lists_what_it_found_and_where() {
+        let reading = ModelReading {
+            scene: 2,
+            model: "opus".to_string(),
+            run: 4,
+            note: "shows violence 4, sex 0: violence above the scene's limit; 1 place against the records\n\
+                   - violence above the limit: the prose shows 4, and the limit is 2 (a blow), from the scene\n\
+                   - against the records: \"Ada left the quay…\": Ada is at sea"
+                .to_string(),
+        };
+        let found = reading.findings();
+        assert_eq!(found.len(), 2);
+        assert!(
+            found
+                .iter()
+                .all(|finding| finding.check == Check::Read && finding.scene == Some(2))
+        );
+        assert_eq!(found[0].place, None);
+        assert_eq!(found[1].place.as_deref(), Some("Ada left the quay"));
+        assert!(
+            found[1].text.ends_with("Ada is at sea (opus in run 4)"),
+            "{}",
+            found[1].text
+        );
     }
 }

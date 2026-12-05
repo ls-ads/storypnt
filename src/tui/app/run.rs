@@ -216,7 +216,8 @@ impl App {
     }
 
     /// A key while a plan is open: `y` starts it, Esc leaves it; and in a
-    /// new run, each step's action can change, or the step be left out.
+    /// new run, each step's action can change, or the step be left out,
+    /// and `e` and `c` leave out or put back the readings of one kind.
     pub(super) fn on_plan_key(&mut self, key: KeyEvent) {
         let Some(plan_box) = &mut self.plan_box else { return };
         let changed = match (key.code, Chord::of(key.modifiers)) {
@@ -238,6 +239,8 @@ impl App {
             (KeyCode::Char('l'), Chord::Plain) | (KeyCode::Right, _) => plan_box.turn(true),
             (KeyCode::Char('h'), Chord::Plain) | (KeyCode::Left, _) => plan_box.turn(false),
             (KeyCode::Char(' '), Chord::Plain) => plan_box.leave_out(),
+            (KeyCode::Char('e'), Chord::Plain) => plan_box.readings(Action::Extract),
+            (KeyCode::Char('c'), Chord::Plain) => plan_box.readings(Action::Check),
             _ => false,
         };
         if changed && let Err(error) = plan_box.plan.estimate_again(&mut self.story, &plan_box.models) {
@@ -340,11 +343,7 @@ impl App {
             } => {
                 live.step = Some(n);
                 live.progress = format!("{n}/{of}");
-                live.doing = format!(
-                    "{} \"{title}\" with {model}, from {} characters of brief",
-                    doing(action),
-                    harness::counted(brief_chars as u64)
-                );
+                live.doing = harness::begun(action, &title, &model, brief_chars);
                 live.answer.load(String::new(), String::new());
             }
             Report::Text(text) => live.answer.append(&text),
@@ -441,15 +440,5 @@ impl App {
             Some(live) => format!("run {} {}", live.run, live.progress),
             None => String::new(),
         }
-    }
-}
-
-/// What a step is doing, for the line above its answer.
-fn doing(action: Action) -> &'static str {
-    match action {
-        Action::Draft => "drafting",
-        Action::Seam => "seaming",
-        Action::Revise => "revising",
-        Action::Keep => "keeping",
     }
 }

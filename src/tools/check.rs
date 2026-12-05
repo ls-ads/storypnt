@@ -1,11 +1,16 @@
 //! Checking the book: the plan and the current prose of every scene, read
 //! together and handed to `check`, which only reports. (CHECK-001,
 //! CHECK-002, CHECK-006)
+//!
+//! Beside what the checks find goes what a model found reading each
+//! scene's current prose, where a run read it. (CHECK-008)
 
 use super::Story;
-use crate::check::{self, Finding};
+use crate::check::{self, Finding, ModelReading};
 use crate::compile;
 use crate::model::Id;
+use crate::plot::Slot;
+use crate::world::World;
 
 /// What checking the whole book found, and how much of it there was to read.
 #[derive(Clone, Debug)]
@@ -15,6 +20,8 @@ pub struct Checked {
     pub drafted: usize,
     /// Every scene of the book.
     pub scenes: usize,
+    /// What models found reading the scenes' current prose, in book order.
+    pub readings: Vec<ModelReading>,
 }
 
 impl Story {
@@ -23,14 +30,42 @@ impl Story {
         let world = self.world()?;
         let book = compile::Book::new(&world);
         let mut prose = Vec::new();
-        for slot in book.scenes() {
+        let mut readings = Vec::new();
+        for (at, slot) in book.scenes().iter().enumerate() {
             prose.push(self.current_text(&world, slot)?);
+            readings.extend(self.reading_at(&world, at, slot)?);
         }
         Ok(Checked {
             findings: check::book(&world, &prose),
             drafted: prose.iter().flatten().count(),
             scenes: prose.len(),
+            readings,
         })
+    }
+
+    /// What a model found reading the current prose of one scene, known by
+    /// itself or an event it tells, where a run read it. (CHECK-008)
+    pub fn model_reading(&mut self, target: &Id) -> Result<Option<ModelReading>, String> {
+        let world = self.world()?;
+        let book = compile::Book::new(&world);
+        match book.position(target) {
+            Some(at) => self.reading_at(&world, at, &book.scenes()[at]),
+            None => Ok(None),
+        }
+    }
+
+    /// The newest reading of the scene at `at`, against the version of its
+    /// prose that is current: one of an older version no longer holds.
+    fn reading_at(&self, world: &World, at: usize, slot: &Slot) -> Result<Option<ModelReading>, String> {
+        let Some(current) = slot.scene.as_ref().and_then(|scene| world.text(scene, "current")) else {
+            return Ok(None);
+        };
+        Ok(self.store.reading_of("check", current)?.map(|step| ModelReading {
+            scene: at,
+            model: step.model,
+            run: step.run,
+            note: step.note,
+        }))
     }
 
     /// Check one scene, known by itself or an event it tells: its prose, if

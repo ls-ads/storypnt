@@ -102,11 +102,23 @@ impl Standin {
 }
 
 fn serve(connection: TcpStream, reply: Option<Reply>, seen: &Mutex<Vec<Seen>>, let_go: &Mutex<Vec<Instant>>) {
-    let Some(request) = read_request(&connection) else {
+    let Some(mut request) = read_request(&connection) else {
         return;
     };
-    seen.lock().unwrap().push(request);
     let mut out = connection.try_clone().expect("the connection can be written to");
+    // Asked to be a proxy: open the tunnel, and answer the request that
+    // comes through it as any other. Both are kept, the tunnel's first.
+    if request.method == "CONNECT" {
+        seen.lock().unwrap().push(request);
+        if out.write_all(b"HTTP/1.1 200 Connection established\r\n\r\n").is_err() {
+            return;
+        }
+        let Some(through) = read_request(&connection) else {
+            return;
+        };
+        request = through;
+    }
+    seen.lock().unwrap().push(request);
     match reply {
         None => {}
         Some(Reply::Whole(status, body)) => {

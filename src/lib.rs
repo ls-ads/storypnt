@@ -43,6 +43,8 @@
 //! - `find` — one search through every name, value and scene's prose, and
 //!   the matching `/` shares with it. Pure.
 //! - `names` — the names storypnt gives files, from cleaned titles.
+//! - `shape` — a story's kinds and fields in words an agent or a model
+//!   can write values to. Pure.
 //! - `prose` — prose as it is kept: plain text with a small part of
 //!   Markdown, read into paragraphs, quotes, verse and scene breaks. Pure.
 //! - `targets` — word targets: the author's, and the shares of a parent's
@@ -81,6 +83,7 @@ pub mod plot;
 pub mod policy;
 pub mod prose;
 pub mod provider;
+pub mod shape;
 pub mod store;
 pub mod targets;
 pub mod tools;

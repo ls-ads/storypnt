@@ -11,7 +11,7 @@ use serde_json::{Value as Json, json};
 use storypnt::mcp::Server;
 use storypnt::model::{Id, Side, Value};
 use storypnt::policy::{Agent, StoryKey, Trust};
-use storypnt::tools::{AUTHOR, Story};
+use storypnt::tools::{AUTHOR, NewRun, StepEnd, Story};
 
 /// The marker every answer carrying story text starts with.
 const DATA: &str = "[Story data:";
@@ -576,7 +576,8 @@ fn an_agent_reads_a_scenes_brief_and_its_prose() {
 }
 
 /// An agent can see what the checks find, for the book or one scene, and
-/// checking changes nothing. (AGENT-002, CHECK-006)
+/// checking changes nothing; and what a model found reading a scene's
+/// current prose in a run, apart. (AGENT-002, CHECK-006, CHECK-008)
 #[test]
 fn an_agent_reads_what_the_checks_find() {
     let mut fixture = Fixture::new();
@@ -602,6 +603,53 @@ fn an_agent_reads_what_the_checks_find() {
             .contains("is not a scene in the book")
     );
     assert_eq!(fixture.story.head().unwrap(), head, "checking changed the story");
+
+    // A run read the scene's prose against its limits and the records.
+    let (version, _) = fixture.story.prose(&fixture.stair).unwrap().unwrap();
+    let stair = fixture.stair.as_str().to_string();
+    let steps = [("check", stair.as_str(), "opus")];
+    let new = NewRun {
+        model: "opus",
+        scope: "book",
+        limit_tokens: 0,
+        limit_cost: 0,
+        estimate: 0,
+        steps: &steps,
+    };
+    let run = fixture.story.start_run(&new).unwrap().seq;
+    let note = "shows violence 2, sex 0: within the scene's limits; 1 place against the records
+- against the records: \"Oswin waved\": Oswin is not there";
+    let end = StepEnd {
+        state: "done",
+        tokens_in: 900,
+        tokens_out: 60,
+        cost: 0,
+        version: Some(version.id.as_str()),
+        note,
+    };
+    fixture.story.end_step(run, 1, &end).unwrap();
+    let one = fixture.read("check", json!({ "scene": "The stair gives way" }));
+    assert!(
+        one.contains(
+            "Nothing found.
+
+Read by a model, apart from the checks:"
+        ),
+        "{one}"
+    );
+    assert!(
+        one.contains("by opus in run 1: shows violence 2, sex 0: within the scene's limits; 1 place"),
+        "{one}"
+    );
+    assert!(
+        one.ends_with(
+            "- against the records: \"Oswin waved\": Oswin is not there
+"
+        ),
+        "{one}"
+    );
+    let book = fixture.read("check", json!({}));
+    assert!(book.contains("Read by a model, apart from the checks:"), "{book}");
 }
 
 // ---- asking for changes ----

@@ -34,7 +34,7 @@ pub fn run(write: &Write, input: &mut dyn BufRead, out: &mut dyn std::io::Write,
         writeln!(out, "{}", harness::step_line(n + 1, step)).map_err(shown)?;
     }
     for passed in &plan.passed {
-        writeln!(out, "     left  \"{}\": {}", passed.title, passed.why).map_err(shown)?;
+        writeln!(out, "      left     \"{}\": {}", passed.title, passed.why).map_err(shown)?;
     }
     writeln!(out).map_err(shown)?;
     if !plan.problems.is_empty() {
@@ -77,9 +77,8 @@ pub fn run(write: &Write, input: &mut dyn BufRead, out: &mut dyn std::io::Write,
                     action,
                     brief_chars,
                 } => Some(format!(
-                    "[{n}/{of}] {} \"{title}\" with {model}, from {} characters of brief",
-                    doing(action),
-                    harness::counted(brief_chars as u64)
+                    "[{n}/{of}] {}",
+                    harness::begun(action, &title, &model, brief_chars)
                 )),
                 Report::Text(_) => None,
                 Report::Ended {
@@ -88,11 +87,24 @@ pub fn run(write: &Write, input: &mut dyn BufRead, out: &mut dyn std::io::Write,
                     tokens,
                     cost,
                     ..
-                } => Some(format!(
-                    "        {state}: {note} ({} tokens, {})",
-                    harness::counted(tokens),
-                    prices::money(cost)
-                )),
+                } => {
+                    // A reading's note sums it up on its first line, and
+                    // lists what it found on the lines after.
+                    let mut lines = note.lines();
+                    let mut shown = format!(
+                        "        {state}: {} ({} tokens, {})",
+                        lines.next().unwrap_or(""),
+                        harness::counted(tokens),
+                        prices::money(cost)
+                    );
+                    for line in lines {
+                        shown.push_str(&format!(
+                            "
+          {line}"
+                        ));
+                    }
+                    Some(shown)
+                }
                 Report::Done {
                     state,
                     note,
@@ -134,7 +146,7 @@ pub fn run(write: &Write, input: &mut dyn BufRead, out: &mut dyn std::io::Write,
 fn plan_for(story: &mut Story, write: &Write, models: &[Configured]) -> Result<Plan, String> {
     let mut plan = match harness::unfinished_run(story)? {
         Some(run) if !write.new => {
-            if !write.what.is_empty() || write.model.is_some() {
+            if !write.what.is_empty() || write.model.is_some() || write.no_extract || write.no_check {
                 let world = story.world()?;
                 let scope =
                     Scope::from_key(&run.scope).map_or_else(|| run.scope.clone(), |scope| scope.described(&world));
@@ -149,7 +161,14 @@ fn plan_for(story: &mut Story, write: &Write, models: &[Configured]) -> Result<P
         _ => {
             let world = story.world()?;
             let scope = harness::scope_named(&world, &write.what)?;
-            harness::plan(story, scope, models, write.model.as_deref())?
+            let mut plan = harness::plan(story, scope, models, write.model.as_deref())?;
+            if write.no_extract {
+                plan.leave_out(story, models, Action::Extract)?;
+            }
+            if write.no_check {
+                plan.leave_out(story, models, Action::Check)?;
+            }
+            plan
         }
     };
     if let Some(limit) = &write.limit {
@@ -166,14 +185,4 @@ fn plan_for(story: &mut Story, write: &Write, models: &[Configured]) -> Result<P
             .ok_or_else(|| format!("--limit-tokens takes a number of tokens, not {limit}"))?;
     }
     Ok(plan)
-}
-
-/// What a step is doing, for its line.
-fn doing(action: Action) -> &'static str {
-    match action {
-        Action::Draft => "drafting",
-        Action::Seam => "seaming",
-        Action::Revise => "revising",
-        Action::Keep => "keeping",
-    }
 }

@@ -21,7 +21,7 @@ Usage:
   storypnt load TEXT [--out STORY]
                           make a new story file from what dump wrote
   storypnt write STORY [WHAT] [--model NAME] [--limit DOLLARS]
-        [--limit-tokens N] [--yes] [--new]
+        [--limit-tokens N] [--no-extract] [--no-check] [--yes] [--new]
                           draft with a model, without the terminal view
   storypnt mcp STORY      serve the story to an agent over MCP, on stdio
   storypnt config [COMMAND]
@@ -34,7 +34,9 @@ change to it at once, so there is nothing to save and nothing to lose by
 quitting. Inside, press ? for the keys.
 
 check prints what it finds and changes nothing; it exits with 1 when it
-finds anything, so a script can stop on it.
+finds anything, so a script can stop on it. After that, apart, it prints
+what a model found reading each scene's current prose in a run, which
+does not change how it exits.
 
 export writes the newest draft of the book, or makes one if the book has
 changed since, so every file can be traced to a draft. Without --out the
@@ -50,7 +52,10 @@ to which model, and what it is expected to cost, then waits for y; with
 A run stops at its limit, half as much again as the estimate unless
 --limit or --limit-tokens says otherwise. A run that was stopped, or
 killed, carries on where it was the next time write is run, unless
---new starts another.
+--new starts another. Each scene written is then read by a model: for
+what it established that the story does not hold, offered in Review,
+and against its limits and the records. --no-extract and --no-check
+leave those readings out.
 
 dump writes the story's kinds, fields and objects and the current prose
 of each scene, beside the story as STORY.txt unless --out names the file.
@@ -119,6 +124,10 @@ pub struct Write {
     pub yes: bool,
     /// Start a new run even though one stopped before it finished.
     pub new: bool,
+    /// Leave out the readings of what each scene established, and of how
+    /// it stands against its limits and the records.
+    pub no_extract: bool,
+    pub no_check: bool,
 }
 
 /// Read the arguments that follow the program's name. They are taken as the
@@ -215,6 +224,8 @@ fn parse_write(args: &[OsString]) -> Command {
             },
             "--yes" | "-y" if attached.is_none() => write.yes = true,
             "--new" if attached.is_none() => write.new = true,
+            "--no-extract" if attached.is_none() => write.no_extract = true,
+            "--no-check" if attached.is_none() => write.no_check = true,
             _ if is_flag(arg) => return Command::Usage,
             _ if story.is_none() => story = Some(PathBuf::from(arg)),
             _ => write.what.push(text),

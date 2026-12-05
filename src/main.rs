@@ -154,6 +154,11 @@ fn check_story(path: &Path) -> ExitCode {
                 checked.drafted, checked.scenes
             );
             print!("{}", storypnt::check::report(&world, &checked.findings));
+            // A model's reading is shown, but only the checks decide how
+            // check exits: a script stops on rules, not on a judgement.
+            if !checked.readings.is_empty() {
+                print!("\n{}", storypnt::check::readings_report(&world, &checked.readings));
+            }
             if checked.findings.is_empty() {
                 ExitCode::SUCCESS
             } else {

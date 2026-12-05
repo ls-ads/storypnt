@@ -38,7 +38,8 @@ pub struct RunRow {
 pub struct StepRow {
     pub run: i64,
     pub n: i64,
-    /// `draft`, `seam`, `revise` or `keep`.
+    /// `draft`, `seam`, `revise` or `keep`, or a reading of the prose
+    /// after: `extract` or `check`.
     pub job: String,
     /// The scene, or the event a scene with no object of its own tells.
     pub scene: String,
@@ -166,6 +167,20 @@ impl Store {
             [seq],
             read_step,
         )
+    }
+
+    /// The newest step doing `job` that read version `version` and ended
+    /// done: what a model found reading it. (CHECK-008)
+    pub fn reading_of(&self, job: &str, version: &str) -> Result<Option<StepRow>, String> {
+        let rows = self.list(
+            &format!(
+                "SELECT {STEP_COLUMNS} FROM run_step WHERE job = ?1 AND version_id = ?2 AND state = 'done'
+                 ORDER BY run_seq DESC, n DESC LIMIT 1"
+            ),
+            params![job, version],
+            read_step,
+        )?;
+        Ok(rows.into_iter().next())
     }
 
     /// Record how a step ended, and add what it used to its own spending

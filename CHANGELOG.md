@@ -233,6 +233,19 @@ This project follows [Semantic Versioning](https://semver.org/).
   a finding in a draft opens the scene's prose at the words it found,
   and one about the plan opens the record it goes against. `Enter` on a
   scene's findings (`x`) lists just those.
+- Each scene a run writes is then read by a model, each reading a step
+  of the run with its own model and price. One looks for what the prose
+  says that the story does not hold yet and offers it in Review,
+  as a proposal from the model, whatever agents may write directly. The
+  other reads the prose against the scene's limits on violence and
+  sexual content and against the story's records; what it found is kept
+  against the version it read, and shown apart from the checks under `x`
+  in Draft, in `:checks`, from `storypnt check` and to agents. `e` and
+  `c` in the plan leave either kind out, as `--no-extract` and
+  `--no-check` do for `storypnt write`, and `providers.ini` can give each
+  kind its own model (`for = extract`, `for = check`).
+- A model is reached through the proxy the environment names
+  (`HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, and `NO_PROXY`).
 
 ### Changed
 

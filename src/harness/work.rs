@@ -7,20 +7,26 @@
 //! It runs on a thread of its own, with a story of its own open, and makes
 //! each change as the model that wrote it. It tells the face what is
 //! happening through `Report`s.
+//!
+//! A reading step sends a scene's prose to a model to read: what it
+//! established goes to Review as a proposal, never into the story, and how
+//! it stands against its limits and the records is kept in the step's
+//! note, against the version read. (GEN-006, CHECK-008)
 
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use super::estimate::{self, Cache};
 use super::plan::{Action, Plan, Scope};
+use super::reading;
 use super::revise;
 use super::words::counted;
 use crate::check;
-use crate::compile::Book;
-use crate::config::Configured;
+use crate::compile::{Book, Brief};
+use crate::config::{Configured, Job};
 use crate::model::Id;
-use crate::provider::{self, Ask, Ending, Stop, Usage, prices};
-use crate::tools::{AUTHOR, ModelUse, NewRun, StepEnd, StepRow, Story, Written};
+use crate::provider::{self, Ask, Ending, Model, Stop, Usage, prices};
+use crate::tools::{AUTHOR, ModelUse, NewRun, StepEnd, StepRow, Story, VersionRow, Written};
 
 /// How often, at most, the text of an answer is passed on as it arrives:
 /// about 30 times a second, which is as often as a face redraws. (PERF-005)
@@ -137,6 +143,8 @@ pub fn work(
         limit_cost: row.limit_cost.max(0) as u64,
         cached: Vec::new(),
         failed: 0,
+        ended: Vec::new(),
+        unwritten: Vec::new(),
     };
     let of = steps.len() as i64;
     let mut ended: Option<(&str, String)> = None;
@@ -203,10 +211,54 @@ struct Worker<'m> {
     cost_before: u64,
     limit_tokens: u64,
     limit_cost: u64,
-    /// The models that have been sent the shared part of the brief in
-    /// this pass, so the vendor has it cached.
+    /// The models that have been sent the shared part of a job's request
+    /// in this pass, so the vendor has it cached: model and job.
     cached: Vec<String>,
     failed: usize,
+    /// How each step of this pass ended, by its number.
+    ended: Vec<(i64, String)>,
+    /// The scenes whose writing in this pass did not end done, and how it
+    /// ended: there is nothing new of theirs to read.
+    unwritten: Vec<(Id, String)>,
+}
+
+/// One call a step makes.
+struct Call {
+    title: String,
+    model: Model,
+    /// What the call shares with the others of its job, sent first for
+    /// the vendor's cache, and its own part.
+    stable: String,
+    varying: String,
+    /// The words it is expected to write.
+    words: u64,
+    job: Job,
+    begun: Report,
+    /// Whether the answer's text goes to the face as it comes: prose does,
+    /// a reading's JSON does not.
+    stream: bool,
+}
+
+/// What came of a call.
+enum Called {
+    /// It finished: its answer, and what it used and cost.
+    Answer { text: String, usage: Usage, cost: u64 },
+    /// The step has ended already, and the run goes on or ends so.
+    Ended(Next),
+}
+
+/// A step that reads a scene's prose, with what it reads.
+struct Read {
+    n: i64,
+    of: i64,
+    action: Action,
+    model: Model,
+    target: Id,
+    at: usize,
+    title: String,
+    brief: Brief,
+    /// The scene's current version and its text, if it has prose.
+    current: Option<(VersionRow, String)>,
 }
 
 impl Worker<'_> {
@@ -237,6 +289,7 @@ impl Worker<'_> {
         if state == "failed" {
             self.failed += 1;
         }
+        self.ended.push((n, state.to_string()));
         report(Report::Ended {
             n,
             state: state.to_string(),
@@ -264,12 +317,6 @@ impl Worker<'_> {
         };
         let title = world.name(&target).to_string();
         let current = self.story.prose(&target)?;
-        let mut action = Action::from_name(&step.job).unwrap_or(Action::Draft);
-        if current.is_none() && action != Action::Draft {
-            // Its prose has gone since the run was planned: there is
-            // nothing to revise, only a scene to write.
-            action = Action::Draft;
-        }
         let before = match at.checked_sub(1).and_then(|before| book.scenes()[before].id()) {
             Some(id) => self.story.prose(id)?.map(|(_, text)| text),
             None => None,
@@ -278,6 +325,60 @@ impl Worker<'_> {
             self.end(step.n, "skipped", "no longer in the book", (nothing, 0), None, report)?;
             return Ok(Next::Go);
         };
+        let mut action = Action::from_name(&step.job).unwrap_or(Action::Draft);
+        if action.reads() {
+            let read = Read {
+                n: step.n,
+                of,
+                action,
+                model,
+                target,
+                at,
+                title,
+                brief,
+                current,
+            };
+            return self.read(read, &book, report);
+        }
+        if current.is_none() && action != Action::Draft {
+            // Its prose has gone since the run was planned: there is
+            // nothing to revise, only a scene to write.
+            action = Action::Draft;
+        }
+        let next = self.write(
+            step,
+            of,
+            action,
+            model,
+            (&target, at, &title),
+            (&book, brief),
+            current,
+            report,
+        )?;
+        if let Some((_, state)) = self.ended.iter().rev().find(|(n, _)| *n == step.n)
+            && state != "done"
+        {
+            self.unwritten.push((target, state.clone()));
+        }
+        Ok(next)
+    }
+
+    /// A step that writes the scene's prose, or keeps it as it is.
+    #[allow(clippy::too_many_arguments)]
+    fn write(
+        &mut self,
+        step: &StepRow,
+        of: i64,
+        action: Action,
+        model: Model,
+        (target, at, title): (&Id, usize, &str),
+        (book, brief): (&Book, Brief),
+        current: Option<(VersionRow, String)>,
+        report: &mut dyn FnMut(Report),
+    ) -> Result<Next, String> {
+        let nothing = Usage::default();
+        let target = target.clone();
+        let title = title.to_string();
         let begun = Report::Step {
             n: step.n,
             of,
@@ -344,154 +445,25 @@ impl Worker<'_> {
                 let words = (target_words as f64 * revise::REVISED_SHARE).ceil() as u64;
                 (revise::revise_request(&varying, &current_text, &changes), words)
             }
-            Action::Draft | Action::Keep => (varying, target_words),
+            Action::Draft | Action::Keep | Action::Extract | Action::Check => (varying, target_words),
         };
-
-        // The limits, before anything is sent. (SAFE-004)
-        let ratios = estimate::ratios(&model, &self.history);
-        let cache = if self.cached.contains(&model.name) {
-            Cache::Reads
-        } else {
-            Cache::Writes
-        };
-        let chars = stable.chars().count() + varying.chars().count();
-        let planned = estimate::usage(ratios, chars, stable.chars().count(), cache, words);
-        let prices = model.price().map(|(prices, _)| prices);
-        let spent_tokens = self.tokens - self.tokens_before;
-        let spent_cost = self.cost - self.cost_before;
-        if self.limit_tokens > 0 && spent_tokens + planned.input + planned.output > self.limit_tokens {
-            let note = format!(
-                "\"{title}\" would pass the limit: it is expected to take {} tokens, and {} of the {} are left",
-                counted(planned.input + planned.output),
-                counted(self.limit_tokens.saturating_sub(spent_tokens)),
-                counted(self.limit_tokens)
-            );
-            return Ok(Next::End("stopped", note));
-        }
-        if let Some(prices) = prices
-            && self.limit_cost > 0
-            && spent_cost + planned.cost(&prices) > self.limit_cost
-        {
-            let note = format!(
-                "\"{title}\" would pass the limit: it is expected to cost {}, and {} of the {} is left",
-                prices::money(planned.cost(&prices)),
-                prices::money(self.limit_cost.saturating_sub(spent_cost)),
-                prices::money(self.limit_cost)
-            );
-            return Ok(Next::End("stopped", note));
-        }
-        let most = model
-            .max_output
-            .or_else(|| prices::listed_limits(&model.id).map(|(_, most)| most))
-            .unwrap_or(MOST_OUT);
-        let room = match self.limit_tokens {
-            0 => u64::MAX,
-            limit => limit.saturating_sub(spent_tokens + planned.input),
-        };
-        let max_output = (planned.output * 2).max(FEWEST_OUT).min(most).min(room);
-
-        report(begun);
-        // The key is borrowed for this call only. (SAFE-006)
-        let key = match model.key.borrow() {
-            Ok(key) => key,
-            Err(message) => {
-                self.end(step.n, "failed", &message, (nothing, 0), None, report)?;
-                return Ok(Next::End("failed", message));
-            }
-        };
-        let ask = Ask {
+        let call = Call {
+            title: title.clone(),
+            model: model.clone(),
             stable,
             varying,
-            max_output,
+            words,
+            job: Job::Draft,
+            begun,
+            stream: true,
         };
-        let stop = self.stop.clone();
-        let (limit_tokens, limit_cost) = (self.limit_tokens, self.limit_cost);
-        let mut pending = String::new();
-        let mut passed_on = Instant::now();
-        let mut chars_written = 0usize;
-        let mut limit_reached: Option<String> = None;
-        let answer = provider::call(&model, key.as_ref(), &ask, &stop, self.wait, &mut |text, usage| {
-            pending.push_str(text);
-            chars_written += text.chars().count();
-            if passed_on.elapsed() >= TEXT_EVERY {
-                report(Report::Text(std::mem::take(&mut pending)));
-                passed_on = Instant::now();
-            }
-            // The limits again as the answer runs, from what the vendor has
-            // counted so far or, where it counts only at the end, from the
-            // words that have come. (SAFE-004)
-            let running = Usage {
-                input: usage.input.max(planned.input),
-                output: usage.output.max(estimate::counted(ratios, chars_written as u64 / 6)),
-                cache_read: usage.cache_read,
-                cache_write: usage.cache_write,
-            };
-            let over_tokens = limit_tokens > 0 && spent_tokens + running.input + running.output > limit_tokens;
-            let over_cost =
-                limit_cost > 0 && prices.is_some_and(|prices| spent_cost + running.cost(&prices) > limit_cost);
-            if limit_reached.is_none() && (over_tokens || over_cost) {
-                limit_reached = Some(match over_tokens {
-                    true => format!("reached the limit of {} tokens", counted(limit_tokens)),
-                    false => format!("reached the limit of {}", prices::money(limit_cost)),
-                });
-                stop.pull();
-            }
-        });
-        if !pending.is_empty() {
-            report(Report::Text(pending));
-        }
-        self.cached.push(model.name.clone());
-        // A call stopped part-way was still worked on, and vendors charge
-        // for that, but one that counts only at the end has said nothing of
-        // it. So once words have come, count at least what the limits
-        // counted while it ran. (SAFE-004)
-        let usage = match answer.ending {
-            Ending::Stopped if chars_written > 0 => Usage {
-                input: answer.usage.input.max(planned.input),
-                output: answer
-                    .usage
-                    .output
-                    .max(estimate::counted(ratios, chars_written as u64 / 6)),
-                ..answer.usage
-            },
-            _ => answer.usage,
+        let (answer, usage, cost) = match self.call(step.n, call, report)? {
+            Called::Answer { text, usage, cost } => (text, usage, cost),
+            Called::Ended(next) => return Ok(next),
         };
-        let cost = prices.map_or(0, |prices| usage.cost(&prices));
-
-        match answer.ending {
-            Ending::Finished => {}
-            Ending::CutOff => {
-                let note = format!(
-                    "cut off at {} tokens, the most it was allowed: not kept",
-                    counted(max_output)
-                );
-                self.end(step.n, "failed", &note, (usage, cost), None, report)?;
-                return Ok(Next::Go);
-            }
-            Ending::Refused(why) => {
-                let note = format!("refused: {why}");
-                self.end(step.n, "failed", &note, (usage, cost), None, report)?;
-                return Ok(Next::Go);
-            }
-            Ending::Stopped => {
-                let note = limit_reached.unwrap_or_else(|| "you stopped it".to_string());
-                self.end(step.n, "stopped", &note, (usage, cost), None, report)?;
-                return Ok(Next::End("stopped", note));
-            }
-            Ending::Failed(failure) => {
-                let mut note = failure.message;
-                if failure.before_answer {
-                    note.push_str(
-                        "; the vendor may have done the work all the same, so storypnt does not ask again without you",
-                    );
-                }
-                self.end(step.n, "failed", &note, (usage, cost), None, report)?;
-                return Ok(Next::End("failed", note));
-            }
-        }
 
         let (text, changed) = match action {
-            Action::Seam | Action::Revise => match revise::apply(&current_text, &answer.text) {
+            Action::Seam | Action::Revise => match revise::apply(&current_text, &answer) {
                 Ok(revised) => (revised.text, Some(revised.changes)),
                 Err(why) => {
                     let note = format!("{why}: not kept");
@@ -499,7 +471,7 @@ impl Worker<'_> {
                     return Ok(Next::Go);
                 }
             },
-            Action::Draft | Action::Keep => (cleaned(&answer.text), None),
+            Action::Draft | Action::Keep | Action::Extract | Action::Check => (cleaned(&answer), None),
         };
         if text.trim().is_empty() {
             self.end(
@@ -564,6 +536,285 @@ impl Worker<'_> {
             report,
         )?;
         Ok(Next::Go)
+    }
+
+    /// A step that reads the scene's prose: for what it established, which
+    /// is offered in Review, or against its limits and the records, which
+    /// the step's note keeps beside the version read. (GEN-006, CHECK-008)
+    fn read(&mut self, read: Read, book: &Book, report: &mut dyn FnMut(Report)) -> Result<Next, String> {
+        let nothing = Usage::default();
+        let Read {
+            n,
+            of,
+            action,
+            model,
+            target,
+            at,
+            title,
+            brief,
+            current,
+        } = read;
+        let begun = |brief_chars: usize| Report::Step {
+            n,
+            of,
+            title: title.clone(),
+            model: model.name.clone(),
+            action,
+            brief_chars,
+        };
+        // A reading follows its writing. One whose writing failed fails
+        // with it, so that carrying on the run tries both again; one whose
+        // writing the run passed over is passed over too.
+        let writing = self
+            .unwritten
+            .iter()
+            .find(|(id, _)| *id == target)
+            .map(|(_, state)| state.as_str());
+        let passed_over = match (writing, &current) {
+            (Some("skipped"), _) => Some(("skipped", "the run leaves this scene alone")),
+            (Some(_), _) => Some(("failed", "its writing in this run did not finish")),
+            (None, None) => Some(("skipped", "it has no prose to read")),
+            (None, Some(_)) => None,
+        };
+        let Some((version, prose)) = current.filter(|_| passed_over.is_none()) else {
+            report(begun(0));
+            let (state, note) = passed_over.unwrap_or_default();
+            self.end(n, state, note, (nothing, 0), None, report)?;
+            return Ok(Next::Go);
+        };
+        let world = book.world();
+        let (ask, words) = match action {
+            Action::Extract => (reading::extract_ask(world, &brief, &prose), reading::EXTRACT_WORDS),
+            _ => (reading::check_ask(world, &brief, &prose), reading::CHECK_WORDS),
+        };
+        let call = Call {
+            title: title.clone(),
+            model: model.clone(),
+            begun: begun(ask.stable.chars().count() + ask.varying.chars().count()),
+            stable: ask.stable,
+            varying: ask.varying,
+            words,
+            job: action.job(),
+            stream: false,
+        };
+        let (answer, usage, cost) = match self.call(n, call, report)? {
+            Called::Answer { text, usage, cost } => (text, usage, cost),
+            Called::Ended(next) => return Ok(next),
+        };
+        let noted = match action {
+            Action::Extract => self.offer(&model, &title, &answer),
+            _ => reading::reading(&answer).map(|read| reading::reported(book, at, &read)),
+        };
+        match noted {
+            Ok(note) => self.end(n, "done", &note, (usage, cost), Some(&version.id), report)?,
+            Err(why) => {
+                let note = format!("{why}: not kept");
+                self.end(n, "failed", &note, (usage, cost), None, report)?;
+            }
+        }
+        Ok(Next::Go)
+    }
+
+    /// Offer in Review what a model's answer says the prose adds,
+    /// as one proposal from the model. A change the story will not take is
+    /// left out and the rest offered without it. Gives back the step's
+    /// note: a line to sum it up, then a line for each change left out.
+    fn offer(&mut self, model: &Model, title: &str, answer: &str) -> Result<String, String> {
+        let mut asked = reading::changes(answer)?;
+        let who = format!("{}, from the drafts", model.name);
+        let about = format!("in \"{title}\"");
+        let mut left_out: Vec<String> = Vec::new();
+        let offered = loop {
+            if asked.is_empty() {
+                break 0;
+            }
+            match self.story.propose_about(&who, Some(&about), &asked) {
+                Ok(proposed) => break proposed.lines.len(),
+                Err(error) if error.starts_with("nothing would change") => break 0,
+                Err(error) => {
+                    // The change it names goes, and only it: each time
+                    // round there is one change fewer, so this ends.
+                    let Some(at) = reading::failing_change(&error).filter(|at| *at <= asked.len()) else {
+                        return Err(error);
+                    };
+                    let why = error.split_once(": ").map_or(error.as_str(), |(_, why)| why);
+                    left_out.push(why.to_string());
+                    asked = reading::without(&asked, at - 1);
+                }
+            }
+        };
+        let mut note = match offered {
+            0 => "nothing new to offer".to_string(),
+            1 => "1 change offered in Review".to_string(),
+            n => format!("{n} changes offered in Review"),
+        };
+        match left_out.len() {
+            0 => {}
+            1 => note.push_str("; 1 left out"),
+            n => note.push_str(&format!("; {n} left out")),
+        }
+        for why in left_out {
+            note.push_str(&format!("\n- left out: {why}"));
+        }
+        Ok(note)
+    }
+
+    /// Send one call for step `n` and wait for its answer, within the run's
+    /// limits before it is sent and as the answer comes. A call that ends
+    /// any way but finished ends its step here. (SAFE-004, MODEL-007)
+    fn call(&mut self, n: i64, call: Call, report: &mut dyn FnMut(Report)) -> Result<Called, String> {
+        let nothing = Usage::default();
+        let (title, model, words, stream) = (call.title.as_str(), &call.model, call.words, call.stream);
+        let (stable, varying) = (call.stable.clone(), call.varying.clone());
+        // The limits, before anything is sent. (SAFE-004)
+        let ratios = estimate::ratios(model, &self.history);
+        let cached = format!("{} {}", model.name, call.job.name());
+        let cache = if self.cached.contains(&cached) {
+            Cache::Reads
+        } else {
+            Cache::Writes
+        };
+        let chars = stable.chars().count() + varying.chars().count();
+        let planned = estimate::usage(ratios, chars, stable.chars().count(), cache, words);
+        let prices = model.price().map(|(prices, _)| prices);
+        let spent_tokens = self.tokens - self.tokens_before;
+        let spent_cost = self.cost - self.cost_before;
+        if self.limit_tokens > 0 && spent_tokens + planned.input + planned.output > self.limit_tokens {
+            let note = format!(
+                "\"{title}\" would pass the limit: it is expected to take {} tokens, and {} of the {} are left",
+                counted(planned.input + planned.output),
+                counted(self.limit_tokens.saturating_sub(spent_tokens)),
+                counted(self.limit_tokens)
+            );
+            return Ok(Called::Ended(Next::End("stopped", note)));
+        }
+        if let Some(prices) = prices
+            && self.limit_cost > 0
+            && spent_cost + planned.cost(&prices) > self.limit_cost
+        {
+            let note = format!(
+                "\"{title}\" would pass the limit: it is expected to cost {}, and {} of the {} is left",
+                prices::money(planned.cost(&prices)),
+                prices::money(self.limit_cost.saturating_sub(spent_cost)),
+                prices::money(self.limit_cost)
+            );
+            return Ok(Called::Ended(Next::End("stopped", note)));
+        }
+        let most = model
+            .max_output
+            .or_else(|| prices::listed_limits(&model.id).map(|(_, most)| most))
+            .unwrap_or(MOST_OUT);
+        let room = match self.limit_tokens {
+            0 => u64::MAX,
+            limit => limit.saturating_sub(spent_tokens + planned.input),
+        };
+        let max_output = (planned.output * 2).max(FEWEST_OUT).min(most).min(room);
+
+        report(call.begun);
+        // The key is borrowed for this call only. (SAFE-006)
+        let key = match model.key.borrow() {
+            Ok(key) => key,
+            Err(message) => {
+                self.end(n, "failed", &message, (nothing, 0), None, report)?;
+                return Ok(Called::Ended(Next::End("failed", message)));
+            }
+        };
+        let ask = Ask {
+            stable,
+            varying,
+            max_output,
+        };
+        let stop = self.stop.clone();
+        let (limit_tokens, limit_cost) = (self.limit_tokens, self.limit_cost);
+        let mut pending = String::new();
+        let mut passed_on = Instant::now();
+        let mut chars_written = 0usize;
+        let mut limit_reached: Option<String> = None;
+        let answer = provider::call(model, key.as_ref(), &ask, &stop, self.wait, &mut |text, usage| {
+            pending.push_str(text);
+            chars_written += text.chars().count();
+            if stream && passed_on.elapsed() >= TEXT_EVERY {
+                report(Report::Text(std::mem::take(&mut pending)));
+                passed_on = Instant::now();
+            }
+            // The limits again as the answer runs, from what the vendor has
+            // counted so far or, where it counts only at the end, from the
+            // words that have come. (SAFE-004)
+            let running = Usage {
+                input: usage.input.max(planned.input),
+                output: usage.output.max(estimate::counted(ratios, chars_written as u64 / 6)),
+                cache_read: usage.cache_read,
+                cache_write: usage.cache_write,
+            };
+            let over_tokens = limit_tokens > 0 && spent_tokens + running.input + running.output > limit_tokens;
+            let over_cost =
+                limit_cost > 0 && prices.is_some_and(|prices| spent_cost + running.cost(&prices) > limit_cost);
+            if limit_reached.is_none() && (over_tokens || over_cost) {
+                limit_reached = Some(match over_tokens {
+                    true => format!("reached the limit of {} tokens", counted(limit_tokens)),
+                    false => format!("reached the limit of {}", prices::money(limit_cost)),
+                });
+                stop.pull();
+            }
+        });
+        if stream && !pending.is_empty() {
+            report(Report::Text(pending));
+        }
+        self.cached.push(cached);
+        // A call stopped part-way was still worked on, and vendors charge
+        // for that, but one that counts only at the end has said nothing of
+        // it. So once words have come, count at least what the limits
+        // counted while it ran. (SAFE-004)
+        let usage = match answer.ending {
+            Ending::Stopped if chars_written > 0 => Usage {
+                input: answer.usage.input.max(planned.input),
+                output: answer
+                    .usage
+                    .output
+                    .max(estimate::counted(ratios, chars_written as u64 / 6)),
+                ..answer.usage
+            },
+            _ => answer.usage,
+        };
+        let cost = prices.map_or(0, |prices| usage.cost(&prices));
+
+        match answer.ending {
+            Ending::Finished => {}
+            Ending::CutOff => {
+                let note = format!(
+                    "cut off at {} tokens, the most it was allowed: not kept",
+                    counted(max_output)
+                );
+                self.end(n, "failed", &note, (usage, cost), None, report)?;
+                return Ok(Called::Ended(Next::Go));
+            }
+            Ending::Refused(why) => {
+                let note = format!("refused: {why}");
+                self.end(n, "failed", &note, (usage, cost), None, report)?;
+                return Ok(Called::Ended(Next::Go));
+            }
+            Ending::Stopped => {
+                let note = limit_reached.unwrap_or_else(|| "you stopped it".to_string());
+                self.end(n, "stopped", &note, (usage, cost), None, report)?;
+                return Ok(Called::Ended(Next::End("stopped", note)));
+            }
+            Ending::Failed(failure) => {
+                let mut note = failure.message;
+                if failure.before_answer {
+                    note.push_str(
+                        "; the vendor may have done the work all the same, so storypnt does not ask again without you",
+                    );
+                }
+                self.end(n, "failed", &note, (usage, cost), None, report)?;
+                return Ok(Called::Ended(Next::End("failed", note)));
+            }
+        }
+
+        Ok(Called::Answer {
+            text: answer.text,
+            usage,
+            cost,
+        })
     }
 }
 

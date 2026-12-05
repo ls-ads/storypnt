@@ -157,6 +157,21 @@ impl Brief {
         (stable, varying)
     }
 
+    /// The same two parts as a model reading the scene's draft is given
+    /// them: without the first section, which tells a writer how to write.
+    /// (GEN-006, CHECK-008)
+    pub fn parts_to_read(&self) -> (String, String) {
+        Brief {
+            sections: self
+                .sections
+                .iter()
+                .filter(|section| section.heading != HOW)
+                .cloned()
+                .collect(),
+        }
+        .parts()
+    }
+
     /// A short mark of the brief's text: two briefs with the same mark say
     /// the same thing. It tells when a scene has gone stale; it is not a
     /// lock against anyone. Where the scene falls among the book's scenes

@@ -2,10 +2,17 @@
 //! have done to it and by which model, and what it all is expected to
 //! cost, worked out before anything is sent. Nothing runs until the author
 //! has seen the plan and said yes. (GEN-004, GEN-013, GEN-016, SAFE-003)
+//!
+//! Each scene a run writes is then read by a model of its own: once for
+//! what the prose says that the story does not hold, offered in
+//! Review, and once against the scene's limits and the story's records.
+//! Each reading is a step with its model and its price, which the author
+//! can leave out like any other. (GEN-006, CHECK-008, MODEL-006)
 
 use std::collections::HashSet;
 
 use super::estimate::{self, Cache, Ratios};
+use super::reading;
 use super::revise;
 use crate::compile::Book;
 use crate::config::{self, Configured, Job};
@@ -94,10 +101,19 @@ pub enum Action {
     /// Leave its words as they are and mark them as built from the story
     /// as it stands: for text the author judges still fits. Costs nothing.
     Keep,
+    /// Read its prose for what it established that the story does not
+    /// hold, and offer that in Review. (GEN-006)
+    Extract,
+    /// Read its prose against the scene's limits on what is shown and
+    /// against the story's records, and report it. (CHECK-008, CHECK-003)
+    Check,
 }
 
 impl Action {
+    /// What a step can do to a scene's prose.
     pub const ALL: [Action; 4] = [Action::Draft, Action::Seam, Action::Revise, Action::Keep];
+    /// What a model reading the prose after it is written does.
+    pub const READINGS: [Action; 2] = [Action::Extract, Action::Check];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -105,11 +121,30 @@ impl Action {
             Action::Seam => "seam",
             Action::Revise => "revise",
             Action::Keep => "keep",
+            Action::Extract => "extract",
+            Action::Check => "check",
         }
     }
 
     pub fn from_name(name: &str) -> Option<Action> {
-        Action::ALL.into_iter().find(|action| action.name() == name)
+        Action::ALL
+            .into_iter()
+            .chain(Action::READINGS)
+            .find(|action| action.name() == name)
+    }
+
+    /// Whether it reads the scene's prose rather than writing it.
+    pub fn reads(self) -> bool {
+        Action::READINGS.contains(&self)
+    }
+
+    /// The job whose model does it, as `providers.ini` says. (MODEL-006)
+    pub fn job(self) -> Job {
+        match self {
+            Action::Extract => Job::Extract,
+            Action::Check => Job::Check,
+            _ => Job::Draft,
+        }
     }
 }
 
@@ -178,6 +213,24 @@ pub fn default_limit(estimate: u64) -> u64 {
 }
 
 impl Plan {
+    /// How many scenes the run does anything to.
+    pub fn scenes(&self) -> usize {
+        let mut seen: Vec<&Id> = Vec::new();
+        for step in &self.steps {
+            if !seen.contains(&&step.target) {
+                seen.push(&step.target);
+            }
+        }
+        seen.len()
+    }
+
+    /// Leave every step that does `action` out of the run, and estimate
+    /// what is left again: `storypnt write --no-extract`.
+    pub fn leave_out(&mut self, story: &mut Story, models: &[Configured], action: Action) -> Result<(), String> {
+        self.steps.retain(|step| step.action != action);
+        self.estimate_again(story, models)
+    }
+
     /// Every token the run is expected to send and write.
     pub fn tokens(&self) -> u64 {
         self.steps.iter().map(|step| step.usage.input + step.usage.output).sum()
@@ -305,7 +358,15 @@ pub fn plan(story: &mut Story, scope: Scope, models: &[Configured], model: Optio
                     saved: 0,
                 };
                 planner.estimate(&book, &lines, at, &mut step)?;
+                let writes = step.action != Action::Keep;
                 plan.steps.push(step);
+                if writes {
+                    for action in Action::READINGS {
+                        let mut reading = planner.reading(&plan.steps[plan.steps.len() - 1], action);
+                        planner.estimate(&book, &lines, at, &mut reading)?;
+                        plan.steps.push(reading);
+                    }
+                }
             }
             Decided::Pass(why) => plan.passed.push(Passed { title, why }),
             Decided::Current => plan.current += 1,
@@ -526,6 +587,30 @@ impl<'s> Planner<'s> {
             .find(|model| model.name == name)
     }
 
+    /// A reading of what `written` writes, by the model `providers.ini`
+    /// gives for its job, to be estimated.
+    fn reading(&self, written: &Step, action: Action) -> Step {
+        let model = config::chosen(self.models, action.job())
+            .map(|configured| configured.model.name.clone())
+            .unwrap_or_else(|| written.model.clone());
+        let why = match action {
+            Action::Extract => "what its prose adds to the story, offered in Review",
+            _ => "its prose against its limits and the story's records",
+        };
+        Step {
+            action,
+            drafted: true,
+            model,
+            why: why.to_string(),
+            brief_chars: 0,
+            words: 0,
+            usage: Usage::default(),
+            cost: None,
+            saved: 0,
+            ..written.clone()
+        }
+    }
+
     /// The model for the scene at `at`: the one the scene names, else the
     /// first set up for scenes above a content level this one passes,
     /// else the run's. (GEN-016, D-035)
@@ -581,6 +666,9 @@ impl<'s> Planner<'s> {
         };
         let target = book.target(at).map_or(0, |target| target.words.max(0) as u64);
         let target = if target == 0 { estimate::SCENE_WORDS } else { target };
+        if step.action.reads() {
+            return self.estimate_reading(book, &brief, target, &model, step);
+        }
         let (chars, words) = match step.action {
             Action::Draft => (text.chars().count(), target),
             Action::Seam => (
@@ -595,7 +683,7 @@ impl<'s> Planner<'s> {
                     words,
                 )
             }
-            Action::Keep => (0, 0),
+            Action::Keep | Action::Extract | Action::Check => (0, 0),
         };
         step.brief_chars = text.chars().count();
         step.words = words;
@@ -605,17 +693,53 @@ impl<'s> Planner<'s> {
             step.saved = 0;
             return Ok(());
         }
-        let cache = if self.cached.insert(model.name.clone()) {
+        let cache = self.cache(&model, step.action);
+        let ratios: Ratios = estimate::ratios(&model, &self.history);
+        step.usage = estimate::usage(ratios, chars, stable.chars().count(), cache, words);
+        self.price(&model, step);
+        Ok(())
+    }
+
+    /// Fill in what a reading of the scene is expected to take: the scene
+    /// will by then hold about `target` words of prose, and the answer is
+    /// short whatever the scene.
+    fn estimate_reading(
+        &mut self,
+        book: &Book,
+        brief: &crate::compile::Brief,
+        target: u64,
+        model: &Model,
+        step: &mut Step,
+    ) -> Result<(), String> {
+        let world = book.world();
+        let (ask, words) = match step.action {
+            Action::Extract => (reading::extract_ask(world, brief, ""), reading::EXTRACT_WORDS),
+            _ => (reading::check_ask(world, brief, ""), reading::CHECK_WORDS),
+        };
+        let chars = ask.stable.chars().count() + ask.varying.chars().count() + estimate::chars_of_words(target);
+        step.brief_chars = chars;
+        step.words = 0;
+        let cache = self.cache(model, step.action);
+        let ratios: Ratios = estimate::ratios(model, &self.history);
+        step.usage = estimate::usage(ratios, chars, ask.stable.chars().count(), cache, words);
+        self.price(model, step);
+        Ok(())
+    }
+
+    /// Whether this call finds what it shares with others in the vendor's
+    /// cache, or is the first to send it. Each job sends a part of its own.
+    fn cache(&mut self, model: &Model, action: Action) -> Cache {
+        if self.cached.insert(format!("{} {}", model.name, action.job().name())) {
             Cache::Writes
         } else {
             Cache::Reads
-        };
-        let ratios: Ratios = estimate::ratios(&model, &self.history);
-        step.usage = estimate::usage(ratios, chars, stable.chars().count(), cache, words);
+        }
+    }
+
+    fn price(&self, model: &Model, step: &mut Step) {
         let price = model.price();
         step.cost = price.map(|(prices, _)| step.usage.cost(&prices));
         step.saved = price.map_or(0, |(prices, _)| step.usage.saved(&prices));
-        Ok(())
     }
 
     /// Say so now of a model whose key is in a variable that is not set,

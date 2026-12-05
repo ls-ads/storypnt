@@ -9,17 +9,21 @@
 //! comes, so a run that is stopped, or a storypnt that is killed, carries
 //! on from where it was.
 //!
-//! A model here is sent a brief and sends back prose: it is given no tools
-//! of any kind, so it can reach nothing but the text it writes. (GEN-009)
+//! A model here is sent a brief and sends back prose, or is sent prose
+//! and sends back what it read in it: it is given no tools of any kind,
+//! so it can reach nothing but the text it writes. (GEN-009)
 //!
 //! - `plan`: what a run covers, and the plan the author confirms.
 //! - `estimate`: tokens and money, worked out before anything is sent.
+//! - `reading`: a model reading a draft, for what it established and
+//!   against the scene's limits and the story's records.
 //! - `revise`: asking for only the passages to change, and making them.
 //! - `work`: the worker.
 //! - `words`: a plan in words, as the faces show it.
 
 mod estimate;
 mod plan;
+mod reading;
 mod revise;
 mod words;
 mod work;
@@ -28,5 +32,5 @@ pub use estimate::{CACHE_MIN, SCENE_WORDS};
 pub use plan::{
     Action, Passed, Plan, Scope, Step, default_limit, plan, plan_resume, scope_named, unfinished, unfinished_run,
 };
-pub use words::{counted, step_line, summary};
+pub use words::{begun, counted, step_line, summary};
 pub use work::{Report, start, work};

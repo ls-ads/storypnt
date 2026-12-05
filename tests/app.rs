@@ -2531,7 +2531,11 @@ fn do_work(session: &mut Session, work: &Work) {
 
 #[test]
 fn r_shows_the_plan_and_only_a_y_pressed_by_itself_starts_the_run() {
-    let standin = Standin::start(vec![answer(&["The stair gave way ", "under her."], "stop")]);
+    let standin = Standin::start(vec![
+        answer(&["The stair gave way ", "under her."], "stop"),
+        answer(&[r#"{"changes": []}"#], "stop"),
+        answer(&[r#"{"violence": 1, "sex": 0, "against": []}"#], "stop"),
+    ]);
     let mut session = with_a_model(&standin);
     session.keys("gtgtjj");
     assert!(session.line("1 The stair gives way").contains("1 The stair gives way"));
@@ -2540,7 +2544,9 @@ fn r_shows_the_plan_and_only_a_y_pressed_by_itself_starts_the_run() {
     session.keys("r");
     assert!(session.shows("start this run?"), "{:#?}", session.screen());
     assert!(session.shows("which stay on this machine"));
-    assert!(session.shows("1  draft   \"The stair gives way\" with local"));
+    assert!(session.shows("1  draft    \"The stair gives way\" with local"));
+    assert!(session.shows("2  extract  \"The stair gives way\" with local"));
+    assert!(session.shows("3  check    \"The stair gives way\" with local"));
     assert!(session.app.take_request().is_none());
     session.keys("\x1b");
     assert_eq!(session.status(), "not started: nothing was sent");
@@ -2566,7 +2572,7 @@ fn r_shows_the_plan_and_only_a_y_pressed_by_itself_starts_the_run() {
     assert_eq!(work.run, 1);
     assert!(session.shows("run 1 · at work"), "{:#?}", session.screen());
     do_work(&mut session, &work);
-    assert_eq!(standin.requests().len(), 1);
+    assert_eq!(standin.requests().len(), 3, "the draft, then its two readings");
     assert!(
         session.status().starts_with("run 1 done · spent"),
         "{}",
@@ -2665,29 +2671,54 @@ fn a_step_can_be_changed_or_left_out_before_y_and_the_estimate_follows() {
     session.keys("gtgt");
     session.keys("r");
     assert!(session.shows("2 scenes: 2 to draft."), "{:#?}", session.screen());
+    assert!(session.shows("Then read: 2 for what is new, 2 against limits and records."));
     let estimate = session.line("tokens in all");
 
     // Space leaves the step under the cursor out, and again puts it back.
-    session.keys("j ");
-    assert!(session.line("\"Mira climbs out\"").contains("left out of this run"));
+    // The readings of a scene go with its writing.
+    let mira = |session: &mut Session| session.lines_with("\"Mira climbs out\"");
+    session.keys("jjj ");
+    let lines = mira(&mut session);
+    assert!(lines[0].contains("left out of this run"), "{lines:#?}");
+    assert!(lines[1].contains("left out with its writing") && lines[2].contains("left out with its writing"));
     assert!(session.shows("1 scene: 1 to draft."));
+    assert!(session.shows("Then read: 1 for what is new, 1 against limits and records."));
     assert_ne!(session.line("tokens in all"), estimate);
     session.keys(" ");
     assert_eq!(session.line("tokens in all"), estimate);
     // A scene with no prose yet can only be drafted, or left out.
     session.keys("l");
-    assert!(session.line("\"Mira climbs out\"").contains("left out of this run"));
+    assert!(mira(&mut session)[0].contains("left out of this run"));
     session.keys("l");
-    assert!(session.line("\"Mira climbs out\"").contains("draft"));
-    session.keys("h");
+    assert!(mira(&mut session)[0].contains("draft"));
+    // A reading is in or out.
+    session.keys("jl");
+    assert!(mira(&mut session)[1].contains("left out of this run"));
+    session.keys("l");
+    assert!(mira(&mut session)[1].contains("extract"));
+    session.keys("kh");
+    assert!(mira(&mut session)[0].contains("left out of this run"));
 
-    // Only the step kept runs.
+    // e and c leave out every reading of their kind, and put them back.
+    session.keys("e");
+    assert!(session.shows("Then read: 1 against limits and records."));
+    session.keys("c");
+    assert!(!session.shows("Then read"));
+    session.keys("c");
+
+    // Only the steps kept run: the first scene's writing, and its check.
     session.keys("y");
     let work = run_asked_for(&mut session);
     do_work(&mut session, &work);
-    assert_eq!(standin.requests().len(), 1);
+    assert_eq!(standin.requests().len(), 2);
     let story = Story::open(&session.path).unwrap();
-    assert_eq!(story.run_steps(work.run).unwrap().len(), 1);
+    let jobs: Vec<String> = story
+        .run_steps(work.run)
+        .unwrap()
+        .into_iter()
+        .map(|step| step.job)
+        .collect();
+    assert_eq!(jobs, ["draft", "check"]);
 }
 
 #[test]

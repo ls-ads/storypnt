@@ -22,13 +22,15 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::check::Finding;
+use crate::check::{Finding, ModelReading};
 use crate::compile::Brief;
 use crate::model::Id;
 use crate::tools::{AUTHOR, Story};
 use crate::world::World;
 
-pub use crate::tools::{Asked, Checked, EditLine, Proposed, SavedProse, SceneLine, Standing, Target, VersionRow};
+pub use crate::tools::{
+    Asked, Checked, EditLine, Proposed, SavedProse, SceneLine, Standing, Target, VersionRow, asked_from_json,
+};
 
 /// The longest name an agent's changes carry.
 const LONGEST_NAME: usize = 40;
@@ -231,6 +233,11 @@ impl Agent {
     /// What the checks find in one scene. `None` when it is not in the book.
     pub fn check_scene(&mut self, target: &Id) -> Result<Option<Vec<Finding>>, String> {
         self.story.check_scene(target)
+    }
+
+    /// What a model found reading one scene's current prose in a run.
+    pub fn model_reading(&mut self, target: &Id) -> Result<Option<ModelReading>, String> {
+        self.story.model_reading(target)
     }
 
     // ---- changing ----

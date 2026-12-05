@@ -27,25 +27,36 @@ pub fn summary(plan: &Plan, models: &[Configured]) -> Vec<String> {
     if plan.steps.is_empty() {
         return lines;
     }
+    let many = |action: Action| plan.steps.iter().filter(|step| step.action == action).count();
     let counts: Vec<String> = Action::ALL
         .into_iter()
-        .filter_map(|action| {
-            let n = plan.steps.iter().filter(|step| step.action == action).count();
-            (n > 0).then(|| format!("{n} to {}", action.name()))
+        .filter(|action| many(*action) > 0)
+        .map(|action| format!("{} to {}", many(action), action.name()))
+        .collect();
+    lines.push(format!("  {}: {}.", scenes(plan.scenes()), counts.join(", ")));
+    let readings: Vec<String> = Action::READINGS
+        .into_iter()
+        .filter(|action| many(*action) > 0)
+        .map(|action| match action {
+            Action::Extract => format!("{} for what is new", many(action)),
+            _ => format!("{} against limits and records", many(action)),
         })
         .collect();
-    lines.push(format!("  {}: {}.", scenes(plan.steps.len()), counts.join(", ")));
-    let sent: usize = plan
+    if !readings.is_empty() {
+        lines.push(format!("  Then read: {}.", readings.join(", ")));
+    }
+    // Briefs, and for a reading the prose it reads as well.
+    let sent: u64 = plan
         .steps
         .iter()
         .filter(|step| step.action != Action::Keep)
-        .map(|step| step.brief_chars)
+        .map(|step| step.brief_chars as u64)
         .sum();
     let words: u64 = plan.steps.iter().map(|step| step.words).sum();
     let local = used.iter().all(|model| model.is_local());
     lines.push(format!(
-        "  Sends {} characters of briefs{}, and writes about {} words.",
-        counted(sent as u64),
+        "  Sends {} characters{}, and writes about {} words.",
+        counted(sent),
         if local { ", which stay on this machine" } else { "" },
         counted(words)
     ));
@@ -91,12 +102,33 @@ pub fn step_line(n: usize, step: &Step) -> String {
         (_, None) => format!("{} tokens", counted(step.usage.input + step.usage.output)),
     };
     format!(
-        "{n:>4}  {:<6}  \"{}\" with {}: {} ({cost})",
+        "{n:>4}  {:<7}  \"{}\" with {}: {} ({cost})",
         step.action.name(),
         step.title,
         step.model,
         step.why
     )
+}
+
+/// What a step that has begun is doing, for the line above its answer:
+/// `drafting "Low Water" with opus, from 9,200 characters of brief`.
+pub fn begun(action: Action, title: &str, model: &str, chars: usize) -> String {
+    let chars = counted(chars as u64);
+    let doing = match action {
+        Action::Draft => "drafting",
+        Action::Seam => "seaming",
+        Action::Revise => "revising",
+        Action::Keep => "keeping",
+        Action::Extract => {
+            return format!("reading \"{title}\" with {model} for what it established, {chars} characters sent");
+        }
+        Action::Check => {
+            return format!(
+                "checking \"{title}\" with {model} against its limits and the records, {chars} characters sent"
+            );
+        }
+    };
+    format!("{doing} \"{title}\" with {model}, from {chars} characters of brief")
 }
 
 /// What a model costs, and where that figure comes from. (MODEL-004)

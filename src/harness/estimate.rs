@@ -115,6 +115,12 @@ pub fn counted(ratios: Ratios, words: u64) -> u64 {
     (words as f64 * ratios.output).ceil() as u64
 }
 
+/// The characters `words` words of prose run to, for a reading that will
+/// be sent the prose once it is written.
+pub fn chars_of_words(words: u64) -> usize {
+    (words as f64 * CHARS_PER_WORD).ceil() as usize
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

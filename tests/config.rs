@@ -164,6 +164,59 @@ fn check_asks_the_vendor_about_the_model_and_sends_no_story() {
     assert!(seen[0].body.is_empty());
 }
 
+/// A model is reached through the proxy the usual variables name. This one
+/// is at a host no name server knows, so only the proxy can reach it: the
+/// stand-in, which opens the tunnel and answers what comes through it.
+/// (DIST-005)
+#[test]
+fn a_model_is_reached_through_the_proxy_the_environment_names() {
+    let proxy = Standin::start(vec![Reply::Whole(
+        200,
+        r#"{"data":[{"id":"llama3.3","context_length":131072}]}"#.to_string(),
+    )]);
+    let home = Folder::new();
+    ok(&config(
+        home.path(),
+        &[
+            "add",
+            "far",
+            "--api",
+            "compatible",
+            "--model",
+            "llama3.3",
+            "--url",
+            "http://model.invalid/v1",
+        ],
+    ));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_storypnt"));
+    command
+        .args(["config", "check", "far"])
+        .env("APPDATA", home.path())
+        .env("XDG_CONFIG_HOME", home.path());
+    // Only this proxy, whatever the machine running the test has set.
+    for name in [
+        "ALL_PROXY",
+        "all_proxy",
+        "HTTPS_PROXY",
+        "https_proxy",
+        "NO_PROXY",
+        "no_proxy",
+    ] {
+        command.env_remove(name);
+    }
+    let checked = ok(&command
+        .env("HTTP_PROXY", &proxy.url)
+        .output()
+        .expect("storypnt should start"));
+    assert!(checked.starts_with("far: model.invalid answers"), "{checked}");
+    let seen = proxy.requests();
+    assert_eq!(
+        (seen[0].method.as_str(), seen[0].path.as_str()),
+        ("CONNECT", "model.invalid:80")
+    );
+    assert_eq!((seen[1].method.as_str(), seen[1].path.as_str()), ("GET", "/v1/models"));
+}
+
 /// What storypnt calls a server at this address: its host and port, as
 /// it knows no vendor there.
 fn vendor_for(url: &str) -> String {

@@ -10,8 +10,7 @@
 
 use serde_json::{Value as Json, json};
 
-use crate::model::Side;
-use crate::policy::{Agent, Asked, Proposed, Target};
+use crate::policy::{Agent, Proposed, asked_from_json};
 
 use super::read;
 
@@ -115,7 +114,7 @@ pub fn manifest() -> Vec<Json> {
         }),
         json!({
             "name": "check",
-            "description": "What plain rules find wrong: in the plan (a setup never paid off, an effect before its cause, an arc that never ends…) and in drafts (a name the story lacks, length, sentence and paragraph length off target, banned phrases, strong language past the scene's level, the wrong tense or person, a point-of-view character never named, someone speaking who is in none of the scene's events, a phrase repeated). Give scene for one scene. Changes nothing.",
+            "description": "What plain rules find wrong: in the plan (a setup never paid off, an effect before its cause, an arc that never ends…) and in drafts (a name the story lacks, length, sentence and paragraph length off target, banned phrases, strong language past the scene's level, the wrong tense or person, a point-of-view character never named, someone speaking who is in none of the scene's events, a phrase repeated). After them, apart, what a model found reading a scene's current prose in a run: how much violence and sexual content it shows against the scene's limits, and where it goes against the records. Give scene for one scene. Changes nothing.",
             "inputSchema": { "type": "object", "properties": {
                 "scene": { "type": "string", "description": "A scene, or the event it tells: name or id." },
             } },
@@ -255,7 +254,7 @@ fn brief(agent: &mut Agent, args: &Json) -> Result<String, String> {
 /// The checks' findings, for the book or one scene. (AGENT-002, CHECK-006)
 fn check(agent: &mut Agent, args: &Json) -> Result<String, String> {
     let world = agent.world()?;
-    let (head, findings) = match optional(args, "scene")? {
+    let (head, findings, readings) = match optional(args, "scene")? {
         Some(scene) => {
             let target = read::find(&world, scene)?;
             let findings = agent
@@ -264,6 +263,7 @@ fn check(agent: &mut Agent, args: &Json) -> Result<String, String> {
             (
                 format!("Checked {} and the plan where it touches it.", world.name(&target)),
                 findings,
+                agent.model_reading(&target)?.into_iter().collect::<Vec<_>>(),
             )
         }
         None => {
@@ -272,14 +272,15 @@ fn check(agent: &mut Agent, args: &Json) -> Result<String, String> {
                 "Checked the plan, and the prose of {} of the book's {} scenes.",
                 checked.drafted, checked.scenes
             );
-            (head, checked.findings)
+            (head, checked.findings, checked.readings)
         }
     };
-    Ok(format!(
-        "{}\n{head}\n\n{}",
-        read::DATA,
-        crate::check::report(&world, &findings)
-    ))
+    let mut text = format!("{}\n{head}\n\n{}", read::DATA, crate::check::report(&world, &findings));
+    if !readings.is_empty() {
+        text.push('\n');
+        text.push_str(&crate::check::readings_report(&world, &readings));
+    }
+    Ok(text)
 }
 
 fn prose(agent: &mut Agent, args: &Json) -> Result<String, String> {
@@ -348,7 +349,7 @@ fn propose(agent: &mut Agent, args: &Json) -> Result<String, String> {
         .get("changes")
         .and_then(Json::as_array)
         .ok_or("changes is a list of changes")?;
-    let asked = asked_for(changes)?;
+    let asked = asked_from_json(changes)?;
     let proposed = agent.propose(&asked)?;
     Ok(format!("{}{}", proposal_text(&proposed), branch_note(agent)))
 }
@@ -369,69 +370,6 @@ fn branch_note(agent: &mut Agent) -> String {
              reach them."
         ),
     }
-}
-
-/// The changes as the policy takes them. `#N` names what change N adds,
-/// which the policy counts among the adds alone.
-fn asked_for(changes: &[Json]) -> Result<Vec<Asked>, String> {
-    // A key given as null is a key not given, here as everywhere else.
-    let adds = |change: &Json| change.get("add").is_some_and(|add| !add.is_null());
-    let adds_before = |n: usize| changes[..n].iter().filter(|change| adds(change)).count();
-    let target = |text: &str, at: usize| -> Result<Target, String> {
-        let Some(number) = text.trim().strip_prefix('#') else {
-            return Ok(Target::Named(text.to_string()));
-        };
-        let n: usize = number
-            .parse()
-            .map_err(|_| format!("change {at}: #{number} is not a change's number"))?;
-        match changes.get(n.wrapping_sub(1)) {
-            Some(change) if n < at && adds(change) => Ok(Target::New(adds_before(n - 1))),
-            _ => Err(format!("change {at}: #{n} names no earlier change that adds something")),
-        }
-    };
-    let mut asked = Vec::new();
-    for (n, change) in changes.iter().enumerate() {
-        let at = n + 1;
-        let text = |key: &str| -> Result<Option<&str>, String> {
-            match change.get(key) {
-                None | Some(Json::Null) => Ok(None),
-                Some(Json::String(text)) => Ok(Some(text.as_str())),
-                Some(_) => Err(format!("change {at}: {key} is text")),
-            }
-        };
-        let value_text = match change.get("value") {
-            None | Some(Json::Null) => None,
-            Some(Json::String(text)) => Some(text.clone()),
-            Some(Json::Number(number)) => Some(number.to_string()),
-            Some(Json::Bool(yes)) => Some(if *yes { "yes" } else { "no" }.to_string()),
-            Some(_) => return Err(format!("change {at}: value is text, a number, or yes or no")),
-        };
-        let one = match (text("add")?, text("set")?, text("delete")?) {
-            (Some(kind), None, None) => Asked::Add {
-                kind: kind.to_string(),
-                name: text("name")?.unwrap_or("").to_string(),
-            },
-            (None, Some(object), None) => Asked::Set {
-                object: target(object, at)?,
-                field: text("field")?
-                    .ok_or_else(|| format!("change {at}: say which field"))?
-                    .to_string(),
-                way: match text("way")? {
-                    None | Some("") => Side::Both,
-                    Some("ab") => Side::AB,
-                    Some("ba") => Side::BA,
-                    Some(other) => return Err(format!("change {at}: way is ab or ba, not {other}")),
-                },
-                value: value_text.ok_or_else(|| format!("change {at}: say the value (\"\" empties it)"))?,
-            },
-            (None, None, Some(object)) => Asked::Delete {
-                object: target(object, at)?,
-            },
-            _ => return Err(format!("change {at}: give one of add, set or delete")),
-        };
-        asked.push(one);
-    }
-    Ok(asked)
 }
 
 fn proposal_text(proposed: &Proposed) -> String {
@@ -561,6 +499,7 @@ fn bounded(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::policy::{Asked, Target};
 
     #[test]
     fn a_page_says_where_the_next_begins() {
@@ -584,7 +523,7 @@ mod tests {
             { "set": "#3", "field": "target", "value": "#1 is not a value" },
             { "set": "#1", "field": "want", "value": "the sea" },
         ]);
-        let asked = asked_for(changes.as_array().unwrap()).unwrap();
+        let asked = asked_from_json(changes.as_array().unwrap()).unwrap();
         assert!(matches!(&asked[1], Asked::Set { value, .. } if value == "8"));
         assert!(matches!(
             &asked[3],
@@ -620,7 +559,7 @@ mod tests {
                 "way is ab or ba",
             ),
         ] {
-            let error = asked_for(bad.as_array().unwrap()).unwrap_err();
+            let error = asked_from_json(bad.as_array().unwrap()).unwrap_err();
             assert!(error.contains(why), "{error}");
         }
     }
