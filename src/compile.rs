@@ -21,7 +21,7 @@ use std::collections::{HashMap, HashSet};
 use crate::content;
 use crate::model::{Field, Id, Shape, Side, Value};
 use crate::plot::{self, Slot, Standing};
-use crate::targets::{self, Level, Targets};
+use crate::targets::{self, Level, Target, Targets};
 use crate::values::whole_number;
 use crate::world::World;
 
@@ -266,6 +266,34 @@ const HEADINGS: &[&str] = &[
     CONTENT, BEFORE,
 ];
 
+/// How long sentences or paragraphs should run: a typical length and, if
+/// the author gave one, how far most may stray from it. (D-032)
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spread {
+    pub typical: i64,
+    pub spread: Option<i64>,
+    /// The scene, chapter, part or story that sets it.
+    pub set_on: Id,
+}
+
+/// A scene's targets for its sentences, in words, and its paragraphs, in
+/// sentences.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ProseTargets {
+    pub sentence: Option<Spread>,
+    pub paragraph: Option<Spread>,
+}
+
+/// The most a scene's prose may do on one content dial, and why.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Limit {
+    pub level: i64,
+    /// The dial's words for the level.
+    pub words: String,
+    /// Where it comes from: "this scene", "the story", "the ceiling on …".
+    pub from: String,
+}
+
 /// The book, read once, so each brief need not work it all out again.
 pub struct Book<'a> {
     world: &'a World,
@@ -316,6 +344,102 @@ impl<'a> Book<'a> {
     /// The book's scenes in reading order.
     pub fn scenes(&self) -> &[Slot] {
         &self.scenes
+    }
+
+    /// The story the book is read from.
+    pub fn world(&self) -> &'a World {
+        self.world
+    }
+
+    /// The word target of the scene at `at`: the author's, or its share of
+    /// the target above it. (D-032)
+    pub fn target(&self, at: usize) -> Option<Target> {
+        self.targets.target(&Level::Scene(at))
+    }
+
+    /// How long the sentences and paragraphs of the scene at `at` should
+    /// run: each from the nearest of the scene, its chapter, its part and
+    /// the story that sets it. (D-032)
+    pub fn prose_targets(&self, at: usize) -> ProseTargets {
+        let mut objects: Vec<Id> = Vec::new();
+        if let Some(slot) = self.scenes.get(at) {
+            objects.extend(slot.scene.iter().cloned());
+            if let Some(chapter) = slot.chapter.as_ref().filter(|chapter| self.world.contains(chapter)) {
+                objects.push(chapter.clone());
+                objects.extend(self.world.reference(chapter, "part"));
+            }
+        }
+        objects.extend(self.world.story().map(|story| story.id.clone()));
+        ProseTargets {
+            sentence: spread(self.world, &objects, "sentence"),
+            paragraph: spread(self.world, &objects, "paragraph"),
+        }
+    }
+
+    /// How far the prose of the scene at `at` may go on the content dial
+    /// `key` (`language`, `violence`, …), to measure a draft against: the
+    /// scene's own level; failing that, the highest set on any of its
+    /// events, their arcs or its people; failing those, the closest set on
+    /// its chapter, its part or the story. Then kept under the lowest
+    /// ceiling above the scene. `None` when nothing sets one. (D-035)
+    pub fn content_limit(&self, at: usize, key: &str) -> Option<Limit> {
+        let world = self.world;
+        let scene = self.scene(at)?;
+        let own =
+            |object: &Id, from: String| content::own(world, object, key).map(|(level, field)| (level, field, from));
+        let mut found = scene
+            .slot
+            .scene
+            .as_ref()
+            .and_then(|object| own(object, "this scene".to_string()));
+        if found.is_none() {
+            let mut reaching: Vec<(Id, String)> = Vec::new();
+            for event in &scene.events {
+                reaching.push((event.clone(), format!("the event \"{}\"", world.name(event))));
+                for arc in world.references(event, "arcs") {
+                    let from = format!("the arc \"{}\"", world.name(&arc));
+                    reaching.push((arc, from));
+                }
+            }
+            for person in &scene.people {
+                reaching.push((person.clone(), world.name(person).to_string()));
+            }
+            // The first of the highest, so the same story always names the
+            // same source.
+            found = reaching
+                .into_iter()
+                .filter_map(|(object, from)| own(&object, from))
+                .rev()
+                .max_by_key(|(level, ..)| *level);
+        }
+        if found.is_none() {
+            let chapter = scene.slot.chapter.as_ref().filter(|chapter| world.contains(chapter));
+            let mut above: Vec<(Id, String)> = Vec::new();
+            if let Some(chapter) = chapter {
+                above.push((chapter.clone(), format!("the chapter \"{}\"", world.name(chapter))));
+                if let Some(part) = world.reference(chapter, "part") {
+                    let from = format!("the part \"{}\"", world.name(&part));
+                    above.push((part, from));
+                }
+            }
+            if let Some(story) = world.story() {
+                above.push((story.id.clone(), "the story".to_string()));
+            }
+            found = above.into_iter().find_map(|(object, from)| own(&object, from));
+        }
+        let (mut level, field, mut from) = found?;
+        let held = scene.slot.scene.clone().or_else(|| scene.events.first().cloned());
+        if let Some((ceiling, by)) = held.and_then(|held| content::ceiling(world, &held, key))
+            && ceiling < level
+        {
+            level = ceiling;
+            from = format!("the ceiling on {by}");
+        }
+        let words = match &field.shape {
+            Shape::Dial(dial) => dial.words(level).to_string(),
+            _ => String::new(),
+        };
+        Some(Limit { level, words, from })
     }
 
     /// Where the scene known by `id` (its scene, or an event it tells) is
@@ -726,14 +850,16 @@ impl<'a> Book<'a> {
         if let Some(target) = self.targets.target(&Level::Scene(scene.at)) {
             lines.push(format!("length: about {} words", thousands(target.words)));
         }
-        // The scene's own sentence and paragraph targets, else its chapter's;
-        // the book's are in the style.
+        // The scene's own sentence and paragraph targets, else its chapter's
+        // or its part's; the book's are in the style.
+        let chapter = scene.slot.chapter.as_ref().filter(|chapter| world.contains(chapter));
         let nearer: Vec<Id> = scene
             .slot
             .scene
             .iter()
-            .chain(scene.slot.chapter.iter())
+            .chain(chapter)
             .cloned()
+            .chain(chapter.and_then(|chapter| world.reference(chapter, "part")))
             .collect();
         lines.extend(
             lengths(world, &nearer)
@@ -1212,20 +1338,28 @@ fn opening(world: &World, object: &Id) -> HashMap<(Id, Side), Standing> {
 fn lengths(world: &World, objects: &[Id]) -> Vec<String> {
     let mut lines = Vec::new();
     for (key, unit) in [("sentence", "words"), ("paragraph", "sentences")] {
-        let Some((object, typical)) = objects
-            .iter()
-            .find_map(|object| world.number(object, key).map(|typical| (object, typical)))
-        else {
+        let Some(found) = spread(world, objects, key) else {
             continue;
         };
-        let spread = world.number(object, &format!("{key}_spread"));
-        let mut line = format!("{key}s: about {typical} {unit} each");
-        if let Some(spread) = spread {
+        let mut line = format!("{key}s: about {} {unit} each", found.typical);
+        if let Some(spread) = found.spread {
             line.push_str(&format!(", most within {spread} of that"));
         }
         lines.push(line);
     }
     lines
+}
+
+/// The target `key` (`sentence` or `paragraph`) from the first of
+/// `objects` that sets it, with the spread set beside it.
+fn spread(world: &World, objects: &[Id], key: &str) -> Option<Spread> {
+    objects.iter().find_map(|object| {
+        world.number(object, key).map(|typical| Spread {
+            typical,
+            spread: world.number(object, &format!("{key}_spread")),
+            set_on: object.clone(),
+        })
+    })
 }
 
 /// The last words of `text`, up to `SEAM_WORDS`, starting at a paragraph

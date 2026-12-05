@@ -32,13 +32,8 @@ pub struct Difference {
     pub after: String,
 }
 
-/// Words in a piece of prose: runs of letters or digits, with the
-/// apostrophes and hyphens inside a word kept in it.
-pub fn count_words(text: &str) -> i64 {
-    text.split(|c: char| !(c.is_alphanumeric() || c == '\'' || c == '’' || c == '-'))
-        .filter(|word| word.chars().any(char::is_alphanumeric))
-        .count() as i64
-}
+/// Kept here too, where the versions that record a count are made.
+pub use crate::prose::count_words;
 
 impl Story {
     // ---- the state ----
@@ -275,7 +270,7 @@ impl Story {
     }
 
     /// The text of a scene's current version, found from its slot.
-    fn current_text(&self, world: &World, slot: &plot::Slot) -> Result<Option<String>, String> {
+    pub(super) fn current_text(&self, world: &World, slot: &plot::Slot) -> Result<Option<String>, String> {
         match slot.scene.as_ref().and_then(|scene| world.text(scene, "current")) {
             Some(current) => self.store.version_text(&Id::new(current)),
             None => Ok(None),

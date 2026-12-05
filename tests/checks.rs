@@ -1,0 +1,375 @@
+//! The checks, against the file in `tests/checks/` (ENG-011).
+//!
+//! The story below is seeded with one mistake of every sort the checks look
+//! for, and with near misses they must let pass: a technique that is paid
+//! off in time, irony about something its character does not know, a
+//! change to how someone sees another made with them there, an arc told
+//! from start to end, and a scene whose draft is clean. A change to what
+//! the checks report shows up as a difference from the file, to be read
+//! and accepted on purpose: run with `STORYPNT_BLESS=1` to write it
+//! afresh, then read the diff. (CHECK-001, CHECK-002, CHECK-006,
+//! CHECK-008, CHECK-009, TEXT-010)
+
+mod common;
+
+use std::collections::HashSet;
+use std::path::PathBuf;
+
+use common::Folder;
+use storypnt::check::{self, Check};
+use storypnt::model::{Id, Side, Value};
+use storypnt::tools::Story;
+
+struct Book {
+    story: Story,
+    _folder: Folder,
+}
+
+impl Book {
+    fn new() -> Book {
+        let folder = Folder::new();
+        let story = Story::create(&folder.file("harbour.storypnt")).unwrap();
+        Book { story, _folder: folder }
+    }
+
+    fn add(&mut self, kind_key: &str, name: &str) -> Id {
+        let kind = self.story.world().unwrap().kind_by_key(kind_key).unwrap().id.clone();
+        self.story.add_object(&kind, name).unwrap()
+    }
+
+    fn field(&mut self, object: &Id, key: &str) -> Id {
+        let world = self.story.world().unwrap();
+        let kind = world.kind_of(object).unwrap();
+        world.field_by_key(&kind.id, key).unwrap().id.clone()
+    }
+
+    fn set(&mut self, object: &Id, key: &str, text: &str) {
+        let field = self.field(object, key);
+        self.story.set_text(object, &field, Side::Both, text).unwrap();
+    }
+
+    fn set_all(&mut self, object: &Id, pairs: &[(&str, &str)]) {
+        for (key, text) in pairs {
+            self.set(object, key, text);
+        }
+    }
+
+    fn event(&mut self, summary: &str, pairs: &[(&str, &str)]) -> Id {
+        let event = self.story.add_event_near(None, true, summary).unwrap();
+        self.set_all(&event, pairs);
+        event
+    }
+
+    /// An impact of `event` on the relationship `pair`, changing `key` one
+    /// way.
+    fn change_seeing(&mut self, event: &Id, pair: &Id, key: &str, change: &str, direction: &str) {
+        let impact = self
+            .story
+            .add_joined("impact", &[("event", event), ("target", pair)])
+            .unwrap();
+        let field = self.field(pair, key);
+        let on = self.field(&impact, "field");
+        self.story
+            .set_value(&impact, &on, Side::Both, Some(Value::Text(field.0.clone())))
+            .unwrap();
+        self.set_all(&impact, &[("change", change), ("direction", direction)]);
+    }
+
+    fn scene(&mut self, name: &str, pairs: &[(&str, &str)], prose: Option<&str>) -> Id {
+        let scene = self.add("scene", name);
+        self.set_all(&scene, pairs);
+        if let Some(prose) = prose {
+            self.story.save_prose(&scene, prose, "author", "").unwrap();
+        }
+        scene
+    }
+}
+
+/// A draft with a name the story lacks, twice, a banned phrase, strong
+/// language past the story's level, and half its target's length.
+const THE_LETTER: &str = "Ada Vale found the letter under the door. She knew Marcus had left it there. \
+Her heart pounded as she read it, and the shit of it was that the hand was Bram's. It was like Marcus to \
+sign nothing.\n\n“Bram,” she said to the empty room. The gulls went on.";
+
+/// Eleven sentences of about twenty words, each a paragraph of its own,
+/// where the story asks for sentences of ten and paragraphs of three.
+const THE_SHIP: &str =
+    "The ship left the harbour on the turn of the tide with Cora at the rail and the whole town watching.
+
+Nobody waved, because a wave would have been a promise, and the town had made enough of those to the sea.
+
+She stood with her hands in her pockets and counted the gulls that followed the wake out past the bar.
+
+The wind came round from the north as they cleared the point, and the sails filled with a sound like applause.
+
+Behind them the lighthouse grew small and grey, a finger raised against the weather, and then it was gone entirely.
+
+Cora went below when the rain began and sat on her trunk with the ledger open across her knees for an hour.
+
+The figures did not change however long she looked at them, and she had looked at them for most of a year.
+
+Somewhere above her a sailor was singing about a girl in a port she would never see, flat and out of time.
+
+She closed the ledger and put it under the blanket in the trunk, as if the sea might read it over her shoulder.
+
+By dark the coast was a line of small lights, each one a house that owed money to somebody she knew.
+
+She slept in the end, with her boots on and her hand on the lid, and dreamed of nothing at all.";
+
+/// A clean draft: speech, names the story has, and its length.
+const THE_DEBT: &str = "Cora counted it twice. The debt came to more than the ship.\n\n“Ada will pay,” said \
+Bram Holt, who had not been asked.\n\n“Ada Vale pays nobody,” Cora said.";
+
+fn harbour() -> Book {
+    let mut book = Book::new();
+    let story = book.story.world().unwrap().story().unwrap().id.clone();
+    book.set_all(
+        &story,
+        &[
+            ("name", "Harbour"),
+            ("spelling", "English (UK)"),
+            ("banned", "heart pounded, little did"),
+            ("sentence", "10"),
+            ("sentence_spread", "3"),
+            ("paragraph", "3"),
+            ("paragraph_spread", "1"),
+            ("language", "1"),
+        ],
+    );
+    let ada = book.add("character", "Ada Vale");
+    let bram = book.add("character", "Bram Holt");
+    let cora = book.add("character", "Cora");
+    for person in [&ada, &bram, &cora] {
+        book.set(person, "adult", "yes");
+    }
+    let pair = book.story.add_relationship(&ada, &bram).unwrap();
+    book.set(&pair, "over_time", "dynamic");
+    book.add("arc", "The debt");
+    book.add("arc", "The light");
+    book.add("arc", "The feud");
+    book.add("chapter", "One");
+    book.add("chapter", "Two");
+
+    let finds = book.event("Ada finds the letter", &[("chapter", "One"), ("who", "Ada Vale")]);
+    let reads = book.event("Bram reads the letter", &[("chapter", "One"), ("who", "Bram Holt")]);
+    book.event(
+        "The ship sails",
+        &[("chapter", "Two"), ("who", "Cora"), ("arcs", "The light")],
+    );
+    let counts = book.event(
+        "Cora counts the debt",
+        &[("chapter", "Two"), ("who", "Cora"), ("arcs", "The debt, The light")],
+    );
+    // Its cause is told later, so it happens later: the effect comes first.
+    book.set(&reads, "caused_by", "Cora counts the debt");
+    // How Ada sees Bram, changed where Ada is not; how Bram sees Ada,
+    // changed with Bram there.
+    book.change_seeing(&counts, &pair, "trust", "-2", "first to second");
+    book.change_seeing(&reads, &pair, "trust", "-1", "second to first");
+    let _ = finds;
+
+    let forged = book.add("fact", "The letter is forged");
+    let knowledge = book
+        .story
+        .add_joined("knowledge", &[("fact", &forged), ("holder", &ada)])
+        .unwrap();
+    let _ = knowledge;
+    book.add("fact", "Cora wrote it");
+
+    let step = book.add("technique", "The cracked step");
+    book.set_all(&step, &[("sort", "foreshadowing"), ("starts", "Ada finds the letter")]);
+    let ledger = book.add("technique", "The ledger");
+    book.set_all(
+        &ledger,
+        &[
+            ("sort", "foreshadowing"),
+            ("starts", "Ada finds the letter"),
+            ("ends", "Cora counts the debt"),
+        ],
+    );
+    let sender = book.add("technique", "Who sent it");
+    book.set_all(
+        &sender,
+        &[
+            ("sort", "mystery"),
+            ("starts", "The ship sails"),
+            ("ends", "Ada finds the letter"),
+        ],
+    );
+    let spent = book.add("technique", "The forged letter");
+    book.set_all(
+        &spent,
+        &[
+            ("sort", "dramatic irony"),
+            ("about", "The letter is forged, Ada Vale"),
+            ("starts", "Bram reads the letter"),
+        ],
+    );
+    let kept = book.add("technique", "The second hand");
+    book.set_all(
+        &kept,
+        &[
+            ("sort", "dramatic irony"),
+            ("about", "Cora wrote it, Bram Holt"),
+            ("starts", "Bram reads the letter"),
+        ],
+    );
+
+    book.scene(
+        "The letter",
+        &[("tells", "Ada finds the letter"), ("words", "100")],
+        Some(THE_LETTER),
+    );
+    book.scene(
+        "The ship",
+        &[("tells", "The ship sails"), ("words", "230")],
+        Some(THE_SHIP),
+    );
+    book.scene(
+        "The debt",
+        &[("tells", "Cora counts the debt"), ("words", "30")],
+        Some(THE_DEBT),
+    );
+    book.scene("An empty room", &[], None);
+    book
+}
+
+fn golden(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/checks")
+        .join(name)
+}
+
+#[test]
+fn every_finding_about_the_book_reads_as_its_file_says() {
+    let mut book = harbour();
+    let checked = book.story.check().unwrap();
+    let world = book.story.world().unwrap();
+    let text = format!(
+        "{} of {} scenes drafted\n\n{}",
+        checked.drafted,
+        checked.scenes,
+        check::report(&world, &checked.findings)
+    );
+    let path = golden("harbour.txt");
+    if std::env::var_os("STORYPNT_BLESS").is_some() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, &text).unwrap();
+        return;
+    }
+    // A checkout may have turned the file's line endings into CRLF.
+    let expected = std::fs::read_to_string(&path)
+        .unwrap_or_else(|_| panic!("{} is missing: run with STORYPNT_BLESS=1", path.display()))
+        .replace("\r\n", "\n");
+    assert!(
+        text == expected,
+        "the findings differ from {}; if the change is wanted, run with STORYPNT_BLESS=1 and read the \
+         diff.\n--- now ---\n{text}",
+        path.display()
+    );
+}
+
+#[test]
+fn the_story_holds_a_mistake_of_every_sort_and_each_is_found() {
+    let mut book = harbour();
+    let found: HashSet<Check> = book
+        .story
+        .check()
+        .unwrap()
+        .findings
+        .iter()
+        .map(|finding| finding.check)
+        .collect();
+    for check in [
+        Check::Untold,
+        Check::Cause,
+        Check::Setup,
+        Check::Payoff,
+        Check::Irony,
+        Check::Seeing,
+        Check::Arc,
+        Check::Name,
+        Check::Length,
+        Check::Sentences,
+        Check::Paragraphs,
+        Check::Banned,
+        Check::Language,
+    ] {
+        assert!(found.contains(&check), "nothing was found for {check:?}");
+    }
+}
+
+#[test]
+fn the_near_misses_are_let_pass() {
+    let mut book = harbour();
+    let findings = book.story.check().unwrap().findings;
+    let all: Vec<&str> = findings.iter().map(|finding| finding.text.as_str()).collect();
+    for passing in ["The ledger", "The second hand", "The light", "\"Holt\"", "\"Cora\""] {
+        assert!(
+            !all.iter().any(|text| text.contains(passing)),
+            "{passing} should pass, but: {all:#?}"
+        );
+    }
+    let debt = book.story.world().unwrap().called("The debt");
+    let scene = debt
+        .iter()
+        .find(|id| book.story.world().unwrap().is_kind(id, "scene"))
+        .unwrap()
+        .clone();
+    let here = book.story.check_scene(&scene).unwrap().unwrap();
+    assert!(
+        here.iter().all(|finding| finding.check.of_the_plan()),
+        "the clean draft has findings: {here:#?}"
+    );
+}
+
+/// A check reports and changes nothing: not the story, not its history.
+/// (CHECK-006)
+#[test]
+fn checking_changes_nothing() {
+    let mut book = harbour();
+    let head = book.story.head().unwrap();
+    let before = picture(&mut book.story);
+    let versions = book.story.versions().unwrap().len();
+    book.story.check().unwrap();
+    let scenes: Vec<Id> = book
+        .story
+        .world()
+        .unwrap()
+        .objects_of_key("scene")
+        .iter()
+        .map(|scene| scene.id.clone())
+        .collect();
+    for scene in &scenes {
+        book.story.check_scene(scene).unwrap();
+    }
+    assert_eq!(book.story.head().unwrap(), head);
+    assert_eq!(picture(&mut book.story), before);
+    assert_eq!(book.story.versions().unwrap().len(), versions);
+}
+
+/// Every object and every value it holds, in an order that does not
+/// depend on how they were read.
+fn picture(story: &mut Story) -> Vec<String> {
+    let world = story.world().unwrap();
+    let mut lines: Vec<String> = Vec::new();
+    for object in world.all() {
+        lines.push(format!(
+            "{:?} {:?} {} {}",
+            object.id, object.kind, object.position, object.locked
+        ));
+        for (field, side, value) in object.each_value() {
+            lines.push(format!("{:?} {field:?} {side:?} {value:?}", object.id));
+        }
+    }
+    lines.sort();
+    lines
+}
+
+#[test]
+fn one_story_always_gives_the_same_findings() {
+    let first = harbour().story.check().unwrap().findings;
+    let second = harbour().story.check().unwrap().findings;
+    let texts = |findings: &[check::Finding]| findings.iter().map(|f| f.text.clone()).collect::<Vec<_>>();
+    assert_eq!(texts(&first), texts(&second));
+}

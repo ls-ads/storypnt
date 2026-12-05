@@ -248,3 +248,47 @@ fn mcp_on_a_story_that_is_not_there_makes_nothing() {
     assert!(text(&output.stderr).starts_with("storypnt: "));
     assert!(folder.names().is_empty(), "no story was made");
 }
+
+/// `check` prints what it finds and fails when it finds anything, so a
+/// script can stop on it; it changes nothing and leaves nothing beside the
+/// story. (CHECK-005, CHECK-006)
+#[test]
+fn check_prints_its_findings_and_fails_only_when_it_finds_something() {
+    let folder = Folder::new();
+    let path = folder.file("tides.storypnt");
+    let mut story = storypnt::tools::Story::create(&path).unwrap();
+    let scene_kind = story.world().unwrap().kind_by_key("scene").unwrap().id.clone();
+    story.close().unwrap();
+
+    let clean = storypnt(&["check", path.to_str().unwrap()]);
+    assert_eq!(clean.status.code(), Some(0), "{}", text(&clean.stderr));
+    assert_eq!(
+        text(&clean.stdout),
+        "Checked the plan, and the prose of 0 of the book's 0 scenes.\n\nNothing found.\n"
+    );
+
+    let mut story = storypnt::tools::Story::open(&path).unwrap();
+    story.add_object(&scene_kind, "An empty room").unwrap();
+    story.close().unwrap();
+    let before = std::fs::read(&path).unwrap();
+    let found = storypnt(&["check", path.to_str().unwrap()]);
+    assert_eq!(found.status.code(), Some(1));
+    assert!(
+        text(&found.stdout).contains("- scene with no event: The scene \"An empty room\" tells no event"),
+        "{}",
+        text(&found.stdout)
+    );
+    assert!(found.stderr.is_empty());
+    assert_eq!(std::fs::read(&path).unwrap(), before, "checking changed the file");
+    assert_eq!(folder.names(), vec!["tides.storypnt"]);
+}
+
+#[test]
+fn check_on_a_story_that_is_not_there_makes_nothing() {
+    let folder = Folder::new();
+    let missing = folder.file("missing.storypnt");
+    let output = storypnt(&["check", missing.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(text(&output.stderr).starts_with("storypnt: "));
+    assert!(folder.names().is_empty(), "no story was made");
+}

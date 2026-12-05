@@ -1918,6 +1918,46 @@ fn a_prose_field_and_a_definition_are_written_in_the_editor() {
     assert!(session.line("Locations").contains(" 1 "));
 }
 
+/// `x` shows what the checks find in the scene under the cursor, and
+/// changes nothing. (CHECK-001, CHECK-006)
+#[test]
+fn x_shows_what_the_checks_find_in_a_scene() {
+    let mut session = Session::made(|story| {
+        let world = story.world().unwrap();
+        let character = world.kind_by_key("character").unwrap().id.clone();
+        let event = world.kind_by_key("event").unwrap().id.clone();
+        let who = world.field_by_key(&event, "who").unwrap().id.clone();
+        story.add_object(&character, "Mira Castellan").unwrap();
+        let fall = story.add_event_near(None, true, "The stair gives way").unwrap();
+        story.set_text(&fall, &who, Side::Both, "Mira Castellan").unwrap();
+        story
+            .save_prose(
+                &fall,
+                "The stair gave way under Mira. She called for Tobias.",
+                AUTHOR,
+                "",
+            )
+            .unwrap();
+    });
+    let head = Story::open(&session.path).unwrap().head().unwrap();
+    session.keys("gtgtjj");
+    assert!(session.line("1 The stair gives way").contains("edited"));
+    session.keys("x");
+    assert!(
+        session.lists("\"Tobias\" is not a name the story"),
+        "{:#?}",
+        session.screen()
+    );
+    assert!(session.shows("1 finding · x shows the prose"));
+    assert_eq!(
+        session.status(),
+        "Enter read · x the prose · e write · v versions · ? keys"
+    );
+    session.keys("x");
+    assert!(session.shows("The stair gave way under Mira."));
+    assert_eq!(Story::open(&session.path).unwrap().head().unwrap(), head);
+}
+
 #[test]
 fn b_shows_the_brief_and_a_stale_scene_says_what_changed() {
     let mut session = Session::made(|story| {

@@ -1,0 +1,172 @@
+//! Checks: what a draft, or the plan itself, gets wrong against the story,
+//! found by plain rules. (CHECK-001, CHECK-002, CHECK-008, CHECK-009,
+//! TEXT-010)
+//!
+//! A check only reports. It never changes a word of prose or a value in
+//! the story, and it never gives a draft a score: each finding is one thing
+//! a careful reader would catch, said plainly, with the records it goes
+//! against (CHECK-006). Pure: one story and its prose always give the same
+//! findings in the same order, so the tests can pin them down (ENG-011).
+
+mod draft;
+mod measure;
+mod state;
+mod words;
+
+pub use draft::{Drafts, LENGTH_TOLERANCE};
+pub use measure::{Measure, measure, median};
+pub use state::state;
+
+use crate::compile::Book;
+use crate::model::Id;
+use crate::world::World;
+
+/// One thing a check found.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Finding {
+    pub check: Check,
+    /// The scene it is in, by its place in reading order, if it is in one.
+    pub scene: Option<usize>,
+    /// The records it goes against, the one to go to first.
+    pub about: Vec<Id>,
+    /// What was found, in plain words.
+    pub text: String,
+}
+
+/// Which check found something. The plan's come first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Check {
+    /// An author's scene with no event to tell. (CHECK-002)
+    Untold,
+    /// An event that happens before its cause.
+    Cause,
+    /// A technique set up and never paid off.
+    Setup,
+    /// A payoff that comes before its setup in the telling.
+    Payoff,
+    /// Dramatic irony spent before it begins: the character has learned
+    /// the secret already.
+    Irony,
+    /// One character's view of another shifted by an event the first is
+    /// absent from. (CHECK-009)
+    Seeing,
+    /// An arc that does not end on the page.
+    Arc,
+    /// A name found nowhere in the story. (CHECK-001)
+    Name,
+    /// A draft's length against its target.
+    Length,
+    /// How long a draft's sentences run against their target. (TEXT-010)
+    Sentences,
+    /// How long its paragraphs run against theirs.
+    Paragraphs,
+    /// A phrase the story bans.
+    Banned,
+    /// Strong language past the scene's level. (CHECK-008)
+    Language,
+}
+
+impl Check {
+    /// A few words for the sort of finding, as a list shows it.
+    pub fn label(self) -> &'static str {
+        match self {
+            Check::Untold => "scene with no event",
+            Check::Cause => "effect before cause",
+            Check::Setup => "setup with no payoff",
+            Check::Payoff => "payoff before setup",
+            Check::Irony => "irony already spent",
+            Check::Seeing => "changed while away",
+            Check::Arc => "arc with no ending",
+            Check::Name => "name not in the story",
+            Check::Length => "length",
+            Check::Sentences => "sentences",
+            Check::Paragraphs => "paragraphs",
+            Check::Banned => "banned phrase",
+            Check::Language => "strong language",
+        }
+    }
+
+    /// Whether it checks the plan, rather than a draft.
+    pub fn of_the_plan(self) -> bool {
+        self < Check::Name
+    }
+}
+
+/// Every finding about the book: the plan's, then each drafted scene's in
+/// reading order. `prose` holds the current text of each scene, in the
+/// book's reading order; a scene with none is not drafted yet.
+pub fn book(world: &World, prose: &[Option<String>]) -> Vec<Finding> {
+    let book = Book::new(world);
+    let mut found = state(&book);
+    let drafts = Drafts::new(&book);
+    for (at, text) in prose.iter().enumerate() {
+        if let Some(text) = text {
+            found.extend(drafts.check(at, text));
+        }
+    }
+    found
+}
+
+/// The findings for one scene: its draft's, if it has one, and the plan's
+/// that fall in it or name what it tells.
+pub fn scene(world: &World, at: usize, text: Option<&str>) -> Vec<Finding> {
+    let book = Book::new(world);
+    let Some(slot) = book.scenes().get(at) else {
+        return Vec::new();
+    };
+    let ours = |id: &Id| slot.scene.as_ref() == Some(id) || slot.events.contains(id);
+    let mut found: Vec<Finding> = state(&book)
+        .into_iter()
+        .filter(|finding| finding.scene == Some(at) || finding.about.iter().any(ours))
+        .collect();
+    if let Some(text) = text {
+        found.extend(Drafts::new(&book).check(at, text));
+    }
+    found
+}
+
+/// The findings as text for a person: the plan's under one heading, then
+/// each scene's under its own.
+pub fn report(world: &World, findings: &[Finding]) -> String {
+    if findings.is_empty() {
+        return "Nothing found.\n".to_string();
+    }
+    let book = Book::new(world);
+    let scenes = book.scenes();
+    let mut text = String::new();
+    let plan: Vec<&Finding> = findings.iter().filter(|finding| finding.check.of_the_plan()).collect();
+    if !plan.is_empty() {
+        text.push_str(&format!("The plan: {}\n", count(plan.len())));
+        for finding in plan {
+            text.push_str(&format!("- {}: {}\n", finding.check.label(), finding.text));
+        }
+    }
+    let mut heading: Option<usize> = None;
+    for finding in findings.iter().filter(|finding| !finding.check.of_the_plan()) {
+        let Some(at) = finding.scene else { continue };
+        if heading != Some(at) {
+            heading = Some(at);
+            let name = scenes
+                .get(at)
+                .and_then(|slot| slot.id())
+                .map_or("", |id| world.name(id));
+            let here = findings
+                .iter()
+                .filter(|other| other.scene == Some(at) && !other.check.of_the_plan())
+                .count();
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(&format!("Scene {}, \"{name}\": {}\n", at + 1, count(here)));
+        }
+        text.push_str(&format!("- {}: {}\n", finding.check.label(), finding.text));
+    }
+    text
+}
+
+fn count(n: usize) -> String {
+    match n {
+        1 => "1 finding".to_string(),
+        n => format!("{n} findings"),
+    }
+}

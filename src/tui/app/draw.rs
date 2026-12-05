@@ -7,7 +7,7 @@ use ratatui::style::Style;
 
 use super::{App, Focus, Pending, Prompt, View};
 use crate::model::{Id, Shape};
-use crate::tui::draft::Row as DraftRow;
+use crate::tui::draft::{Row as DraftRow, Shows};
 use crate::tui::overlay::pane;
 use crate::tui::plot::{Column, Line as PlotLine, with_words};
 use crate::tui::text;
@@ -299,8 +299,11 @@ impl App {
     }
 
     fn draft_hint(&self) -> String {
-        if self.draft.reading && self.draft.brief {
+        if self.draft.reading && self.draft.shows == Shows::Brief {
             return "j k scroll · b the prose · Tab back · ? keys".to_string();
+        }
+        if self.draft.reading && self.draft.shows == Shows::Findings {
+            return "j k scroll · x the prose · Tab back · ? keys".to_string();
         }
         if self.draft.reading {
             return "j k scroll · e edit in your editor · b brief · Tab back · ? keys".to_string();
@@ -322,8 +325,11 @@ impl App {
             return format!("targets below: {} words {way} · {keys}", thousands(amount));
         }
         match self.draft.row() {
-            Some(DraftRow::Scene(..)) if self.draft.brief => {
+            Some(DraftRow::Scene(..)) if self.draft.shows == Shows::Brief => {
                 "Enter read · b the prose · e write · v versions · ? keys".to_string()
+            }
+            Some(DraftRow::Scene(..)) if self.draft.shows == Shows::Findings => {
+                "Enter read · x the prose · e write · v versions · ? keys".to_string()
             }
             Some(DraftRow::Scene(..)) => "Enter read · e write · b brief · v versions · s final · ? keys".to_string(),
             _ if movable => "J K move · Enter fold · l h open, close · ? keys".to_string(),

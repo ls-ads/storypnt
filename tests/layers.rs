@@ -109,30 +109,32 @@ fn only_the_store_speaks_sql() {
     }
 }
 
-/// A brief is worked out from the story alone (D-016): the compiler opens no
-/// file, reads no clock, runs nothing and asks nothing of the store, so one
-/// story always gives one brief and the golden tests can pin it down.
+/// A brief is worked out from the story alone (D-016), and so are the
+/// checks' findings (CHECK-006): neither opens a file, reads a clock, runs
+/// anything or asks anything of the store, so one story always gives one
+/// brief and one list of findings, and the golden tests can pin both down.
 #[test]
-fn the_brief_compiler_reads_nothing_but_the_story() {
+fn the_brief_compiler_and_the_checks_read_nothing_but_the_story() {
+    let pure = |name: &str| name == "compile.rs" || name.starts_with("check/");
     let sources = sources();
-    let (_, source) = sources
-        .iter()
-        .find(|(name, _)| name == "compile.rs")
-        .expect("compile.rs was not found");
-    for line in code(source) {
-        for reach in [
-            "std::fs",
-            "std::io",
-            "std::env",
-            "std::process",
-            "std::time",
-            "SystemTime",
-            "Instant",
-            "crate::store",
-            "crate::tools",
-            "rand::",
-        ] {
-            assert!(!line.contains(reach), "compile.rs reaches past the story: {line}");
+    let files: Vec<&(String, String)> = sources.iter().filter(|(name, _)| pure(name)).collect();
+    assert!(files.len() >= 5, "compile.rs and the check folder were not found");
+    for (name, source) in files {
+        for line in code(source) {
+            for reach in [
+                "std::fs",
+                "std::io",
+                "std::env",
+                "std::process",
+                "std::time",
+                "SystemTime",
+                "Instant",
+                "crate::store",
+                "crate::tools",
+                "rand::",
+            ] {
+                assert!(!line.contains(reach), "{name} reaches past the story: {line}");
+            }
         }
     }
 }

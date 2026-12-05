@@ -62,12 +62,22 @@ pub struct DraftPane {
     height: usize,
     /// The cursor is in the pane on the right, reading.
     pub reading: bool,
-    /// The pane on the right shows a scene's brief, not its prose.
-    pub brief: bool,
+    /// What the pane on the right shows for a scene.
+    pub shows: Shows,
     pub pager: Pager,
     /// What the pager was last loaded for, so it is read again only when
     /// the cursor moves to something else or the story changes.
     pub paged: Option<Row>,
+}
+
+/// What the pane on the right shows for a scene.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shows {
+    Prose,
+    /// What a writer is told for it. (GEN-002)
+    Brief,
+    /// What the checks find in it. (CHECK-001, CHECK-002)
+    Findings,
 }
 
 impl DraftPane {
@@ -83,7 +93,7 @@ impl DraftPane {
             top: 0,
             height: 0,
             reading: false,
-            brief: false,
+            shows: Shows::Prose,
             pager: Pager::default(),
             paged: None,
         };

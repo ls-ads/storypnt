@@ -13,6 +13,7 @@
 //! - `proposals`: what agents ask for, kept for the author to apply or
 //!   reject. Agents reach it only through `policy`.
 
+mod check;
 mod define;
 mod edit;
 mod order;
@@ -30,6 +31,7 @@ use crate::world::{Object, World};
 
 pub use crate::history::{Branch, Receipt, Touched};
 pub use crate::store::{DraftRow, VersionRow};
+pub use check::Checked;
 pub use define::DefinitionTarget;
 pub use order::Order;
 pub use proposals::{Applied, Asked, EditLine, Proposal, Proposed, SavedProse, Standing, Target};

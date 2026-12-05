@@ -21,6 +21,7 @@ fn main() -> ExitCode {
         Command::New(path) => new_story(&path),
         Command::Open(path) => open_story(&path),
         Command::Mcp(path) => storypnt::mcp::run(&path),
+        Command::Check(path) => return check_story(&path),
         Command::Usage => {
             eprintln!("{}", cli::USAGE);
             return ExitCode::FAILURE;
@@ -59,6 +60,36 @@ fn open_story(path: &Path) -> Result<(), String> {
         |stem| stem.to_string_lossy().into_owned(),
     );
     tui::run(story, title, path)
+}
+
+/// Print what the checks find. Finding anything is a failure, so a script
+/// or a hook can stop on it; nothing is changed either way. (CHECK-005,
+/// CHECK-006)
+fn check_story(path: &Path) -> ExitCode {
+    let checked = Story::open(path).and_then(|mut story| {
+        let checked = story.check()?;
+        let world = story.world()?;
+        story.close()?;
+        Ok((checked, world))
+    });
+    match checked {
+        Ok((checked, world)) => {
+            println!(
+                "Checked the plan, and the prose of {} of the book's {} scenes.\n",
+                checked.drafted, checked.scenes
+            );
+            print!("{}", storypnt::check::report(&world, &checked.findings));
+            if checked.findings.is_empty() {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            }
+        }
+        Err(error) => {
+            eprintln!("storypnt: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 fn is_missing(path: &Path) -> bool {

@@ -6,7 +6,7 @@ use ratatui::crossterm::event::KeyCode;
 
 use super::{App, Editing, Goal};
 use crate::model::Id;
-use crate::tui::draft::Row;
+use crate::tui::draft::{Row, Shows};
 use crate::tui::overlay::{Pick, Picker};
 use crate::world::thousands;
 
@@ -24,6 +24,8 @@ its prose was written, and the pane on the right says what changed.
   e                write the scene in your editor: saving makes a version
   b                the brief: what a writer is told for the scene; b again
                    goes back to the prose
+  x                check the scene against the story: what its draft and
+                   the plan get wrong; x again goes back to the prose
   v                the scene's versions: Enter makes one current
   s                mark the scene final, or not
   J  K             on a part or chapter: move it later, earlier
@@ -36,7 +38,8 @@ impl App {
                 KeyCode::Tab | KeyCode::BackTab | KeyCode::Char('h') | KeyCode::Left => self.draft.reading = false,
                 KeyCode::Char('e') => self.edit_scene(),
                 KeyCode::Char('y') => self.copy_scene(),
-                KeyCode::Char('b') => self.toggle_brief(),
+                KeyCode::Char('b') => self.toggle_shows(Shows::Brief),
+                KeyCode::Char('x') => self.toggle_shows(Shows::Findings),
                 _ => {}
             }
             return;
@@ -56,7 +59,8 @@ impl App {
             },
             KeyCode::Tab | KeyCode::BackTab => self.draft_read(),
             KeyCode::Char('e') => self.edit_scene(),
-            KeyCode::Char('b') => self.toggle_brief(),
+            KeyCode::Char('b') => self.toggle_shows(Shows::Brief),
+            KeyCode::Char('x') => self.toggle_shows(Shows::Findings),
             KeyCode::Char('v') => self.scene_versions(),
             KeyCode::Char('s') => self.toggle_final(),
             KeyCode::Char('J') => self.move_book_object(times as i64),
@@ -76,14 +80,18 @@ impl App {
         self.draft.reading = true;
     }
 
-    /// `b`: the pane on the right shows the brief for each scene, or the
-    /// prose again.
-    fn toggle_brief(&mut self) {
-        self.draft.brief = !self.draft.brief;
+    /// `b` or `x`: the pane on the right shows each scene's brief, or what
+    /// the checks find in it; the same key again shows the prose.
+    fn toggle_shows(&mut self, shows: Shows) {
+        self.draft.shows = if self.draft.shows == shows { Shows::Prose } else { shows };
         self.draft.paged = None;
         self.load_pager();
-        if self.draft.brief && self.draft.scene().is_none() {
-            self.say("on a scene, the pane on the right shows its brief");
+        if self.draft.scene().is_none() {
+            match self.draft.shows {
+                Shows::Brief => self.say("on a scene, the pane on the right shows its brief"),
+                Shows::Findings => self.say("on a scene, the pane on the right shows what the checks find"),
+                Shows::Prose => {}
+            }
         }
     }
 
@@ -94,7 +102,27 @@ impl App {
         if self.draft.paged.as_ref() == Some(&row) {
             return;
         }
-        if self.draft.brief
+        if self.draft.shows == Shows::Findings
+            && matches!(row, Row::Scene(..))
+            && let Some(target) = self.draft.scene().and_then(|scene| scene.slot.id().cloned())
+        {
+            let (text, footer) = match self.story.check_scene(&target) {
+                Ok(Some(findings)) => {
+                    let footer = match findings.len() {
+                        0 => "the checks find nothing · x shows the prose".to_string(),
+                        1 => "1 finding · x shows the prose".to_string(),
+                        n => format!("{n} findings · x shows the prose"),
+                    };
+                    (crate::check::report(&self.world, &findings), footer)
+                }
+                Ok(None) => (String::new(), "this scene is not in the book".to_string()),
+                Err(error) => (String::new(), error),
+            };
+            self.draft.pager.load_plain(text, footer);
+            self.draft.paged = Some(row);
+            return;
+        }
+        if self.draft.shows == Shows::Brief
             && matches!(row, Row::Scene(..))
             && let Some(target) = self.draft.scene().and_then(|scene| scene.slot.id().cloned())
         {

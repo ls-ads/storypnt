@@ -15,8 +15,9 @@ and for your AI agent.
 Build it (see below), then:
 
 ```sh
-storypnt new mybook        # makes mybook.storypnt
-storypnt mybook.storypnt   # opens it
+storypnt new mybook               # makes mybook.storypnt
+storypnt mybook.storypnt          # opens it
+storypnt check mybook.storypnt    # lists what the plan and drafts get wrong
 ```
 
 There are four views, World, Plot, Draft and Review, and `gt` goes round
@@ -57,6 +58,17 @@ them. Review is view 5: 4 is kept for the view that will run models.
 - **Versions.** Each scene keeps every version of itself (`v`).
   `:version` names the state the story is in and `:compare` shows what
   changed since; `:draft` keeps the whole book as it stands.
+- **Checks.** `x` on a scene in Draft, or `storypnt check` for the whole
+  book, lists what plain rules can catch. In the plan: a foreshadowing or
+  a mystery that is never paid off, a payoff the book reaches before its
+  setup, dramatic irony spent because the character has learned the
+  secret already, an event placed before its own cause, a scene of yours
+  with nothing to tell, an arc the book never brings to an end, and one
+  person's view of another shifted by an event they miss. In a draft: a
+  name found nowhere in the story, the length against the target,
+  sentences and paragraphs that run longer or shorter than you asked, a
+  phrase you banned, and strong language past the scene's level. A check
+  only reports: it never changes a word, and it never grades your prose.
 - **Review.** What an agent asks to change waits here, by agent, until
   you apply it (`a`) or reject it (`x`); `e` changes a value first and `A`
   takes everything one agent asked for. Once applied, `u` undoes it as it
@@ -112,7 +124,8 @@ The agent can read everything you can: the outline, any object with its
 values at any point in the story, who knows what, and each scene's brief,
 which is what a writer is told for that scene, worked out from the story.
 Ask it to draft a chapter, and it reads each brief and saves its prose as a
-new version of the scene, marked as its own. Your own words stay the
+new version of the scene, marked as its own; it can run the checks on what
+it wrote. Your own words stay the
 current version until you choose its. Any change it asks for in the world is held
 in Review, and changes nothing until you apply it. An object you lock (`L`)
 is left alone.

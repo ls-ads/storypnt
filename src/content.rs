@@ -9,7 +9,7 @@
 //! too: a field says which content dial it is a level or a ceiling of, so
 //! both are found the same way. Pure: everything is read off a `World`.
 
-use crate::model::{Id, Side};
+use crate::model::{Field, Id, Side};
 use crate::world::World;
 
 /// The content levels a kind holds, in sheet order: each field's key, and
@@ -41,6 +41,17 @@ pub fn level(world: &World, object: &Id, content: &str) -> Option<i64> {
         Some((ceiling, _)) => own.min(ceiling),
         None => own,
     })
+}
+
+/// What `object` holds for its own level of `content`, before any ceiling,
+/// with the field it is held in, whose dial has words for every level.
+pub fn own(world: &World, object: &Id, content: &str) -> Option<(i64, Field)> {
+    let found = world.object(object)?;
+    let field = world
+        .fields(&found.kind)
+        .iter()
+        .find(|field| !field.ceiling && field.content.as_deref() == Some(content))?;
+    Some((found.value(&field.id, Side::Both)?.number()?, field.clone()))
 }
 
 /// What `object` holds for its level of `content`, or for its ceiling.

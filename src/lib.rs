@@ -21,6 +21,8 @@
 //! - `world` — the story as it stands, read in one go: what the faces show.
 //! - `compile` — the brief for a scene: what a writer is told, built from
 //!   the story. Pure, and the same story always gives the same brief.
+//! - `check` — what a draft or the plan gets wrong against the story,
+//!   found by plain rules and only reported. Pure.
 //! - `plot` — the order of events, fortune lines, how things stand after
 //!   any event and who knows what, worked out from a `World`. Pure.
 //! - `content` — content levels and the ceilings that hold them. Pure.
@@ -40,6 +42,7 @@
 //! gives back (a `World` and the plain data in `model` and `plot`), and
 //! never reaches the store. `tests/layers.rs` fails if one reaches past.
 
+pub mod check;
 pub mod cli;
 pub mod compile;
 pub mod content;

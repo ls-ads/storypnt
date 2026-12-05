@@ -1,0 +1,21 @@
+3 of 5 scenes drafted
+
+The plan: 8 findings
+- scene with no event: The scene "An empty room" tells no event, so the plan says nothing of what happens in it.
+- effect before cause: The event "Bram reads the letter" happens before "Cora counts the debt", which it is caused by.
+- setup with no payoff: The foreshadowing "The cracked step" is set up at "Ada finds the letter" and never paid off: it names no event where it ends.
+- payoff before setup: The mystery "Who sent it" pays off at "Ada finds the letter", which the book tells before its setup, "The ship sails".
+- irony already spent: The dramatic irony "The forged letter" turns on Ada Vale not knowing "The letter is forged", but Ada Vale knows it by "Bram reads the letter", where it starts.
+- changed while away: The event "Cora counts the debt" changes how Ada Vale sees Bram Holt (trust), but Ada Vale takes no part in it.
+- arc with no ending: The arc "The debt" is told in one event, "Cora counts the debt": it starts there and never ends.
+- arc with no ending: The arc "The feud" has no event the book tells, so it neither starts nor ends on the page.
+
+Scene 1, "The letter": 4 findings
+- name not in the story: "Marcus" is not a name the story has, and comes 2 times; first: "…door. She knew Marcus had left it…".
+- length: 51 words, against a target of about 100: 49% short.
+- banned phrase: "heart pounded" is used, and the story bans it.
+- strong language: Strong language past the level set by the story, 1 (mild): "shit" (moderate).
+
+Scene 3, "The ship": 2 findings
+- sentences: Narration's sentences run to 21 words typically, against about 10 set on the story, most within 3 of that: 0% of 11 are within 3.
+- paragraphs: Narration's paragraphs run to 1 sentence typically, against about 3 set on the story, most within 1 of that: 0% of 11 are within 1.

@@ -495,6 +495,35 @@ fn an_agent_reads_a_scenes_brief_and_its_prose() {
     );
 }
 
+/// An agent can see what the checks find, for the book or one scene, and
+/// checking changes nothing. (AGENT-002, CHECK-006)
+#[test]
+fn an_agent_reads_what_the_checks_find() {
+    let mut fixture = Fixture::new();
+    let scene = kind(&mut fixture.story, "scene");
+    fixture.story.add_object(&scene, "An empty room").unwrap();
+    let head = fixture.story.head().unwrap();
+    let book = fixture.read("check", json!({}));
+    assert!(book.starts_with(DATA));
+    assert!(
+        book.contains("Checked the plan, and the prose of 1 of the book's 3 scenes."),
+        "{book}"
+    );
+    assert!(
+        book.contains("- scene with no event: The scene \"An empty room\" tells no event"),
+        "{book}"
+    );
+    let one = fixture.read("check", json!({ "scene": "The stair gives way" }));
+    assert!(one.contains("Checked The stair gives way"), "{one}");
+    assert!(one.ends_with("Nothing found.\n"), "{one}");
+    assert!(
+        fixture
+            .refused("check", json!({ "scene": "Oswin Hale" }))
+            .contains("is not a scene in the book")
+    );
+    assert_eq!(fixture.story.head().unwrap(), head, "checking changed the story");
+}
+
 // ---- asking for changes ----
 
 #[test]

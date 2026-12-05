@@ -13,6 +13,7 @@ storypnt — a story-writing harness for the terminal
 Usage:
   storypnt STORY          open a story
   storypnt new STORY      make a new, empty story file
+  storypnt check STORY    check the plan and the drafts against the story
   storypnt mcp STORY      serve the story to an agent over MCP, on stdio
   storypnt --help         show this help
   storypnt --version      show the version
@@ -20,6 +21,9 @@ Usage:
 A story is one file, by custom ending in .storypnt. storypnt writes each
 change to it at once, so there is nothing to save and nothing to lose by
 quitting. Inside, press ? for the keys.
+
+check prints what it finds and changes nothing; it exits with 1 when it
+finds anything, so a script can stop on it.
 
 A story file whose name is a command word or starts with a dash is opened
 with its folder in front: storypnt ./new";
@@ -41,6 +45,9 @@ pub enum Command {
     /// `mcp STORY`: serve the story to an agent on standard input and
     /// output. (AGENT-001)
     Mcp(PathBuf),
+    /// `check STORY`: check the plan and every draft, and print what was
+    /// found. (CHECK-001, CHECK-002, CHECK-005)
+    Check(PathBuf),
     /// Anything else, or nothing at all: print the usage as an error.
     Usage,
 }
@@ -54,6 +61,7 @@ pub fn parse(args: &[OsString]) -> Command {
         [flag] if flag == "--version" || flag == "-V" => Command::Version,
         [word, target] if word == "new" && !is_flag(target) => Command::New(new_story_path(target)),
         [word, target] if word == "mcp" && !is_flag(target) => Command::Mcp(PathBuf::from(target)),
+        [word, target] if word == "check" && !is_flag(target) => Command::Check(PathBuf::from(target)),
         [target] if !is_command(target) && !is_flag(target) => Command::Open(PathBuf::from(target)),
         _ => Command::Usage,
     }
@@ -62,7 +70,7 @@ pub fn parse(args: &[OsString]) -> Command {
 /// A word that names a command, so a story by that name is opened as
 /// `./new`, as the usage says.
 fn is_command(arg: &OsStr) -> bool {
-    arg == "new" || arg == "mcp"
+    arg == "new" || arg == "mcp" || arg == "check"
 }
 
 fn is_flag(arg: &OsStr) -> bool {
@@ -157,6 +165,17 @@ mod tests {
         assert_eq!(parsed(&["./mcp"]), Command::Open(PathBuf::from("./mcp")));
         assert_eq!(parsed(&["mcp"]), Command::Usage);
         assert_eq!(parsed(&["mcp", "--stdio"]), Command::Usage);
+    }
+
+    #[test]
+    fn check_reads_a_story_as_it_is_named() {
+        assert_eq!(
+            parsed(&["check", "mybook.storypnt"]),
+            Command::Check(PathBuf::from("mybook.storypnt"))
+        );
+        assert_eq!(parsed(&["./check"]), Command::Open(PathBuf::from("./check")));
+        assert_eq!(parsed(&["check"]), Command::Usage);
+        assert_eq!(parsed(&["check", "--all"]), Command::Usage);
     }
 
     #[test]

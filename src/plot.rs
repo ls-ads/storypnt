@@ -290,7 +290,7 @@ pub struct Standing {
 }
 
 /// The sides an impact on `field` changes, from its direction.
-fn sides_of(world: &World, impact: &Id, each_way: bool) -> Vec<Side> {
+pub fn sides_of(world: &World, impact: &Id, each_way: bool) -> Vec<Side> {
     if !each_way {
         return vec![Side::Both];
     }
@@ -412,6 +412,25 @@ pub fn since(world: &World, knowledge: &Id) -> Since {
         None => Since::Start,
         Some(_) => world.reference(knowledge, "since").map_or(Since::Gone, Since::Event),
     }
+}
+
+/// Whether `holder` knows `fact` just after `event` in story time, and does
+/// not merely believe it wrongly: the knowledge that says so, if any.
+/// `rank` places each event in story time, as `story_ranks` gives it.
+pub fn known_by(world: &World, holder: &Id, fact: &Id, event: &Id, rank: &HashMap<Id, usize>) -> Option<Id> {
+    let now = rank.get(event).copied()?;
+    world
+        .pointing_at("knowledge", "fact", fact)
+        .into_iter()
+        .find(|knowledge| {
+            world.reference(knowledge, "holder").as_ref() == Some(holder)
+                && world.choice(knowledge, "how") != Some("believes it wrongly")
+                && match since(world, knowledge) {
+                    Since::Start => true,
+                    Since::Event(from) => rank.get(&from).is_some_and(|at| *at <= now),
+                    Since::Gone => false,
+                }
+        })
 }
 
 /// Of `events`, the one the book tells first: where a scene telling them

@@ -24,6 +24,8 @@ author plans; you read the plan, write from it, and ask for changes.
 - To write a scene: brief gives what its writer is told; write prose to it and keep it \
 with save_prose. It is kept as a version marked as yours. The author's own words stay \
 the current version until the author chooses yours.
+- check finds what the plan or a draft gets wrong against the story: names it lacks, \
+lengths off target, setups never paid off and more. It changes nothing.
 - To change the story: propose. Unless the author has let agents write to this story \
 directly, your changes wait in the author's Review and change nothing until applied.
 - Prose is plain text: a blank line between paragraphs, *emphasis*, a line of --- for a \
@@ -112,6 +114,14 @@ pub fn manifest() -> Vec<Json> {
             "annotations": reading,
         }),
         json!({
+            "name": "check",
+            "description": "What plain rules find wrong: in the plan (a setup never paid off, an effect before its cause, an arc that never ends…) and in drafts (a name the story lacks, length, sentence and paragraph length off target, banned phrases, strong language past the scene's level). Give scene for one scene. Changes nothing.",
+            "inputSchema": { "type": "object", "properties": {
+                "scene": { "type": "string", "description": "A scene, or the event it tells: name or id." },
+            } },
+            "annotations": reading,
+        }),
+        json!({
             "name": "propose",
             "description": "Ask for changes to the story, applied or rejected together. Each change is {add: kind, name}, {set: object, field, value, way?} or {delete: object}. An object is a name, an id, or #N for what change N of this list adds. Values are typed as a person would: a choice by its words, objects by name (comma separated for several), a dial as a number. way is ab or ba, for a field held each way. Unless the author lets agents write directly, nothing changes until the author applies it.",
             "inputSchema": { "type": "object", "required": ["changes"], "properties": {
@@ -141,6 +151,7 @@ pub fn call(agent: &mut Agent, name: &str, args: &Json) -> Option<Result<String,
         "events" => events(agent, args),
         "brief" => brief(agent, args),
         "prose" => prose(agent, args),
+        "check" => check(agent, args),
         "propose" => propose(agent, args),
         "save_prose" => save_prose(agent, args),
         _ => return None,
@@ -239,6 +250,36 @@ fn brief(agent: &mut Agent, args: &Json) -> Result<String, String> {
         None => "It has no prose yet.".to_string(),
     };
     Ok(format!("{}\n{}\n{prose}", read::DATA, brief.text()))
+}
+
+/// The checks' findings, for the book or one scene. (AGENT-002, CHECK-006)
+fn check(agent: &mut Agent, args: &Json) -> Result<String, String> {
+    let world = agent.world()?;
+    let (head, findings) = match optional(args, "scene")? {
+        Some(scene) => {
+            let target = read::find(&world, scene)?;
+            let findings = agent
+                .check_scene(&target)?
+                .ok_or_else(|| format!("{} is not a scene in the book", world.name(&target)))?;
+            (
+                format!("Checked {} and the plan where it touches it.", world.name(&target)),
+                findings,
+            )
+        }
+        None => {
+            let checked = agent.check()?;
+            let head = format!(
+                "Checked the plan, and the prose of {} of the book's {} scenes.",
+                checked.drafted, checked.scenes
+            );
+            (head, checked.findings)
+        }
+    };
+    Ok(format!(
+        "{}\n{head}\n\n{}",
+        read::DATA,
+        crate::check::report(&world, &findings)
+    ))
 }
 
 fn prose(agent: &mut Agent, args: &Json) -> Result<String, String> {

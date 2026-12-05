@@ -211,6 +211,14 @@ fn closing(chars: &[char], at: usize, width: usize) -> Option<usize> {
     None
 }
 
+/// Words in a piece of prose: runs of letters or digits, with the
+/// apostrophes and hyphens inside a word kept in it.
+pub fn count_words(text: &str) -> i64 {
+    text.split(|c: char| !(c.is_alphanumeric() || c == '\'' || c == '’' || c == '-'))
+        .filter(|word| word.chars().any(char::is_alphanumeric))
+        .count() as i64
+}
+
 /// The words of a run of spans, without their markup.
 pub fn plain(spans: &[Span]) -> String {
     spans.iter().map(|span| span.text.as_str()).collect()

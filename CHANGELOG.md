@@ -109,9 +109,21 @@ This project follows [Semantic Versioning](https://semver.org/).
   and prose. Two more ask for changes and keep prose.
   Three prompts set out building a world from a premise, drafting a scene
   and finding contradictions. All an agent loads on connecting comes to
-  about 2,300 tokens.
+  about 2,500 tokens.
 - Prose an agent keeps for an event told on the page, before any scene
   is made for it, makes that scene first, as the author's prose does.
+- Checks, which report and change nothing. On the plan: a foreshadowing,
+  mystery, red herring or ticking clock with no end; a payoff that comes
+  before its setup; dramatic irony whose character has learned the secret
+  already; an event placed before its own cause; an author's scene with
+  no event in it; an arc told in fewer than two events; one character's
+  view of another shifted by an event they miss. On a draft: names found
+  nowhere in the story; length
+  more than 20% off its target; sentences and paragraphs of narration off
+  their targets, with speech measured apart; banned phrases; strong
+  language past the scene's level. `x` in Draft shows a scene's, `storypnt
+  check STORY` prints the book's and exits with 1 when it finds anything,
+  and agents have a `check` tool.
 
 ### Changed
 
@@ -122,6 +134,8 @@ This project follows [Semantic Versioning](https://semver.org/).
   terminals drop a copy without a word.
 - A change another program makes to the story shows within a second, with
   no key pressed.
+- A part's sentence and paragraph targets reach the briefs of its scenes;
+  before, only the scene's, its chapter's and the book's did.
 
 ### Fixed
 
