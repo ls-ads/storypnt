@@ -1,15 +1,16 @@
 //! The terminal view.
 //!
 //! One loop, one inbox. A thread reads the keyboard and puts each event in
-//! the inbox; the loop takes one message, lets the app act on it, and draws.
-//! The loop sleeps in `recv` whenever nothing is happening, so an idle
-//! storypnt uses no CPU. (PERF-003)
+//! the inbox; the loop takes whatever has arrived, lets the app act on it,
+//! and draws. The loop sleeps in `recv` whenever nothing is happening, so an
+//! idle storypnt uses no CPU. (PERF-003)
 //!
 //! Work that takes time (a model writing, later) will run on its own thread
 //! and report through the same inbox, so the keyboard is never waited on.
 //! (PERF-002)
 
 mod app;
+mod chord;
 mod line;
 mod sheet;
 mod text;
@@ -21,7 +22,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread;
 
 use ratatui::DefaultTerminal;
-use ratatui::crossterm::event::{self, Event, KeyEventKind};
+use ratatui::crossterm::event::{self, Event};
 
 pub use app::App;
 
@@ -54,10 +55,44 @@ pub fn run(story: Story, title: String) -> Result<(), String> {
 /// happened in between.
 fn show(app: &mut App) -> Result<(), String> {
     let mut terminal = ratatui::try_init().map_err(|error| format!("cannot take over the terminal: {error}"))?;
+    mark_pastes(true);
+    // ratatui's own hook gives the screen back if storypnt panics. This one
+    // runs first and stops the marking, so the shell is left as it was.
+    let give_back_screen = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        mark_pastes(false);
+        give_back_screen(info);
+    }));
+
     let outcome = main_loop(&mut terminal, app);
+    mark_pastes(false);
     let restored = ratatui::try_restore().map_err(|error| format!("cannot give the terminal back: {error}"));
     outcome.and(restored)
 }
+
+/// Ask the terminal to mark where a paste starts and ends, so that pasted
+/// text arrives as text, not as keys that would run as commands. A terminal
+/// that does not know the request ignores it, and its pastes arrive as keys,
+/// which `App::on_input` allows for.
+#[cfg(not(windows))]
+fn mark_pastes(on: bool) {
+    use ratatui::crossterm::event::{DisableBracketedPaste, EnableBracketedPaste};
+    use ratatui::crossterm::execute;
+
+    let mut out = std::io::stdout();
+    // If the request cannot even be written, pastes arrive as keys: no worse
+    // than a terminal that ignores it.
+    let _ = if on {
+        execute!(out, EnableBracketedPaste)
+    } else {
+        execute!(out, DisableBracketedPaste)
+    };
+}
+
+/// A Windows console hands a paste over as keys whatever it is asked, so
+/// there is nothing to ask.
+#[cfg(windows)]
+fn mark_pastes(_on: bool) {}
 
 fn main_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<(), String> {
     let (sender, inbox) = mpsc::channel();
@@ -78,25 +113,17 @@ fn main_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<(), String
         let Some(first) = next(&inbox) else {
             return Err("the terminal stopped sending input".to_string());
         };
-        handle(app, first);
         // Take whatever else has already arrived (a held key, a paste) before
         // drawing again, so a burst of input costs one redraw, not one each.
-        for message in inbox.try_iter() {
-            handle(app, message);
-        }
+        let burst: Vec<Event> = std::iter::once(first)
+            .chain(inbox.try_iter())
+            .map(|Message::Input(event)| event)
+            .collect();
+        app.on_input(&burst);
     }
     Ok(())
 }
 
 fn next(inbox: &Receiver<Message>) -> Option<Message> {
     inbox.recv().ok()
-}
-
-fn handle(app: &mut App, message: Message) {
-    match message {
-        // Windows reports key releases as well as presses; only presses count.
-        Message::Input(Event::Key(key)) if key.kind != KeyEventKind::Release => app.on_key(key),
-        // A resize needs no handling beyond the redraw every message causes.
-        Message::Input(_) => {}
-    }
 }

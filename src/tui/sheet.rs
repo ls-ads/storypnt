@@ -200,7 +200,10 @@ fn draw_value(buf: &mut Buffer, x: u16, y: u16, room: usize, row: &SheetRow, the
 /// A dial reads `████████░░  8  makes things happen`: how full, the number,
 /// and the words for where it stands, which is what its number means.
 fn draw_dial(buf: &mut Buffer, x: u16, y: u16, room: usize, dial: &Dial, value: Option<i64>, theme: &Theme) {
-    let filled = value.map_or(0, |value| (dial.fraction(value) * BAR as f64).round() as usize);
+    // Capped, so that no fraction, however it was reached, overruns the bar.
+    let filled = value
+        .map_or(0, |value| (dial.fraction(value) * BAR as f64).round() as usize)
+        .min(BAR);
     let end = x + room as u16;
     let (x, _) = buf.set_stringn(x, y, "█".repeat(filled), room, Style::new().fg(theme.mauve));
     let left = (end - x) as usize;

@@ -8,12 +8,13 @@ use std::path::PathBuf;
 use common::Folder;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::buffer::CellWidth;
+use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 use ratatui::style::Color;
+use rusqlite::Connection;
 use storypnt::tools::Story;
 use storypnt::tui::App;
 use storypnt::tui::theme::Theme;
-use unicode_width::UnicodeWidthStr;
 
 /// One author at one terminal with one story.
 struct Session {
@@ -33,14 +34,19 @@ impl Session {
     }
 
     fn sized(width: u16, height: u16) -> Session {
+        Session::titled("tides", width, height)
+    }
+
+    /// A new, empty story shown under `title`.
+    fn titled(title: &str, width: u16, height: u16) -> Session {
         let folder = Folder::new();
         let path = folder.file("tides.storypnt");
         let story = Story::create(&path).unwrap();
-        Session::start(story, path, (width, height), folder)
+        Session::start(story, title, path, (width, height), folder)
     }
 
-    fn start(story: Story, path: PathBuf, size: (u16, u16), folder: Folder) -> Session {
-        let app = App::new(story, "tides".to_string(), Theme::catppuccin_mocha()).unwrap();
+    fn start(story: Story, title: &str, path: PathBuf, size: (u16, u16), folder: Folder) -> Session {
+        let app = App::new(story, title.to_string(), Theme::catppuccin_mocha()).unwrap();
         let terminal = Terminal::new(TestBackend::new(size.0, size.1)).unwrap();
         Session {
             app,
@@ -53,9 +59,16 @@ impl Session {
 
     /// Quit, close the story, and start storypnt again on the same file.
     fn reopen(self) -> Session {
+        self.reopen_after(|_| {})
+    }
+
+    /// Quit, let `edit` change the file as another program might, and start
+    /// storypnt again on it.
+    fn reopen_after(self, edit: impl FnOnce(&Connection)) -> Session {
         self.app.into_story().close().unwrap();
+        edit(&Connection::open(&self.path).unwrap());
         let story = Story::open(&self.path).unwrap();
-        Session::start(story, self.path, self.size, self.folder)
+        Session::start(story, "tides", self.path, self.size, self.folder)
     }
 
     fn press(&mut self, code: KeyCode, modifiers: KeyModifiers) {
@@ -66,18 +79,28 @@ impl Session {
     /// `\x1b` is Esc. A capital letter arrives with Shift, as from a keyboard.
     fn keys(&mut self, text: &str) {
         for c in text.chars() {
-            match c {
-                '\n' => self.press(KeyCode::Enter, KeyModifiers::NONE),
-                '\t' => self.press(KeyCode::Tab, KeyModifiers::NONE),
-                '\x1b' => self.press(KeyCode::Esc, KeyModifiers::NONE),
-                c if c.is_uppercase() || c == '?' => self.press(KeyCode::Char(c), KeyModifiers::SHIFT),
-                c => self.press(KeyCode::Char(c), KeyModifiers::NONE),
-            }
+            self.app.on_key(key(c));
         }
+    }
+
+    /// The keys of `text` all arriving at once, as a paste does from a
+    /// terminal that does not mark pastes.
+    fn burst(&mut self, text: &str) {
+        let events: Vec<Event> = text.chars().map(|c| Event::Key(key(c))).collect();
+        self.app.on_input(&events);
+    }
+
+    /// `text` pasted into a terminal that marks pastes.
+    fn paste(&mut self, text: &str) {
+        self.app.on_input(&[Event::Paste(text.to_string())]);
     }
 
     fn ctrl(&mut self, c: char) {
         self.press(KeyCode::Char(c), KeyModifiers::CONTROL);
+    }
+
+    fn alt(&mut self, c: char) {
+        self.press(KeyCode::Char(c), KeyModifiers::ALT);
     }
 
     /// Draw, and give back the screen as lines of text.
@@ -93,7 +116,7 @@ impl Session {
                 let symbol = buffer[(x, y)].symbol();
                 line.push_str(symbol);
                 // A character two columns wide owns the cell after it too.
-                x += symbol.width().max(1) as u16;
+                x += symbol.cell_width().max(1);
             }
             lines.push(line);
         }
@@ -141,6 +164,18 @@ impl Session {
         session.keys("ja");
         session.keys("The Salt Stair\n");
         session
+    }
+}
+
+/// The key a keyboard sends for `c`. `\n` is Enter, `\t` is Tab and `\x1b`
+/// is Esc; a capital letter comes with Shift.
+fn key(c: char) -> KeyEvent {
+    match c {
+        '\n' => KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        '\t' => KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE),
+        '\x1b' => KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+        c if c.is_uppercase() || c == '?' => KeyEvent::new(KeyCode::Char(c), KeyModifiers::SHIFT),
+        c => KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE),
     }
 }
 
@@ -349,6 +384,104 @@ fn a_half_typed_command_shows_and_esc_drops_it() {
     assert!(session.shows("The Salt Stair"));
     session.keys("u");
     assert_eq!(session.status(), "undone: add place The Salt Stair");
+}
+
+#[test]
+fn a_count_before_gg_goes_to_that_line() {
+    let mut session = Session::with_two_objects();
+    session.keys("4g");
+    assert!(session.status().ends_with("4g"));
+    session.keys("g");
+    assert!(session.shows("The Salt Stair · place"));
+    session.keys("2gg");
+    assert!(session.shows("Mira Castellan · character"));
+    // In the sheet, a count counts fields.
+    session.keys("\t12gg");
+    assert!(session.status().starts_with("agency: "));
+}
+
+#[test]
+fn ctrl_or_alt_with_a_letter_is_not_that_letter() {
+    let mut session = Session::with_two_objects();
+    // Neither adds anything.
+    session.ctrl('a');
+    session.alt('a');
+    assert!(!session.shows("new place:"));
+    // Ctrl-l, which redraws many terminals, does not turn a dial; nor does Alt-l.
+    session.keys("\tG");
+    session.ctrl('l');
+    session.alt('l');
+    assert!(session.line("strangeness").contains("░░░░░░░░░░   —"));
+    session.alt('q');
+    assert!(!session.app.quit);
+    // AltGr, which Windows reports as Ctrl and Alt together, types.
+    session.keys("gg\n");
+    session.press(KeyCode::Char('@'), KeyModifiers::CONTROL | KeyModifiers::ALT);
+    session.keys("\n");
+    assert!(session.shows("The Salt Stair@ · place"));
+}
+
+// ---- pasting ----
+
+#[test]
+fn a_paste_goes_into_a_prompt_as_one_line() {
+    let mut session = Session::new();
+    session.keys("a");
+    session.paste("Mira\r\nCastellan\n");
+    assert_eq!(session.status(), "new character: Mira Castellan");
+    session.keys("\n");
+    assert_eq!(session.status(), "added character Mira Castellan");
+}
+
+#[test]
+fn a_paste_anywhere_but_a_prompt_runs_nothing() {
+    let mut session = Session::with_two_objects();
+    session.paste("dd\nq");
+    assert!(!session.app.quit);
+    assert!(session.lists("The Salt Stair"));
+    assert_eq!(
+        session.status(),
+        "a paste goes only into a prompt: press a, or Enter on a field, first"
+    );
+}
+
+#[test]
+fn keys_that_come_with_an_enter_that_answers_a_prompt_are_not_run() {
+    // A terminal that does not mark pastes sends one as keys, all at once.
+    let mut session = Session::with_two_objects();
+    session.burst("aThe Glass Yard\nddq");
+    assert!(!session.app.quit);
+    assert!(session.lists("The Glass Yard"));
+    assert!(session.lists("The Salt Stair"));
+    assert_eq!(
+        session.status(),
+        "added place The Glass Yard; ignored the 3 keys that came with Enter"
+    );
+    // The same after a choice from the picker.
+    session.burst("ggj\t2G\nj\nq");
+    assert!(session.line("role").contains("protagonist"));
+    assert_eq!(session.status(), "ignored the key that came with Enter");
+    assert!(!session.app.quit);
+    // And after a prompt whose answer was refused.
+    session.keys("gg\n");
+    session.ctrl('u');
+    session.burst("\nqq");
+    assert_eq!(
+        session.status(),
+        "the name cannot be empty; ignored the 2 keys that came with Enter"
+    );
+    assert!(!session.app.quit);
+    // Keys that arrive together with no Enter among them all count.
+    session.burst("3j");
+    assert!(session.status().starts_with("age: "));
+}
+
+#[test]
+fn nothing_after_q_is_acted_on() {
+    let mut session = Session::with_two_objects();
+    session.burst("qdd");
+    assert!(session.app.quit);
+    assert!(session.lists("The Salt Stair"));
 }
 
 // ---- changing (WORLD-002, WORLD-006) ----
@@ -624,6 +757,53 @@ fn text_from_the_story_cannot_break_out_of_its_row() {
     assert!(session.shows("東京の港"));
     // The frame is intact: the top right corner is still a corner.
     assert!(screen[1].trim_end().ends_with('┐'));
+}
+
+#[test]
+fn text_made_of_several_code_points_is_measured_as_it_is_drawn() {
+    // ❤️ is two code points and a family is five, and each is drawn two
+    // columns wide. Counted one code point at a time, the name at the top
+    // came out wider than its room and pushed the screen apart.
+    let title = "❤️".repeat(20);
+    for width in 1..=60 {
+        let mut session = Session::titled(&title, width, 10);
+        session.keys("a");
+        session.paste("👨‍👩‍👧 Fam\u{301}ily ❤️❤️❤️❤️❤️❤️❤️❤️❤️❤️");
+        session.screen();
+        session.keys("\n");
+        let top = session.screen()[0].clone();
+        if width >= 9 {
+            assert!(top.starts_with(" 1 World "), "{width} columns: {top}");
+        }
+    }
+
+    // Backspace takes back a whole family, not one of its code points.
+    let mut session = Session::new();
+    session.keys("a");
+    session.paste("Nell 👨‍👩‍👧");
+    session.press(KeyCode::Backspace, KeyModifiers::NONE);
+    assert_eq!(session.status(), "new character: Nell");
+}
+
+#[test]
+fn an_object_with_no_name_and_a_choice_no_longer_offered_still_show() {
+    let mut session = Session::with_two_objects();
+    session.keys("ggj\t2G\nj\n");
+    assert!(session.line("role").contains("protagonist"));
+
+    // Places lose their name field, and roles lose protagonist. storypnt
+    // itself does neither yet, but the file allows both.
+    let mut session = session.reopen_after(|file| {
+        file.execute_batch(
+            "UPDATE field SET is_name = 0
+             WHERE key = 'name' AND kind_id = (SELECT id FROM kind WHERE key = 'place');
+             DELETE FROM choice WHERE label = 'protagonist';",
+        )
+        .unwrap();
+    });
+    assert!(session.lists("(no name)"));
+    session.keys("j");
+    assert!(session.line("role").contains("(not one of the choices)"));
 }
 
 #[test]

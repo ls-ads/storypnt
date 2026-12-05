@@ -3,7 +3,8 @@
 //! The arguments are read by hand, with no argument-parsing crate. The
 //! commands are few, and a plain `match` is easy to read and to test.
 
-use std::path::PathBuf;
+use std::ffi::{OsStr, OsString};
+use std::path::{Path, PathBuf};
 
 /// Printed by `--help`, and as the error for arguments storypnt cannot read.
 pub const USAGE: &str = "\
@@ -40,20 +41,26 @@ pub enum Command {
     Usage,
 }
 
-/// Read the arguments that follow the program's name.
-pub fn parse(args: &[String]) -> Command {
+/// Read the arguments that follow the program's name. They are taken as the
+/// operating system gives them, not as text: a file's name need not be valid
+/// Unicode, and storypnt must still be able to open it.
+pub fn parse(args: &[OsString]) -> Command {
     match args {
         [flag] if flag == "--help" || flag == "-h" => Command::Help,
         [flag] if flag == "--version" || flag == "-V" => Command::Version,
-        [word, target] if word == "new" && !target.starts_with('-') => Command::New(new_story_path(target)),
-        [target] if target != "new" && !target.starts_with('-') => Command::Open(PathBuf::from(target)),
+        [word, target] if word == "new" && !is_flag(target) => Command::New(new_story_path(target)),
+        [target] if target != "new" && !is_flag(target) => Command::Open(PathBuf::from(target)),
         _ => Command::Usage,
     }
 }
 
+fn is_flag(arg: &OsStr) -> bool {
+    arg.as_encoded_bytes().starts_with(b"-")
+}
+
 /// The path `new` makes: the name as given, with `.storypnt` added when it
 /// has no ending of its own, so `storypnt new mybook` makes `mybook.storypnt`.
-fn new_story_path(target: &str) -> PathBuf {
+fn new_story_path(target: &OsStr) -> PathBuf {
     let path = PathBuf::from(target);
     if path.extension().is_none() {
         path.with_extension(EXTENSION)
@@ -62,12 +69,30 @@ fn new_story_path(target: &str) -> PathBuf {
     }
 }
 
+/// `path` written so that it can be pasted into a shell as one word: as it
+/// is when nothing in it needs quoting, quoted when something does.
+pub fn shell_word(path: &Path) -> String {
+    let shown = path.display().to_string();
+    let plain = |c: char| c.is_alphanumeric() || "._-/+,:@%=".contains(c) || (cfg!(windows) && c == '\\');
+    if !shown.is_empty() && shown.chars().all(plain) {
+        shown
+    } else if cfg!(windows) {
+        // Both cmd and PowerShell take double quotes, and a Windows file
+        // name cannot hold one.
+        format!("\"{shown}\"")
+    } else {
+        // Inside single quotes a POSIX shell takes everything as it is, but
+        // the single quote itself, which is closed, escaped and reopened.
+        format!("'{}'", shown.replace('\'', r"'\''"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn parsed(args: &[&str]) -> Command {
-        let owned: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
+        let owned: Vec<OsString> = args.iter().map(OsString::from).collect();
         parse(&owned)
     }
 
@@ -121,5 +146,48 @@ mod tests {
         assert_eq!(parsed(&["new", "--force"]), Command::Usage);
         assert_eq!(parsed(&["new", "one", "two"]), Command::Usage);
         assert_eq!(parsed(&["one", "two"]), Command::Usage);
+    }
+
+    /// A name that is not valid Unicode, as Linux allows.
+    #[cfg(unix)]
+    fn not_unicode() -> OsString {
+        use std::os::unix::ffi::OsStringExt;
+        OsString::from_vec(b"caf\xe9.storypnt".to_vec())
+    }
+
+    /// A name that is not valid Unicode, as Windows allows: half of a pair.
+    #[cfg(windows)]
+    fn not_unicode() -> OsString {
+        use std::os::windows::ffi::OsStringExt;
+        let mut name: Vec<u16> = "caf".encode_utf16().collect();
+        name.push(0xD800);
+        name.extend(".storypnt".encode_utf16());
+        OsString::from_wide(&name)
+    }
+
+    #[test]
+    fn a_name_that_is_not_unicode_is_still_a_name() {
+        let name = not_unicode();
+        assert!(name.to_str().is_none());
+        assert_eq!(parse(std::slice::from_ref(&name)), Command::Open(PathBuf::from(&name)));
+        assert_eq!(
+            parse(&[OsString::from("new"), name.clone()]),
+            Command::New(PathBuf::from(&name))
+        );
+    }
+
+    #[test]
+    fn a_path_is_quoted_for_the_shell_only_when_it_needs_it() {
+        assert_eq!(shell_word(Path::new("mybook.storypnt")), "mybook.storypnt");
+        assert_eq!(
+            shell_word(Path::new("drafts/my-book_2.storypnt")),
+            "drafts/my-book_2.storypnt"
+        );
+        if cfg!(windows) {
+            assert_eq!(shell_word(Path::new("my book.storypnt")), "\"my book.storypnt\"");
+        } else {
+            assert_eq!(shell_word(Path::new("my book.storypnt")), "'my book.storypnt'");
+            assert_eq!(shell_word(Path::new("Bell's $5.storypnt")), r"'Bell'\''s $5.storypnt'");
+        }
     }
 }

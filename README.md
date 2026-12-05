@@ -37,7 +37,7 @@ by kind; the other is the sheet of whatever the cursor is on.
 | Key | Does |
 |---|---|
 | `j` `k` | Move. A count goes first: `5j`. |
-| `gg` `G` | First and last row. `12G` goes to row 12. |
+| `gg` `G` | First and last row. `12G` or `12gg` goes to row 12. |
 | `Ctrl-d` `Ctrl-u` | Half a page down and up. |
 | `Tab` | The other pane. |
 | `l` `h` | In the list: open and close. On a dial: turn it up and down. |

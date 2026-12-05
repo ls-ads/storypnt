@@ -1,15 +1,16 @@
-//! The World view: what each key does, and what is drawn.
+//! The World view: what each key does.
 //!
 //! `App` holds no story data of its own beyond what is on screen. Every
 //! change is a call on `Story`, after which the screen is read afresh, so
 //! what the author sees is always what the file holds. (WORLD-006)
+//!
+//! How it looks is in `draw`.
 
-use ratatui::Frame;
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::Style;
-use ratatui::widgets::{Block, Clear, Paragraph};
+mod draw;
 
+use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind};
+
+use super::chord::Chord;
 use super::line::Line;
 use super::sheet::SheetPane;
 use super::text;
@@ -25,7 +26,7 @@ const HELP_TREE: &str = "\
 The list on the left: every kind of thing, and the things themselves.
 
   j  k             down, up            (5j moves five lines)
-  gg  G            first line, last    (12G goes to line 12)
+  gg  G            first line, last    (12G or 12gg: line 12)
   Ctrl-d  Ctrl-u   half a page down, up
   l  h             open a kind, or step into it; step out, or fold it
   Enter            fold or unfold a kind; on an object, go to its sheet
@@ -66,8 +67,9 @@ enum Focus {
 /// The first key of a two-key command, waiting for the second.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Pending {
-    /// `g`, waiting for the second `g`.
-    G,
+    /// `g`, waiting for the second `g`, with the count typed before it: the
+    /// 12 of `12gg`.
+    G(Option<usize>),
     /// `d`, waiting for the second `d`.
     D,
     /// `Ctrl-w`, waiting for a direction.
@@ -114,6 +116,9 @@ pub struct App {
     /// Digits typed so far for a count, as in `5j`.
     count: String,
     pending: Option<Pending>,
+    /// Set when Enter closes the prompt or the picker, so that `on_input`
+    /// can set aside whatever arrived together with that Enter.
+    answered: bool,
     pub quit: bool,
 }
 
@@ -132,6 +137,7 @@ impl App {
             message: None,
             count: String::new(),
             pending: None,
+            answered: false,
             quit: false,
         };
         app.reload()?;
@@ -182,7 +188,63 @@ impl App {
         }
     }
 
-    // ---- keys ----
+    // ---- input ----
+
+    /// Act on input that arrived together, in order.
+    ///
+    /// A terminal that does not mark pastes (Windows, and a few others)
+    /// delivers a paste as keys, all at once, and a line break in it as
+    /// Enter. So once Enter has closed the prompt or the picker, whatever
+    /// came with it is set aside rather than run as commands. A person does
+    /// not type faster than the screen answers, so nothing typed is lost.
+    pub fn on_input(&mut self, events: &[Event]) {
+        for (at, event) in events.iter().enumerate() {
+            self.answered = false;
+            match event {
+                Event::Key(key) if key.kind != KeyEventKind::Release => self.on_key(*key),
+                Event::Paste(pasted) => self.on_paste(pasted),
+                // A resize needs nothing beyond the redraw that follows.
+                _ => {}
+            }
+            if self.quit {
+                return;
+            }
+            let rest = events[at + 1..].iter().filter(|event| is_input(event)).count();
+            if self.answered && rest > 0 {
+                self.note_ignored(rest);
+                return;
+            }
+        }
+    }
+
+    /// Text pasted into a terminal that marks pastes, as most do outside
+    /// Windows. It goes into an open prompt as typed text, on one line.
+    /// Anywhere else it is not read at all: as keys, it would run as commands.
+    fn on_paste(&mut self, pasted: &str) {
+        self.message = None;
+        self.count.clear();
+        self.pending = None;
+        self.help = false;
+        match &mut self.prompt {
+            Some(prompt) => prompt.line.insert(&text::one_line(pasted)),
+            None => self.say("a paste goes only into a prompt: press a, or Enter on a field, first"),
+        }
+    }
+
+    /// Add to the message that `count` keys that arrived with Enter were
+    /// not acted on.
+    fn note_ignored(&mut self, count: usize) {
+        let keys = if count == 1 {
+            "the key".to_string()
+        } else {
+            format!("the {count} keys")
+        };
+        let note = format!("ignored {keys} that came with Enter");
+        self.message = Some(match self.message.take() {
+            Some((said, error)) => (format!("{said}; {note}"), error),
+            None => (note, false),
+        });
+    }
 
     pub fn on_key(&mut self, key: KeyEvent) {
         self.message = None;
@@ -197,13 +259,11 @@ impl App {
             return;
         }
 
-        // AltGr arrives as Ctrl+Alt on Windows and types a character, so it
-        // must not be read as a Ctrl command.
-        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL) && !key.modifiers.contains(KeyModifiers::ALT);
+        let chord = Chord::of(key.modifiers);
         let pending = self.pending.take();
 
         // Digits build a count. A leading 0 is not a count.
-        if let (KeyCode::Char(c), false, None) = (key.code, ctrl, pending)
+        if let (KeyCode::Char(c), Chord::Plain, None) = (key.code, chord, pending)
             && c.is_ascii_digit()
             && (c != '0' || !self.count.is_empty())
         {
@@ -216,15 +276,16 @@ impl App {
         self.count.clear();
         let times = count.unwrap_or(1) as isize;
 
+        // The second key of a two-key command. Any other key drops it.
         match pending {
-            Some(Pending::G) => {
-                if key.code == KeyCode::Char('g') && !ctrl {
-                    self.go_to(count.map_or(0, |line| line.saturating_sub(1)));
+            Some(Pending::G(line)) => {
+                if (key.code, chord) == (KeyCode::Char('g'), Chord::Plain) {
+                    self.go_to(line.map_or(0, |line| line.saturating_sub(1)));
                 }
                 return;
             }
             Some(Pending::D) => {
-                if key.code == KeyCode::Char('d') && !ctrl {
+                if (key.code, chord) == (KeyCode::Char('d'), Chord::Plain) {
                     self.delete_selected();
                 }
                 return;
@@ -241,31 +302,34 @@ impl App {
             None => {}
         }
 
-        match (key.code, ctrl) {
-            (KeyCode::Char('q'), false) => self.quit = true,
-            (KeyCode::Char('c'), true) => self.say("press q to quit"),
-            (KeyCode::Char('?'), false) => self.help = true,
+        match (key.code, chord) {
+            (KeyCode::Char('q'), Chord::Plain) => self.quit = true,
+            (KeyCode::Char('c'), Chord::Ctrl) => self.say("press q to quit"),
+            (KeyCode::Char('?'), Chord::Plain) => self.help = true,
             (KeyCode::Tab | KeyCode::BackTab, _) => self.switch_focus(),
-            (KeyCode::Char('w'), true) => self.pending = Some(Pending::Window),
-            (KeyCode::Char('j'), false) | (KeyCode::Down, _) => self.move_by(times),
-            (KeyCode::Char('k'), false) | (KeyCode::Up, _) => self.move_by(-times),
-            (KeyCode::Char('d'), true) => self.move_by(self.half_page() * times),
-            (KeyCode::Char('u'), true) => self.move_by(-self.half_page() * times),
-            (KeyCode::Char('g'), false) => self.pending = Some(Pending::G),
-            (KeyCode::Char('G'), false) => self.go_to(count.map_or(usize::MAX, |line| line.saturating_sub(1))),
-            (KeyCode::Char('u'), false) => self.walk_history(times, false),
-            (KeyCode::Char('r'), true) => self.walk_history(times, true),
+            (KeyCode::Char('w'), Chord::Ctrl) => self.pending = Some(Pending::Window),
+            (KeyCode::Char('j'), Chord::Plain) | (KeyCode::Down, _) => self.move_by(times),
+            (KeyCode::Char('k'), Chord::Plain) | (KeyCode::Up, _) => self.move_by(-times),
+            (KeyCode::Char('d'), Chord::Ctrl) => self.move_by(self.half_page() * times),
+            (KeyCode::Char('u'), Chord::Ctrl) => self.move_by(-self.half_page() * times),
+            (KeyCode::Char('g'), Chord::Plain) => self.pending = Some(Pending::G(count)),
+            (KeyCode::Char('G'), Chord::Plain) => self.go_to(count.map_or(usize::MAX, |line| line.saturating_sub(1))),
+            (KeyCode::Char('u'), Chord::Plain) => self.walk_history(times, false),
+            (KeyCode::Char('r'), Chord::Ctrl) => self.walk_history(times, true),
             // Esc drops a half-typed count or command, which has happened above.
             (KeyCode::Esc, _) => {}
-            _ => match self.focus {
-                Focus::Tree => self.on_tree_key(key),
-                Focus::Sheet => self.on_sheet_key(key, times),
+            // The panes act on plain keys only. Ctrl-l, which many people
+            // press to redraw a terminal, must not turn a dial.
+            (code, Chord::Plain) => match self.focus {
+                Focus::Tree => self.on_tree_key(code),
+                Focus::Sheet => self.on_sheet_key(code, times),
             },
+            _ => {}
         }
     }
 
-    fn on_tree_key(&mut self, key: KeyEvent) {
-        match key.code {
+    fn on_tree_key(&mut self, code: KeyCode) {
+        match code {
             KeyCode::Char('l') | KeyCode::Right => {
                 self.tree.open();
                 let shown = self.show_selected();
@@ -287,8 +351,8 @@ impl App {
         }
     }
 
-    fn on_sheet_key(&mut self, key: KeyEvent, times: isize) {
-        match key.code {
+    fn on_sheet_key(&mut self, code: KeyCode, times: isize) {
+        match code {
             KeyCode::Char('l') | KeyCode::Right => self.turn_dial(times),
             KeyCode::Char('h') | KeyCode::Left => self.turn_dial(-times),
             KeyCode::Enter | KeyCode::Char('e') => self.start_edit(),
@@ -297,10 +361,9 @@ impl App {
     }
 
     fn on_prompt_key(&mut self, key: KeyEvent) {
-        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL) && !key.modifiers.contains(KeyModifiers::ALT);
-        match (key.code, ctrl) {
+        match (key.code, Chord::of(key.modifiers)) {
             (KeyCode::Enter, _) => self.finish_prompt(),
-            (KeyCode::Esc, _) | (KeyCode::Char('c'), true) => self.prompt = None,
+            (KeyCode::Esc, _) | (KeyCode::Char('c'), Chord::Ctrl) => self.prompt = None,
             _ => {
                 if let Some(prompt) = &mut self.prompt {
                     prompt.line.on_key(key);
@@ -312,13 +375,15 @@ impl App {
     fn on_picker_key(&mut self, key: KeyEvent) {
         let Some(picker) = &mut self.picker else { return };
         let last = picker.options.len().saturating_sub(1);
-        match key.code {
-            KeyCode::Char('j') | KeyCode::Down => picker.cursor = (picker.cursor + 1).min(last),
-            KeyCode::Char('k') | KeyCode::Up => picker.cursor = picker.cursor.saturating_sub(1),
-            KeyCode::Char('g') | KeyCode::Home => picker.cursor = 0,
-            KeyCode::Char('G') | KeyCode::End => picker.cursor = last,
-            KeyCode::Enter => self.finish_picker(),
-            KeyCode::Esc | KeyCode::Char('q') => self.picker = None,
+        match (key.code, Chord::of(key.modifiers)) {
+            (KeyCode::Char('j'), Chord::Plain) | (KeyCode::Down, _) => picker.cursor = (picker.cursor + 1).min(last),
+            (KeyCode::Char('k'), Chord::Plain) | (KeyCode::Up, _) => picker.cursor = picker.cursor.saturating_sub(1),
+            (KeyCode::Char('g'), Chord::Plain) | (KeyCode::Home, _) => picker.cursor = 0,
+            (KeyCode::Char('G'), Chord::Plain) | (KeyCode::End, _) => picker.cursor = last,
+            (KeyCode::Enter, _) => self.finish_picker(),
+            (KeyCode::Esc, _) | (KeyCode::Char('q'), Chord::Plain) | (KeyCode::Char('c'), Chord::Ctrl) => {
+                self.picker = None;
+            }
             _ => {}
         }
     }
@@ -426,9 +491,10 @@ impl App {
 
     fn finish_prompt(&mut self) {
         let Some(prompt) = self.prompt.take() else { return };
+        self.answered = true;
         let typed = prompt.line.text();
         match prompt.goal {
-            Goal::Add(kind) => match self.story.add_object(&kind.id, &typed) {
+            Goal::Add(kind) => match self.story.add_object(&kind.id, typed) {
                 Ok(object) => {
                     let reloaded = self.reload();
                     self.check(reloaded);
@@ -441,7 +507,7 @@ impl App {
                 Err(error) => self.message = Some((error, true)),
             },
             Goal::Set { object, field } => {
-                let changed = self.story.set_text(&object, &field, &typed);
+                let changed = self.story.set_text(&object, &field, typed);
                 self.after_change(changed);
             }
         }
@@ -449,6 +515,7 @@ impl App {
 
     fn finish_picker(&mut self) {
         let Some(picker) = self.picker.take() else { return };
+        self.answered = true;
         let Some((option, _)) = picker.options.get(picker.cursor) else {
             return;
         };
@@ -543,236 +610,14 @@ impl App {
             }
         }
     }
-
-    // ---- drawing ----
-
-    pub fn draw(&mut self, frame: &mut Frame) {
-        let [top, panes, bottom] =
-            Layout::vertical([Constraint::Length(1), Constraint::Min(1), Constraint::Length(1)]).areas(frame.area());
-        let tree_width = (panes.width / 3).clamp(22, 34).min(panes.width);
-        let [tree_area, sheet_area] =
-            Layout::horizontal([Constraint::Length(tree_width), Constraint::Min(1)]).areas(panes);
-
-        self.draw_top(frame, top);
-
-        let in_tree = self.focus == Focus::Tree;
-        let inner = draw_frame(frame, tree_area, "world", in_tree, &self.theme);
-        self.tree.draw(inner, frame.buffer_mut(), in_tree, &self.theme);
-
-        let title = self.sheet.title();
-        let inner = draw_frame(frame, sheet_area, &title, !in_tree, &self.theme);
-        self.sheet.draw(inner, frame.buffer_mut(), !in_tree, &self.theme);
-
-        if self.help {
-            let content = if in_tree { HELP_TREE } else { HELP_SHEET };
-            draw_overlay(frame, panes, "keys", content, &self.theme);
-        }
-        if let Some(picker) = &self.picker {
-            draw_picker(frame, panes, picker, &self.theme);
-        }
-        match &self.prompt {
-            Some(prompt) => draw_prompt(frame, bottom, prompt, &self.theme),
-            None => self.draw_status(frame, bottom),
-        }
-    }
-
-    /// The top line: which view this is, and which story.
-    fn draw_top(&self, frame: &mut Frame, area: Rect) {
-        if area.width == 0 || area.height == 0 {
-            return;
-        }
-        let buf = frame.buffer_mut();
-        let width = area.width as usize;
-        let (x, _) = buf.set_stringn(area.x, area.y, " 1 World ", width, self.theme.badge(self.theme.mauve));
-        let title = text::clean(&self.title, 200);
-        let room = (area.right().saturating_sub(x) as usize).saturating_sub(2);
-        let title = text::fit(&title, room);
-        let title_width = text::width(&title) as u16;
-        if title_width > 0 && room > 0 {
-            let title_x = area.right() - 1 - title_width;
-            buf.set_stringn(title_x, area.y, title, room, Style::new().fg(self.theme.subtext));
-        }
-    }
-
-    /// The bottom line: the latest message, or a hint for what the cursor is
-    /// on. Keys typed so far for a count or a two-key command show at the
-    /// right, as vim shows them.
-    fn draw_status(&self, frame: &mut Frame, area: Rect) {
-        if area.width == 0 || area.height == 0 {
-            return;
-        }
-        let typed = format!(
-            "{}{}",
-            self.count,
-            match self.pending {
-                Some(Pending::G) => "g",
-                Some(Pending::D) => "d",
-                Some(Pending::Window) => "^W",
-                None => "",
-            }
-        );
-        let typed_width = text::width(&typed) + 2;
-        let room = (area.width as usize).saturating_sub(1 + typed_width);
-
-        let (note, colour) = match &self.message {
-            Some((message, true)) => (text::clean(message, 400), self.theme.red),
-            Some((message, false)) => (text::clean(message, 400), self.theme.subtext),
-            None => (self.hint(), self.theme.overlay),
-        };
-        let buf = frame.buffer_mut();
-        buf.set_stringn(
-            area.x + 1,
-            area.y,
-            text::fit(&note, room),
-            room,
-            Style::new().fg(colour),
-        );
-        if !typed.is_empty() && (area.width as usize) > typed_width {
-            let x = area.right() - typed_width as u16 + 1;
-            buf.set_stringn(x, area.y, typed, typed_width, Style::new().fg(self.theme.text));
-        }
-    }
-
-    /// One line saying what the thing under the cursor is and which keys act
-    /// on it, so the screen itself teaches the keys. (NAV-007)
-    fn hint(&self) -> String {
-        match self.focus {
-            Focus::Tree => match self.tree.row() {
-                Some(Row::Kind(_)) => {
-                    let label = self.tree.kind().map_or("", |kind| kind.label.as_str());
-                    format!("a add a {label} · Enter fold · j k move · ? keys")
-                }
-                Some(Row::Object(..)) => "Enter its sheet · a add · dd delete · u undo · ? keys".to_string(),
-                None => "? keys".to_string(),
-            },
-            Focus::Sheet => match self.sheet.row() {
-                Some(row) => {
-                    let keys = match row.field.shape {
-                        Shape::Line => "Enter edit",
-                        Shape::Dial(_) => "h l change · Enter type a number",
-                        Shape::Choice(_) => "Enter choose",
-                    };
-                    let about = if row.field.hint.is_empty() {
-                        row.field.label.clone()
-                    } else {
-                        format!("{}: {}", row.field.label, row.field.hint)
-                    };
-                    format!("{} · {keys} · Tab list · ? keys", text::clean(&about, 200))
-                }
-                None => "? keys".to_string(),
-            },
-        }
-    }
 }
 
-/// Draw a pane's border and title, and return the area inside it.
-fn draw_frame(frame: &mut Frame, area: Rect, title: &str, focused: bool, theme: &Theme) -> Rect {
-    let colour = if focused { theme.mauve } else { theme.surface2 };
-    let room = (area.width as usize).saturating_sub(4);
-    let block = Block::bordered()
-        .title(format!(" {} ", text::fit(title, room)))
-        .border_style(Style::new().fg(colour));
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
-    inner
-}
-
-/// Draw a box of text over the middle of `area`.
-fn draw_overlay(frame: &mut Frame, area: Rect, title: &str, content: &str, theme: &Theme) {
-    let lines = content.lines().count() as u16;
-    let widest = content.lines().map(text::width).max().unwrap_or(0) as u16;
-    let boxed = centred(area, widest + 4, lines + 2);
-    if boxed.width == 0 || boxed.height == 0 {
-        return;
+/// Whether `event` is something the author did: a key going down, or a
+/// paste. Windows reports keys coming back up too, which count for nothing.
+fn is_input(event: &Event) -> bool {
+    match event {
+        Event::Key(key) => key.kind != KeyEventKind::Release,
+        Event::Paste(_) => true,
+        _ => false,
     }
-    let block = Block::bordered()
-        .title(format!(" {title} "))
-        .border_style(Style::new().fg(theme.mauve))
-        .padding(ratatui::widgets::Padding::horizontal(1));
-    let paragraph = Paragraph::new(content).style(Style::new().fg(theme.text)).block(block);
-    frame.render_widget(Clear, boxed);
-    frame.render_widget(paragraph, boxed);
-}
-
-/// Draw the list a choice is picked from, over the middle of `area`.
-fn draw_picker(frame: &mut Frame, area: Rect, picker: &Picker, theme: &Theme) {
-    let widest = picker
-        .options
-        .iter()
-        .map(|(_, label)| text::width(label))
-        .max()
-        .unwrap_or(0);
-    let footer = "j k move · Enter choose · Esc leave";
-    let width = widest.max(text::width(footer)).max(text::width(&picker.title)) as u16 + 4;
-    let boxed = centred(area, width, picker.options.len() as u16 + 4);
-    if boxed.width < 3 || boxed.height < 3 {
-        return;
-    }
-    let block = Block::bordered()
-        .title(format!(" {} ", text::clean(&picker.title, 200)))
-        .border_style(Style::new().fg(theme.mauve));
-    let inner = block.inner(boxed);
-    frame.render_widget(Clear, boxed);
-    frame.render_widget(block, boxed);
-
-    let buf = frame.buffer_mut();
-    let room = inner.width.saturating_sub(2) as usize;
-    // The last two lines inside the box are a gap and the footer.
-    let rows = inner.height.saturating_sub(2) as usize;
-    // Keep the cursor in view when the list is taller than the screen.
-    let top = picker.cursor.saturating_sub(rows.saturating_sub(1));
-    for (line, (option, label)) in picker.options.iter().enumerate().skip(top).take(rows) {
-        let y = inner.y + (line - top) as u16;
-        if line == picker.cursor {
-            buf.set_style(Rect::new(inner.x, y, inner.width, 1), theme.cursor_style(true));
-        }
-        let colour = if option.is_some() { theme.text } else { theme.overlay };
-        buf.set_stringn(
-            inner.x + 1,
-            y,
-            text::fit(&text::clean(label, 200), room),
-            room,
-            Style::new().fg(colour),
-        );
-    }
-    if inner.height >= 2 {
-        let y = inner.bottom() - 1;
-        buf.set_stringn(
-            inner.x + 1,
-            y,
-            text::fit(footer, room),
-            room,
-            Style::new().fg(theme.overlay),
-        );
-    }
-}
-
-/// A box of the given size in the middle of `area`, shrunk to fit inside it.
-fn centred(area: Rect, width: u16, height: u16) -> Rect {
-    let width = width.min(area.width);
-    let height = height.min(area.height);
-    Rect::new(
-        area.x + (area.width - width) / 2,
-        area.y + (area.height - height) / 2,
-        width,
-        height,
-    )
-}
-
-fn draw_prompt(frame: &mut Frame, area: Rect, prompt: &Prompt, theme: &Theme) {
-    if area.width == 0 || area.height == 0 {
-        return;
-    }
-    let width = area.width as usize;
-    // On a narrow screen the label gives way so the typing stays visible.
-    let label = text::fit(&prompt.label, width / 2);
-    let label_width = text::width(&label);
-    let (shown, cursor) = prompt.line.window(width.saturating_sub(1 + label_width));
-
-    let buf = frame.buffer_mut();
-    let (x, _) = buf.set_stringn(area.x + 1, area.y, label, width - 1, Style::new().fg(theme.mauve));
-    let room = area.right().saturating_sub(x) as usize;
-    buf.set_stringn(x, area.y, shown, room, Style::new().fg(theme.text));
-    let cursor_x = x.saturating_add(cursor as u16).min(area.right().saturating_sub(1));
-    frame.set_cursor_position((cursor_x, area.y));
 }

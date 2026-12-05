@@ -120,12 +120,61 @@ fn new_in_a_folder_that_is_not_there_fails_and_leaves_nothing() {
 }
 
 #[test]
+fn new_quotes_a_name_with_a_space_when_saying_how_to_open_it() {
+    let folder = Folder::new();
+    let output = storypnt_in(folder.path(), &["new", "my book"]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let quoted = if cfg!(windows) {
+        "\"my book.storypnt\""
+    } else {
+        "'my book.storypnt'"
+    };
+    assert_eq!(
+        text(&output.stdout),
+        format!("made my book.storypnt\nopen it with: storypnt {quoted}\n")
+    );
+}
+
+#[test]
 fn opening_what_is_not_there_is_a_one_line_error() {
     let folder = Folder::new();
     let output = storypnt_in(folder.path(), &["mybook.storypnt"]);
-    assert_one_line_error(&output, "there is no story at mybook.storypnt");
+    assert_one_line_error(
+        &output,
+        "there is no story at mybook.storypnt (make one with: storypnt new mybook.storypnt)",
+    );
     // Being asked for a story that is not there must not make one.
     assert!(folder.names().is_empty());
+}
+
+/// A name that is not valid Unicode, as Linux allows.
+#[cfg(unix)]
+fn not_unicode() -> std::ffi::OsString {
+    use std::os::unix::ffi::OsStringExt;
+    std::ffi::OsString::from_vec(b"caf\xe9.storypnt".to_vec())
+}
+
+/// A name that is not valid Unicode, as Windows allows: half of a pair.
+#[cfg(windows)]
+fn not_unicode() -> std::ffi::OsString {
+    use std::os::windows::ffi::OsStringExt;
+    let mut name: Vec<u16> = "caf".encode_utf16().collect();
+    name.push(0xD800);
+    name.extend(".storypnt".encode_utf16());
+    std::ffi::OsString::from_wide(&name)
+}
+
+#[test]
+fn a_name_that_is_not_unicode_gets_an_answer_not_a_crash() {
+    let folder = Folder::new();
+    let output = Command::new(env!("CARGO_BIN_EXE_storypnt"))
+        .current_dir(folder.path())
+        .arg(not_unicode())
+        .output()
+        .expect("storypnt should start");
+    // Some file systems refuse such a name outright; either way the answer
+    // is one line, never a panic.
+    assert_one_line_error(&output, "caf");
 }
 
 #[test]

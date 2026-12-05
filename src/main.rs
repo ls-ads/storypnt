@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -6,7 +7,7 @@ use storypnt::tools::Story;
 use storypnt::tui;
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
 
     let outcome = match cli::parse(&args) {
         Command::Help => {
@@ -38,16 +39,27 @@ fn main() -> ExitCode {
 fn new_story(path: &Path) -> Result<(), String> {
     Story::create(path)?.close()?;
     println!("made {}", path.display());
-    println!("open it with: storypnt {}", path.display());
+    println!("open it with: storypnt {}", cli::shell_word(path));
     Ok(())
 }
 
 fn open_story(path: &Path) -> Result<(), String> {
-    let story = Story::open(path)?;
+    let story = Story::open(path).map_err(|error| {
+        if is_missing(path) {
+            // Say how to make it, in words a shell will take back.
+            format!("{error} (make one with: storypnt new {})", cli::shell_word(path))
+        } else {
+            error
+        }
+    })?;
     // The story is known on screen by its file's name, without the ending.
     let title = path.file_stem().map_or_else(
         || path.display().to_string(),
         |stem| stem.to_string_lossy().into_owned(),
     );
     tui::run(story, title)
+}
+
+fn is_missing(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
 }

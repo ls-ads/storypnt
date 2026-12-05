@@ -8,7 +8,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::types::{Value as Sql, ValueRef};
 use rusqlite::{OptionalExtension, Params, Row, params};
 
-use super::builtin::{self, ShapeSeed};
 use super::schema::NEW_ID;
 use super::{Store, failed};
 use crate::model::{Band, Choice, Dial, Entry, Field, Id, Kind, Shape, Value};
@@ -126,7 +125,10 @@ fn read_change(row: &Row<'_>) -> rusqlite::Result<Change> {
 const CHANGE_COLUMNS: &str = "seq, what, object_id, field_id, before, after";
 
 impl Store {
-    fn list<T>(
+    // The three ways the store asks SQLite anything, for this module and the
+    // ones beside it: every row, the first row, or no rows back.
+
+    pub(super) fn list<T>(
         &self,
         sql: &str,
         params: impl Params,
@@ -140,7 +142,7 @@ impl Store {
             .map_err(failed)
     }
 
-    fn first<T>(
+    pub(super) fn first<T>(
         &self,
         sql: &str,
         params: impl Params,
@@ -150,7 +152,7 @@ impl Store {
         statement.query_row(params, read).optional().map_err(failed)
     }
 
-    fn run(&self, sql: &str, params: impl Params) -> Result<usize, String> {
+    pub(super) fn run(&self, sql: &str, params: impl Params) -> Result<usize, String> {
         let mut statement = self.conn.prepare_cached(sql).map_err(failed)?;
         statement.execute(params).map_err(failed)
     }
@@ -167,11 +169,12 @@ impl Store {
     }
 
     /// The objects of one kind that have not been deleted, oldest first.
+    /// An object whose kind has no name field is listed too, with no name.
     pub fn entries(&self, kind: &Id) -> Result<Vec<Entry>, String> {
         self.list(
             "SELECT object.id, value.value
              FROM object
-             JOIN field ON field.kind_id = object.kind_id AND field.is_name = 1
+             LEFT JOIN field ON field.kind_id = object.kind_id AND field.is_name = 1
              LEFT JOIN value ON value.object_id = object.id AND value.field_id = field.id
              WHERE object.kind_id = ?1 AND object.deleted = 0
              ORDER BY object.position, object.id",
@@ -432,68 +435,10 @@ impl Store {
         Ok(())
     }
 
-    /// Write the built-in kinds into a new, empty story file.
-    pub(super) fn seed_built_in_kinds(&self) -> Result<(), String> {
-        for (position, kind) in builtin::KINDS.iter().enumerate() {
-            let kind_id = self.new_id()?;
-            self.run(
-                "INSERT INTO kind (id, key, label, plural, position, built_in) VALUES (?1, ?2, ?3, ?4, ?5, 1)",
-                params![kind_id, kind.key, kind.label, kind.plural, position as i64],
-            )?;
-            for (position, field) in kind.fields.iter().enumerate() {
-                let field_id = self.new_id()?;
-                let (shape, is_name, range) = match field.shape {
-                    ShapeSeed::Name => ("line", true, None),
-                    ShapeSeed::Line => ("line", false, None),
-                    ShapeSeed::Dial(_) => (
-                        "dial",
-                        false,
-                        Some((builtin::DIAL_LOW, builtin::DIAL_HIGH, builtin::DIAL_STEP)),
-                    ),
-                    ShapeSeed::Choice(_) => ("choice", false, None),
-                };
-                self.run(
-                    "INSERT INTO field (id, kind_id, key, label, hint, type, is_name, position, built_in, low, high, step)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1, ?9, ?10, ?11)",
-                    params![
-                        field_id,
-                        kind_id,
-                        field.key,
-                        field.label,
-                        field.hint,
-                        shape,
-                        is_name,
-                        position as i64,
-                        range.map(|(low, _, _)| low),
-                        range.map(|(_, high, _)| high),
-                        range.map(|(_, _, step)| step),
-                    ],
-                )?;
-                match field.shape {
-                    ShapeSeed::Dial(bands) => {
-                        for (low, high, words) in bands {
-                            self.run(
-                                "INSERT INTO band (field_id, low, high, words) VALUES (?1, ?2, ?3, ?4)",
-                                params![field_id, low, high, words],
-                            )?;
-                        }
-                    }
-                    ShapeSeed::Choice(labels) => {
-                        for (position, label) in labels.iter().enumerate() {
-                            self.run(
-                                &format!(
-                                    "INSERT INTO choice (id, field_id, label, position) VALUES ({NEW_ID}, ?1, ?2, ?3)"
-                                ),
-                                params![field_id, label, position as i64],
-                            )?;
-                        }
-                    }
-                    ShapeSeed::Name | ShapeSeed::Line => {}
-                }
-            }
-        }
-        // The story's own id stays the same in every copy of the file, which
-        // is what will let two copies be recognised as the same story.
+    /// Give a new story file its identity: an id that every copy of the file
+    /// keeps, which is what will let two copies be recognised as the same
+    /// story, and the program that made it.
+    pub(super) fn write_identity(&self) -> Result<(), String> {
         self.run(
             &format!("INSERT INTO meta (key, value) VALUES ('story_id', {NEW_ID})"),
             [],
@@ -503,10 +448,5 @@ impl Store {
             [concat!("storypnt ", env!("CARGO_PKG_VERSION"))],
         )?;
         Ok(())
-    }
-
-    fn new_id(&self) -> Result<String, String> {
-        let id = self.first(&format!("SELECT {NEW_ID}"), [], |row| row.get::<_, String>(0))?;
-        id.ok_or_else(|| "the story file could not make an id".to_string())
     }
 }

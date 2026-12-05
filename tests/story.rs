@@ -395,8 +395,10 @@ fn a_story_whose_program_died_keeps_every_change_it_was_shown() {
     assert_eq!(wreck.names(), ["s.storypnt"]);
 }
 
+/// Two connections in one process. Two processes on one story is FILE-005,
+/// for when agents arrive.
 #[test]
-fn two_programs_can_have_one_story_open() {
+fn two_connections_can_share_one_story() {
     let folder = Folder::new();
     let (mut first, mira) = story_with_mira(&folder);
     let mut second = Story::open(&folder.file("s.storypnt")).unwrap();
@@ -497,6 +499,78 @@ fn what_is_not_a_story_is_refused_in_plain_words() {
     std::fs::write(&empty, b"").unwrap();
     let nothing = Story::open(&empty).err().unwrap();
     assert!(nothing.contains("is not a storypnt story"), "{nothing}");
+}
+
+#[test]
+fn a_story_another_program_has_locked_is_waited_for() {
+    let folder = Folder::new();
+    let path = folder.file("s.storypnt");
+    Story::create(&path).unwrap().close().unwrap();
+
+    // A connection in exclusive locking mode that has written keeps every
+    // other reader out until it closes. This one lets go after a moment.
+    let holder = Connection::open(&path).unwrap();
+    holder
+        .execute_batch(
+            "PRAGMA locking_mode = EXCLUSIVE;
+             BEGIN EXCLUSIVE; UPDATE meta SET value = value; COMMIT;",
+        )
+        .unwrap();
+    let impatient = Connection::open(&path).unwrap();
+    impatient.busy_timeout(std::time::Duration::ZERO).unwrap();
+    let read = impatient.query_row("SELECT count(*) FROM kind", [], |row| row.get::<_, i64>(0));
+    assert!(read.is_err(), "the lock should keep other readers out");
+    drop(impatient);
+    let released = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        drop(holder);
+    });
+
+    // Opening waits its turn, and then the story opens as usual.
+    let opened = Story::open(&path);
+    released.join().unwrap();
+    assert!(opened.is_ok(), "{:?}", opened.err());
+}
+
+#[test]
+fn objects_of_a_kind_with_no_name_field_are_still_listed() {
+    let folder = Folder::new();
+    let path = folder.file("s.storypnt");
+    let (story, _) = story_with_mira(&folder);
+    story.close().unwrap();
+    // storypnt cannot do this yet; the file allows it.
+    Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "UPDATE field SET is_name = 0
+             WHERE key = 'name' AND kind_id = (SELECT id FROM kind WHERE key = 'character')",
+        )
+        .unwrap();
+    let story = Story::open(&path).unwrap();
+    assert_eq!(names(&story, "character"), [""]);
+}
+
+#[test]
+fn a_dial_whose_ends_were_edited_the_wrong_way_round_is_refused_not_a_crash() {
+    let folder = Folder::new();
+    let path = folder.file("s.storypnt");
+    let (story, mira) = story_with_mira(&folder);
+    story.close().unwrap();
+    // The table's own checks forbid this, so they are switched off first,
+    // as only a program set on breaking the file would.
+    Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "PRAGMA ignore_check_constraints = ON;
+             UPDATE field SET low = 10, high = 0 WHERE key = 'agency';",
+        )
+        .unwrap();
+
+    let mut story = Story::open(&path).unwrap();
+    let agency = field(&story, &mira, "agency");
+    assert!(story.step_dial(&mira, &agency, 3).is_err());
+    assert!(story.set_text(&mira, &agency, "5").is_err());
+    assert_eq!(shown(&story, &mira, "agency"), "");
 }
 
 #[test]

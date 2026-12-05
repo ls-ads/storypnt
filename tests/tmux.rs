@@ -75,6 +75,15 @@ impl Tmux {
         self.run(&["send-keys", "-t", &self.session, key]);
     }
 
+    /// Paste `text` as a terminal does: marked as a paste when the program
+    /// has asked for that, and as plain keys when it has not. tmux turns
+    /// each line break into a carriage return on the way, as terminals do.
+    #[cfg(unix)]
+    fn paste(&self, text: &str) {
+        self.run(&["set-buffer", "-b", "test", "--", text]);
+        self.run(&["paste-buffer", "-p", "-d", "-b", "test", "-t", &self.session]);
+    }
+
     fn screen(&self) -> String {
         let captured = self.run(&["capture-pane", "-p", "-t", &self.session]);
         String::from_utf8_lossy(&captured.stdout).into_owned()
@@ -254,6 +263,35 @@ fn an_author_fills_a_story_in_tmux_quits_reopens_and_undoes() {
     again.type_text("q");
     again.wait_for_exit();
     assert_eq!(folder.names(), ["bell.storypnt"]);
+}
+
+/// Only where storypnt asks for pastes to be marked: a Windows console
+/// hands them over as keys whatever it is asked.
+#[cfg(unix)]
+#[test]
+#[ignore = "needs tmux; CI runs it on Linux and macOS"]
+fn a_paste_goes_into_a_prompt_and_runs_nothing_outside_one() {
+    let folder = Folder::new();
+    let story = folder.file("paste.storypnt");
+    make_story(&story);
+
+    let tmux = Tmux::start("paste", &storypnt_on(&story));
+    tmux.wait_for("a add a character");
+
+    // Read as keys, this would add a character called q.
+    tmux.paste("aq\ndd");
+    tmux.wait_for("a paste goes only into a prompt");
+
+    tmux.type_text("a");
+    tmux.wait_for("new character:");
+    tmux.paste("Mira\nCastellan");
+    tmux.wait_for("new character: Mira Castellan");
+    tmux.press("Enter");
+    tmux.wait_for("added character Mira Castellan");
+
+    tmux.type_text("q");
+    tmux.wait_for_exit();
+    assert_eq!(folder.names(), ["paste.storypnt"]);
 }
 
 #[cfg(unix)]

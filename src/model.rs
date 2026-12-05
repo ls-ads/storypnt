@@ -129,9 +129,13 @@ impl Dial {
     /// leaves the range.
     pub fn stepped(&self, from: Option<i64>, steps: i64) -> i64 {
         let start = from.unwrap_or(self.low);
+        // `max` then `min` rather than `clamp`, which panics when the ends
+        // are the wrong way round. The story file's own checks forbid that;
+        // this is for a file that got round them.
         start
             .saturating_add(steps.saturating_mul(self.step))
-            .clamp(self.low, self.high)
+            .max(self.low)
+            .min(self.high)
     }
 
     /// How much of the scale `value` covers, from 0.0 to 1.0, for drawing a bar.
@@ -139,10 +143,15 @@ impl Dial {
         if self.high <= self.low {
             return 0.0;
         }
-        let covered = (value.clamp(self.low, self.high) - self.low) as f64;
-        covered / (self.high - self.low) as f64
+        // In i128, where no range an i64 can hold overflows.
+        let span = i128::from(self.high) - i128::from(self.low);
+        let covered = i128::from(value.clamp(self.low, self.high)) - i128::from(self.low);
+        covered as f64 / span as f64
     }
 }
+
+/// Shown for a choice whose option is no longer among the field's choices.
+pub const NOT_A_CHOICE: &str = "(not one of the choices)";
 
 impl SheetRow {
     /// The value as one line of text, the way a person would type it:
@@ -150,10 +159,12 @@ impl SheetRow {
     pub fn text(&self) -> String {
         match (&self.field.shape, &self.value) {
             (_, None) => String::new(),
+            // An option can go from the list while an object still holds it.
+            // Shown blank, it would look unset when it is not.
             (Shape::Choice(options), Some(Value::Text(id))) => options
                 .iter()
                 .find(|option| option.id.0 == *id)
-                .map_or(String::new(), |option| option.label.clone()),
+                .map_or(NOT_A_CHOICE.to_string(), |option| option.label.clone()),
             (_, Some(Value::Text(text))) => text.clone(),
             (_, Some(Value::Number(number))) => number.to_string(),
         }
@@ -214,5 +225,51 @@ mod tests {
             bands: vec![],
         };
         assert_eq!(flat.fraction(3), 0.0);
+    }
+
+    #[test]
+    fn no_range_a_dial_can_hold_makes_it_panic() {
+        let widest = Dial {
+            low: i64::MIN,
+            high: i64::MAX,
+            step: 1,
+            bands: vec![],
+        };
+        assert_eq!(widest.fraction(i64::MIN), 0.0);
+        assert_eq!(widest.fraction(0), 0.5);
+        assert_eq!(widest.fraction(i64::MAX), 1.0);
+        assert_eq!(widest.stepped(Some(i64::MAX), i64::MAX), i64::MAX);
+        assert_eq!(widest.stepped(Some(i64::MIN), -1), i64::MIN);
+
+        // Ends the wrong way round, as only a file edited by hand could hold.
+        let backwards = Dial {
+            low: 10,
+            high: 0,
+            step: 1,
+            bands: vec![],
+        };
+        assert_eq!(backwards.fraction(5), 0.0);
+        assert_eq!(backwards.stepped(Some(5), 1), 0);
+    }
+
+    #[test]
+    fn a_choice_no_longer_offered_reads_as_such_and_not_as_unset() {
+        let choice = |id: &str| Choice {
+            id: Id(id.to_string()),
+            label: format!("option {id}"),
+        };
+        let row = |held: &str| SheetRow {
+            field: Field {
+                id: Id("f".into()),
+                key: "role".into(),
+                label: "role".into(),
+                hint: String::new(),
+                is_name: false,
+                shape: Shape::Choice(vec![choice("a"), choice("b")]),
+            },
+            value: Some(Value::Text(held.to_string())),
+        };
+        assert_eq!(row("b").text(), "option b");
+        assert_eq!(row("gone").text(), NOT_A_CHOICE);
     }
 }

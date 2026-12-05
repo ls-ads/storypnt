@@ -17,8 +17,13 @@ This project follows [Semantic Versioning](https://semver.org/).
   and places are built in.
 - Three sorts of field: a line of text, a choice from a list, and a dial
   from 0 to 10 that shows the words for its setting.
-- Vim keys: `j` `k` with counts, `gg` `G`, `Ctrl-d` `Ctrl-u`, `l` `h`, `a`,
-  `dd`, `u`, `Ctrl-r`, and `?` for the keys of the pane in focus.
+- Vim keys: `j` `k` with counts, `gg` `G` (with a count, to that line),
+  `Ctrl-d` `Ctrl-u`, `l` `h`, `a`, `dd`, `u`, `Ctrl-r`, and `?` for the keys
+  of the pane in focus.
+- Pasting into a prompt puts the text in as one line. Where the terminal
+  marks a paste as one (not the Windows console), a paste anywhere else does
+  nothing, and is never run as keys. Keys that arrive together with the
+  Enter that answers a prompt are dropped, with a note saying so.
 - No save step: a change is on disk the moment it is made. Undo and redo
   reach across sessions, so quitting loses neither. A deleted object comes
   back with everything it held.

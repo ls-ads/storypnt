@@ -28,6 +28,17 @@ fn failed(error: rusqlite::Error) -> String {
     format!("the story file could not be used: {error}")
 }
 
+/// Why the first read of a file failed. Only a file that is not a database
+/// at all is "not a story". Anything else, such as a story another program
+/// has kept locked for longer than the wait, or a damaged one, is reported
+/// as what it is.
+fn unreadable(error: rusqlite::Error, shown: &str) -> String {
+    match error.sqlite_error_code() {
+        Some(rusqlite::ErrorCode::NotADatabase) => format!("{shown} is not a storypnt story"),
+        _ => failed(error),
+    }
+}
+
 impl Store {
     /// Make a new story file at `path`, holding the built-in kinds and
     /// nothing else. Never replaces a file that is already there.
@@ -62,6 +73,7 @@ impl Store {
         store.transaction(|store| {
             store.conn.execute_batch(schema::TABLES).map_err(failed)?;
             store.seed_built_in_kinds()?;
+            store.write_identity()?;
             store
                 .conn
                 .pragma_update(None, "application_id", schema::APPLICATION_ID)
@@ -81,9 +93,7 @@ impl Store {
         let shown = path.display();
         match std::fs::metadata(path) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                return Err(format!(
-                    "there is no story at {shown} (make one with: storypnt new {shown})"
-                ));
+                return Err(format!("there is no story at {shown}"));
             }
             Err(error) => return Err(format!("cannot open {shown}: {error}")),
             Ok(found) if found.is_dir() => return Err(format!("{shown} is a folder, not a story")),
@@ -91,12 +101,11 @@ impl Store {
         }
 
         let conn = Self::connect(path)?;
-        let not_a_story = || format!("{shown} is not a storypnt story");
         let application_id: i32 = conn
             .pragma_query_value(None, "application_id", |row| row.get(0))
-            .map_err(|_| not_a_story())?;
+            .map_err(|error| unreadable(error, &shown.to_string()))?;
         if application_id != schema::APPLICATION_ID {
-            return Err(not_a_story());
+            return Err(format!("{shown} is not a storypnt story"));
         }
         let format: i32 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
@@ -130,14 +139,20 @@ impl Store {
         // No CREATE flag: a missing file is an error here, never a new empty
         // database. No URI flag: a path is only ever a path.
         let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-        Connection::open_with_flags(path, flags).map_err(|error| format!("cannot open {}: {error}", path.display()))
+        let conn = Connection::open_with_flags(path, flags)
+            .map_err(|error| format!("cannot open {}: {error}", path.display()))?;
+        // Another program may be writing to the story: wait for it rather
+        // than fail. rusqlite waits five seconds by default; this says so
+        // here, where the checks in `open` rely on it, instead of trusting
+        // a default to stay put.
+        conn.busy_timeout(Duration::from_secs(5)).map_err(failed)?;
+        Ok(conn)
     }
 
     /// Settings every connection needs. Write-ahead logging lets several
     /// processes read while one writes; SQLite folds the log back into the
     /// one file when the last of them closes. (FILE-006)
     fn prepare_for_work(&self) -> Result<(), String> {
-        self.conn.busy_timeout(Duration::from_secs(5)).map_err(failed)?;
         self.conn.pragma_update(None, "foreign_keys", true).map_err(failed)?;
         let mode: String = self
             .conn
@@ -151,7 +166,14 @@ impl Store {
         // Full sync, so what the author has watched happen cannot be lost to
         // a power cut. A person makes a few changes a second at most, and at
         // that pace the wait goes unnoticed.
-        self.conn.pragma_update(None, "synchronous", "FULL").map_err(failed)
+        self.conn.pragma_update(None, "synchronous", "FULL").map_err(failed)?;
+        // On macOS an ordinary sync can leave the write in the drive's own
+        // cache, where a power cut still loses it; these two ask for the
+        // full flush. Elsewhere they are accepted and change nothing.
+        self.conn.pragma_update(None, "fullfsync", true).map_err(failed)?;
+        self.conn
+            .pragma_update(None, "checkpoint_fullfsync", true)
+            .map_err(failed)
     }
 
     /// Run `work` as one transaction: all of it is saved, or none of it.
@@ -205,13 +227,16 @@ mod tests {
             (
                 journal,
                 number("synchronous"),
+                number("fullfsync"),
+                number("checkpoint_fullfsync"),
                 number("foreign_keys"),
                 number("busy_timeout"),
             )
         };
-        // Write-ahead logging, full sync (2), foreign keys checked, and five
-        // seconds of patience for another process that is writing.
-        let expected = ("wal".to_string(), 2, 1, 5000);
+        // Write-ahead logging, full sync (2) with the full flush macOS needs
+        // (1, 1), foreign keys checked, and five seconds of patience for
+        // another process that is writing.
+        let expected = ("wal".to_string(), 2, 1, 1, 1, 5000);
 
         let made = Store::create(&path).unwrap();
         assert_eq!(settings(&made), expected);
@@ -221,6 +246,18 @@ mod tests {
         opened.close().unwrap();
 
         std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn only_a_file_that_is_not_a_database_is_called_not_a_story() {
+        let error = |code| rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(code), None);
+        assert_eq!(
+            super::unreadable(error(rusqlite::ffi::SQLITE_NOTADB), "notes.txt"),
+            "notes.txt is not a storypnt story"
+        );
+        let locked = super::unreadable(error(rusqlite::ffi::SQLITE_BUSY), "s.storypnt");
+        assert!(locked.contains("locked"), "{locked}");
+        assert!(!locked.contains("not a storypnt story"), "{locked}");
     }
 
     /// The bundled SQLite must have what the story file relies on now
