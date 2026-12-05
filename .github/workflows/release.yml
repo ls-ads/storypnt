@@ -102,6 +102,10 @@ jobs:
           RUSTFLAGS="$RELEASE_RUSTFLAGS" cargo build --release --locked
           program="target/release/storypnt${{ matrix.exe }}"
           if command -v sha256sum >/dev/null; then sha256sum "$program"; else shasum -a 256 "$program"; fi
+          if [ "$RUNNER_OS" = macOS ]; then
+            otool -l "$program" | grep -A2 LC_UUID || true
+            codesign -d --verbose=4 "$program" 2>&1 | head -12 || true
+          fi
       - name: Check the version against the tag
         if: github.ref_type == 'tag'
         run: |
@@ -205,19 +209,27 @@ jobs:
             fi
             echo "::warning::Windows signing is not set up: the Windows programs here are unsigned"
           fi
+      # On a difference, what differs is shown, to find what leaked in.
       - name: Check that both builds of each program match
         run: |
+          differ=0
           for target in $TARGETS; do
             case "$target" in windows-*) exe=.exe ;; *) exe= ;; esac
-            first="$(sha256sum < "built/build-$target/storypnt$exe" | cut -d' ' -f1)"
-            second="$(sha256sum < "built/rebuild-$target/storypnt$exe" | cut -d' ' -f1)"
+            a="built/build-$target/storypnt$exe"
+            b="built/rebuild-$target/storypnt$exe"
+            first="$(sha256sum < "$a" | cut -d' ' -f1)"
+            second="$(sha256sum < "$b" | cut -d' ' -f1)"
             echo "$target: $first $second"
             if [ "$first" != "$second" ]; then
               echo "::error::the two builds for $target differ"
-              exit 1
+              differ=1
+              echo "sizes: $(stat -c %s "$a") $(stat -c %s "$b"); bytes that differ: $(cmp -l "$a" "$b" | wc -l)"
+              cmp -l "$a" "$b" | head -12 || true
+              diff <(strings -a -n 6 "$a") <(strings -a -n 6 "$b") | head -40 || true
             fi
             echo "$first  $target/storypnt$exe" >> built-sums.txt
           done
+          exit "$differ"
       # Every file is given the time of the commit, and the same owner and
       # order, so the archives too come out the same each time.
       - name: Pack
