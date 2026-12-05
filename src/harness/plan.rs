@@ -185,6 +185,10 @@ pub struct Step {
     pub cost: Option<u64>,
     /// What the vendor's prompt cache is expected to save. (MODEL-008)
     pub saved: u64,
+    /// What stops the run from starting while this step is in it: the
+    /// model the scene names is not set up, say. Leaving the step out
+    /// leaves the problem out with it. (GEN-013)
+    pub problem: Option<String>,
 }
 
 /// A scene the scope reaches that the run leaves alone, and why.
@@ -208,8 +212,11 @@ pub struct Plan {
     pub passed: Vec<Passed>,
     pub current: usize,
     /// What would stop the run from working: a model that is not set up,
-    /// a key that is not there. Nothing starts while there is any.
+    /// a key that is not there. Nothing starts while there is any. Made
+    /// afresh from the steps whenever they change.
     pub problems: Vec<String>,
+    /// What stops the run whatever its steps: a story with no sheet.
+    standing: Vec<String>,
     /// The run this plan carries on, if it is one stopped before.
     pub resumes: Option<i64>,
     /// The run stops cleanly on reaching either: tokens sent and written,
@@ -299,14 +306,29 @@ impl Plan {
     }
 
     /// Estimate every step again, after steps were left out or their
-    /// actions changed, with the default limits to match.
+    /// actions changed, with the default limits and the problems to match.
     pub fn estimate_again(&mut self, story: &mut Story, models: &[Configured]) -> Result<(), String> {
         let mut planner = Planner::new(story, models)?;
         let (world, lines) = planner.read()?;
         let book = Book::new(&world);
         self.redo_caching(&mut planner, &book, &lines)?;
         self.set_default_limits();
+        self.gather_problems(&planner);
         Ok(())
+    }
+
+    /// What stops the run as its steps now stand: what stops it whatever
+    /// they are, each step's own, and a model they use whose key is
+    /// missing.
+    fn gather_problems(&mut self, planner: &Planner<'_>) {
+        let mut problems = self.standing.clone();
+        for problem in self.steps.iter().filter_map(|step| step.problem.as_ref()) {
+            if !problems.contains(problem) {
+                problems.push(problem.clone());
+            }
+        }
+        problems.extend(planner.missing_keys(&self.models()));
+        self.problems = problems;
     }
 
     /// Estimate every step again in order, now that which step is the
@@ -344,15 +366,15 @@ pub fn plan(story: &mut Story, scope: Scope, models: &[Configured], model: Optio
         passed: Vec::new(),
         current: 0,
         problems: Vec::new(),
+        standing: Vec::new(),
         resumes: None,
         limit_tokens: 0,
         limit_cost: 0,
     };
     if plan.scope == Scope::Premise {
-        let step = planner.outline_step(&world, run_model, &mut plan.problems);
+        let step = planner.outline_step(&world, run_model, &mut plan.standing);
         plan.steps.extend(step);
-        let missing = planner.missing_keys(&plan.models());
-        plan.problems.extend(missing);
+        plan.gather_problems(&planner);
         plan.set_default_limits();
         return Ok(plan);
     }
@@ -366,7 +388,7 @@ pub fn plan(story: &mut Story, scope: Scope, models: &[Configured], model: Optio
         let title = world.name(&target).to_string();
         match decide(&plan.scope, &world, line) {
             Decided::Do(action, why) => {
-                let model = planner.scene_model(&world, &book, at, line, &run_model, &mut plan.problems);
+                let (model, problem) = planner.scene_model(&world, &book, at, line, &run_model);
                 let mut step = Step {
                     target,
                     title,
@@ -379,13 +401,17 @@ pub fn plan(story: &mut Story, scope: Scope, models: &[Configured], model: Optio
                     usage: Usage::default(),
                     cost: None,
                     saved: 0,
+                    problem,
                 };
                 planner.estimate(&book, &lines, at, &mut step)?;
                 let writes = step.action != Action::Keep;
                 plan.steps.push(step);
                 if writes {
+                    // Each reading is of the writing, not of the reading
+                    // planned before it.
+                    let written = plan.steps[plan.steps.len() - 1].clone();
                     for action in Action::READINGS {
-                        let mut reading = planner.reading(&plan.steps[plan.steps.len() - 1], action);
+                        let mut reading = planner.reading(&written, action, &run_model);
                         planner.estimate(&book, &lines, at, &mut reading)?;
                         plan.steps.push(reading);
                     }
@@ -395,8 +421,7 @@ pub fn plan(story: &mut Story, scope: Scope, models: &[Configured], model: Optio
             Decided::Current => plan.current += 1,
         }
     }
-    let missing = planner.missing_keys(&plan.models());
-    plan.problems.extend(missing);
+    plan.gather_problems(&planner);
     plan.set_default_limits();
     Ok(plan)
 }
@@ -417,13 +442,14 @@ pub fn plan_resume(story: &mut Story, run: &RunRow, models: &[Configured]) -> Re
         passed: Vec::new(),
         current: 0,
         problems: Vec::new(),
+        standing: Vec::new(),
         resumes: Some(run.seq),
         limit_tokens: 0,
         limit_cost: 0,
     };
     for row in steps.iter().filter(|row| unfinished(&row.state)) {
         if row.job == Action::Outline.name() {
-            let step = planner.outline_step(&world, row.model.clone(), &mut plan.problems);
+            let step = planner.outline_step(&world, row.model.clone(), &mut plan.standing);
             plan.steps.extend(step);
             continue;
         }
@@ -435,12 +461,8 @@ pub fn plan_resume(story: &mut Story, run: &RunRow, models: &[Configured]) -> Re
             });
             continue;
         };
-        if !models.iter().any(|configured| configured.model.name == row.model) {
-            plan.problems.push(format!(
-                "the model \"{}\" is no longer set up in providers.ini",
-                row.model
-            ));
-        }
+        let gone = !models.iter().any(|configured| configured.model.name == row.model);
+        let problem = gone.then(|| format!("the model \"{}\" is no longer set up in providers.ini", row.model));
         let mut step = Step {
             title: world.name(&target).to_string(),
             target,
@@ -457,12 +479,12 @@ pub fn plan_resume(story: &mut Story, run: &RunRow, models: &[Configured]) -> Re
             usage: Usage::default(),
             cost: None,
             saved: 0,
+            problem,
         };
         planner.estimate(&book, &lines, at, &mut step)?;
         plan.steps.push(step);
     }
-    let missing = planner.missing_keys(&plan.models());
-    plan.problems.extend(missing);
+    plan.gather_problems(&planner);
     plan.set_default_limits();
     Ok(plan)
 }
@@ -618,15 +640,14 @@ impl<'s> Planner<'s> {
 
     /// The one step of a premise run, estimated; `None`, with the problem
     /// said, when the story has no premise or no sheet to start from.
-    fn outline_step(&mut self, world: &World, model: String, problems: &mut Vec<String>) -> Option<Step> {
+    fn outline_step(&mut self, world: &World, model: String, standing: &mut Vec<String>) -> Option<Step> {
         let Some(story) = world.story() else {
-            problems.push("the story has no sheet of its own".to_string());
+            standing.push("the story has no sheet of its own".to_string());
             return None;
         };
-        if premise::ask(world).is_none() {
-            problems
-                .push("the story has no premise yet: write one on its sheet, at the top of the World view".to_string());
-        }
+        let problem = premise::ask(world)
+            .is_none()
+            .then(|| "the story has no premise yet: write one on its sheet, at the top of the World view".to_string());
         let mut step = Step {
             target: story.id.clone(),
             title: world.name(&story.id).to_string(),
@@ -639,6 +660,7 @@ impl<'s> Planner<'s> {
             usage: Usage::default(),
             cost: None,
             saved: 0,
+            problem,
         };
         self.estimate_outline(world, &mut step);
         Some(step)
@@ -657,12 +679,22 @@ impl<'s> Planner<'s> {
         self.price(&model, step);
     }
 
-    /// A reading of what `written` writes, by the model `providers.ini`
-    /// gives for its job, to be estimated.
-    fn reading(&self, written: &Step, action: Action) -> Step {
-        let model = config::chosen(self.models, action.job())
-            .map(|configured| configured.model.name.clone())
-            .unwrap_or_else(|| written.model.clone());
+    /// A reading of what `written` writes, with its model, to be
+    /// estimated.
+    fn reading(&self, written: &Step, action: Action, run_model: &str) -> Step {
+        // A scene that names its model, or is above a content level that
+        // another model is set up for, is read by the model that writes
+        // it: its prose is meant for that model alone. Otherwise the model
+        // set up for the reading's job, else the run's, which is the one
+        // the author chose for the run. (MODEL-006, SAFE-007, GEN-016)
+        let set_up = self
+            .models
+            .iter()
+            .find(|configured| configured.jobs.contains(&action.job()));
+        let model = match set_up {
+            Some(configured) if written.model == run_model => configured.model.name.clone(),
+            _ => written.model.clone(),
+        };
         let why = match action {
             Action::Extract => "what its prose adds to the story, offered in Review",
             _ => "its prose against its limits and the story's records",
@@ -677,13 +709,17 @@ impl<'s> Planner<'s> {
             usage: Usage::default(),
             cost: None,
             saved: 0,
+            // The writing's problem is the writing's: a reading left in
+            // with its writing left out does not stop the run for it.
+            problem: None,
             ..written.clone()
         }
     }
 
     /// The model for the scene at `at`: the one the scene names, else the
     /// first set up for scenes above a content level this one passes,
-    /// else the run's. (GEN-016, D-035)
+    /// else the run's. With it, what stops the run if the scene names a
+    /// model that is not set up. (GEN-016, D-035)
     fn scene_model(
         &self,
         world: &World,
@@ -691,15 +727,15 @@ impl<'s> Planner<'s> {
         at: usize,
         line: &SceneLine,
         run_model: &str,
-        problems: &mut Vec<String>,
-    ) -> String {
+    ) -> (String, Option<String>) {
         let named = line.slot.scene.as_ref().and_then(|scene| world.text(scene, "model"));
+        let mut problem = None;
         if let Some(named) = named.map(str::trim).filter(|named| !named.is_empty()) {
             if self.model(named).is_some() {
-                return named.to_string();
+                return (named.to_string(), None);
             }
             let title = line.slot.id().map_or("", |id| world.name(id));
-            problems.push(format!(
+            problem = Some(format!(
                 "the scene \"{title}\" names the model \"{named}\", which providers.ini has not got"
             ));
         }
@@ -707,10 +743,10 @@ impl<'s> Planner<'s> {
             if let Some((key, band)) = &configured.above
                 && book.content_limit(at, key).is_some_and(|limit| limit.level > *band)
             {
-                return configured.model.name.clone();
+                return (configured.model.name.clone(), problem);
             }
         }
-        run_model.to_string()
+        (run_model.to_string(), problem)
     }
 
     /// Fill in what `step` is expected to take, the scene at `at` being
@@ -728,41 +764,36 @@ impl<'s> Planner<'s> {
         let Some(brief) = book.brief(at, before.as_deref()) else {
             return Ok(());
         };
-        let text = brief.text();
-        let (stable, _) = brief.parts();
-        let current = match lines[at].version.as_ref() {
-            Some(version) => self.story.version_text(&version.id)?.unwrap_or_default(),
-            None => String::new(),
-        };
         let target = book.target(at).map_or(0, |target| target.words.max(0) as u64);
         let target = if target == 0 { estimate::SCENE_WORDS } else { target };
         if step.action.reads() {
             return self.estimate_reading(book, &brief, target, &model, step);
         }
-        let (chars, words) = match step.action {
-            Action::Draft => (text.chars().count(), target),
-            Action::Seam => (
-                text.chars().count() + revise::opening(&current).chars().count() + revise::ASKED_CHARS,
-                revise::SEAM_WORDS,
-            ),
-            Action::Revise => {
-                let written = crate::prose::count_words(&current).max(0) as u64;
-                let words = (written.max(target) as f64 * revise::REVISED_SHARE).ceil() as u64;
-                (
-                    text.chars().count() + current.chars().count() + revise::ASKED_CHARS,
-                    words,
-                )
-            }
-            Action::Keep | Action::Extract | Action::Check | Action::Outline => (0, 0),
-        };
-        step.brief_chars = text.chars().count();
-        step.words = words;
         if step.action == Action::Keep {
+            // Nothing is sent: the prose is kept as it is.
+            step.brief_chars = 0;
+            step.words = 0;
             step.usage = Usage::default();
             step.cost = Some(0);
             step.saved = 0;
             return Ok(());
         }
+        // What the run will send, built as the run builds it. (SAFE-003)
+        let version = lines[at].version.as_ref();
+        let current = match version {
+            Some(version) => self.story.version_text(&version.id)?.unwrap_or_default(),
+            None => String::new(),
+        };
+        let kept = match version {
+            Some(version) if step.action == Action::Revise => {
+                self.story.version_brief(&version.id)?.unwrap_or_default()
+            }
+            _ => String::new(),
+        };
+        let (stable, varying, words) = revise::writing(step.action, &brief, &current, &kept, target);
+        let chars = stable.chars().count() + varying.chars().count();
+        step.brief_chars = chars;
+        step.words = words;
         let cache = self.cache(&model, step.action);
         let ratios: Ratios = estimate::ratios(&model, &self.history);
         step.usage = estimate::usage(ratios, chars, stable.chars().count(), cache, words);

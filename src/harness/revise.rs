@@ -8,7 +8,8 @@
 //! word for word: a revision that cannot be placed is not guessed at, and
 //! nothing of it is kept. (MODEL-007)
 
-use crate::compile::Change;
+use super::plan::Action;
+use crate::compile::{Brief, Change};
 use crate::prose;
 
 /// How much of its opening a seam may rewrite, in words: whole
@@ -17,10 +18,6 @@ pub const SEAM_WORDS: u64 = 250;
 
 /// The share of a scene a revision is expected to rewrite.
 pub const REVISED_SHARE: f64 = 0.35;
-
-/// About how long the words storypnt adds around a revision are, in
-/// characters, for the estimate.
-pub const ASKED_CHARS: usize = 900;
 
 const FIND: &str = "<<<<<<< FIND";
 const SPLIT: &str = "=======";
@@ -44,6 +41,28 @@ fn form() -> String {
          {END}\n\
          If nothing needs to change, send back nothing at all.\n"
     )
+}
+
+/// What is sent to write a scene by `action`, as the brief's shared part
+/// and the rest, and the words the answer is expected to run to. The plan
+/// and the run both ask here, so that the plan counts what the run sends,
+/// and the run may write what its plan expects. `current` is the scene's
+/// prose as it stands, `kept` the brief that prose was drafted from, and
+/// `target` the words the scene is to run to.
+pub fn writing(action: Action, brief: &Brief, current: &str, kept: &str, target: u64) -> (String, String, u64) {
+    let (stable, varying) = brief.parts();
+    match action {
+        Action::Seam => (stable, seam_request(&varying, current), SEAM_WORDS),
+        Action::Revise => {
+            // A share of the scene as it stands, or of its target if that
+            // is longer.
+            let written = prose::count_words(current).max(0) as u64;
+            let words = (written.max(target) as f64 * REVISED_SHARE).ceil() as u64;
+            let changes = brief.changes_since(kept);
+            (stable, revise_request(&varying, current, &changes), words)
+        }
+        Action::Draft | Action::Keep | Action::Extract | Action::Check | Action::Outline => (stable, varying, target),
+    }
 }
 
 /// What is sent after the brief's own part to ask for a revision of

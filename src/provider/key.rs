@@ -91,10 +91,14 @@ fn run(command: &str) -> Result<String, String> {
     }
 }
 
+/// On Windows the command goes to `cmd` as the author wrote it: passed as
+/// an ordinary argument, its quotes would be escaped again on the way, and
+/// `cmd` does not undo that, so `echo "sk-x"` would print `\"sk-x\"`.
 #[cfg(windows)]
 fn shell(command: &str) -> Command {
+    use std::os::windows::process::CommandExt;
     let mut shell = Command::new("cmd");
-    shell.arg("/C").arg(command);
+    shell.args(["/D", "/S", "/C"]).raw_arg(format!("\"{command}\""));
     shell
 }
 

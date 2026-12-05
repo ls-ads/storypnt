@@ -236,3 +236,176 @@ fn a_model_without_a_key_is_said_by_name() {
         "{missing}"
     );
 }
+
+/// Write `text` as the author's providers.ini.
+fn written(home: &Path, text: &str) {
+    std::fs::create_dir_all(home.join("storypnt")).unwrap();
+    std::fs::write(providers(home), text).unwrap();
+}
+
+/// A note after a heading, as after a value: each model keeps its own
+/// settings, and the one above is not made into the one below.
+#[test]
+fn a_comment_after_a_heading_leaves_each_model_its_own() {
+    let home = Folder::new();
+    written(
+        home.path(),
+        "[opus]\napi = anthropic\nmodel = claude-opus-5-5\n\n[haiku] ; the cheap one, for checks\napi = anthropic\nmodel = claude-haiku-5-5\n",
+    );
+    let listed = ok(&config(home.path(), &["list"]));
+    assert!(listed.starts_with("opus  claude-opus-5-5 (Anthropic)"), "{listed}");
+    assert!(listed.contains("haiku  claude-haiku-5-5 (Anthropic)"), "{listed}");
+}
+
+/// A key pasted where its variable's name goes is refused whoever sold it:
+/// Mistral's are 32 letters and digits with no prefix. (SAFE-006)
+#[test]
+fn a_mistral_key_given_as_its_variable_is_refused_and_never_written() {
+    let home = Folder::new();
+    let key = "Xk3j9Qm2Lp8Rt5Vw1Yz4Bn7Cd0Fg6HsA"; // made up, in the shape of one
+    let output = config(
+        home.path(),
+        &[
+            "add",
+            "mistral",
+            "--api",
+            "compatible",
+            "--url",
+            "https://api.mistral.ai/v1",
+            "--model",
+            "mistral-large-4",
+            "--key-env",
+            key,
+        ],
+    );
+    let file = std::fs::read_to_string(providers(home.path())).unwrap_or_default();
+    assert!(!file.contains(key), "the key was written to providers.ini:\n{file}");
+    assert!(error(&output).contains("looks like a key itself"));
+}
+
+/// A model's id is not a key, however long: an OpenAI fine-tune's, or a
+/// model Ollama took from Hugging Face.
+#[test]
+fn a_long_model_id_is_not_taken_for_a_key() {
+    let home = Folder::new();
+    ok(&config(
+        home.path(),
+        &[
+            "add",
+            "tuned",
+            "--api",
+            "openai",
+            "--model",
+            "ft:gpt-6.1-terra-2026-11-02:acme:noir:B7xQ2mLk",
+        ],
+    ));
+    ok(&config(
+        home.path(),
+        &[
+            "add",
+            "local",
+            "--api",
+            "compatible",
+            "--url",
+            "http://localhost:11434/v1",
+            "--model",
+            "hf.co/bartowski/Llama-3.3-70B-Instruct-GGUF:Q4_K_M",
+        ],
+    ));
+}
+
+/// A key command goes to the shell as written, its quotes the shell's: on
+/// Windows they are not escaped again on the way to cmd, so a path with a
+/// space in it, quoted, is read as one path.
+#[test]
+fn a_key_command_with_quotes_gives_the_key_it_prints() {
+    let folder = Folder::new();
+    let keys = folder.path().join("my keys");
+    std::fs::create_dir_all(&keys).unwrap();
+    let file = keys.join("key.txt");
+    std::fs::write(&file, "sk-quoted\n").unwrap();
+    let reader = if cfg!(windows) { "type" } else { "cat" };
+    let command = format!("{reader} \"{}\"", file.display());
+    let source = storypnt::provider::KeySource::Command(command);
+    let key = source.borrow().unwrap().unwrap();
+    assert_eq!(key.reveal(), "sk-quoted");
+}
+
+/// Ollama lists a model with its tag, `llama3.3:latest`, and answers to
+/// the name without it, as providers.ini's own example names it.
+#[test]
+fn check_finds_an_ollama_model_named_without_its_tag() {
+    let standin = Standin::start(vec![Reply::Whole(
+        200,
+        r#"{"object":"list","data":[{"id":"llama3.3:latest","object":"model","owned_by":"library"}]}"#.to_string(),
+    )]);
+    let home = Folder::new();
+    let url = format!("{}/v1", standin.url);
+    ok(&config(
+        home.path(),
+        &[
+            "add",
+            "local",
+            "--api",
+            "compatible",
+            "--model",
+            "llama3.3",
+            "--url",
+            &url,
+        ],
+    ));
+    let checked = ok(&config(home.path(), &["check", "local"]));
+    assert!(checked.starts_with("local: "), "{checked}");
+}
+
+/// Windows PowerShell 5.1 saves UTF-8 with a byte-order mark: the first
+/// model is still read.
+#[test]
+fn a_file_saved_with_a_byte_order_mark_keeps_its_first_model() {
+    let home = Folder::new();
+    written(
+        home.path(),
+        "\u{feff}[opus]\napi = anthropic\nmodel = claude-opus-5-5\n",
+    );
+    let listed = ok(&config(home.path(), &["list"]));
+    assert!(listed.starts_with("opus  claude-opus-5-5"), "{listed}");
+}
+
+/// Removing a model keeps everything else, comments too: the one over the
+/// next model belongs to that model.
+#[test]
+fn removing_a_model_keeps_the_comment_over_the_next() {
+    let home = Folder::new();
+    written(
+        home.path(),
+        "[opus]\napi = anthropic\nmodel = claude-opus-5-5\n\n; on this machine, for rough drafts\n[local]\napi = compatible\nmodel = llama3.3\nurl = http://localhost:11434/v1\n",
+    );
+    ok(&config(home.path(), &["remove", "opus"]));
+    let file = std::fs::read_to_string(providers(home.path())).unwrap();
+    assert!(file.contains("; on this machine, for rough drafts"), "{file}");
+}
+
+/// A model's id in any script is looked up in the price table without a
+/// crash.
+#[test]
+fn a_model_id_in_any_script_is_priced_without_a_crash() {
+    let home = Folder::new();
+    let added = config(
+        home.path(),
+        &[
+            "add",
+            "qwen",
+            "--api",
+            "compatible",
+            "--url",
+            "https://dashscope.example/v1",
+            "--model",
+            "qwen4-max-日本語",
+        ],
+    );
+    assert!(
+        added.status.code().is_some_and(|code| code <= 1),
+        "{}",
+        text(&added.stderr)
+    );
+}

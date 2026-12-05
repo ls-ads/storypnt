@@ -44,6 +44,7 @@ use ratatui::crossterm::event::{self, Event};
 pub use app::{App, EditRequest, Request, View, Work};
 use editor::Outcome;
 
+use crate::config::{self, Configured};
 use crate::harness::{self, Report};
 use crate::policy::Trust;
 use crate::provider;
@@ -75,6 +76,8 @@ enum Message {
     /// A run's thread failed on a fault in storypnt itself. The loop fails
     /// with it, as it would on a fault of its own.
     RunFault(Box<dyn Any + Send>),
+    /// The models set up, with what their vendors said of them when asked.
+    VendorsSaid(Vec<Configured>),
 }
 
 /// Show `story`, kept at `path`, in the terminal until the author quits,
@@ -147,6 +150,16 @@ fn main_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<(), String
     // send to or to wait for.
     let reader = sender.clone();
     thread::spawn(move || read_input(&reader, &wait_for_go));
+    // What the vendors say of their prices, asked once and away from the
+    // keyboard: a plan waits for no vendor. (MODEL-004)
+    if app.reads_providers_ini() {
+        let told = sender.clone();
+        thread::spawn(move || {
+            let mut models = config::load().unwrap_or_default();
+            harness::ask_vendors(&mut models);
+            let _ = told.send(Message::VendorsSaid(models));
+        });
+    }
 
     let outcome = take_turns(terminal, app, &inbox, &sender, &go);
     let_run_end(app, &inbox);
@@ -199,6 +212,7 @@ fn take_turns(
             Message::Run(report) => app.on_report(report),
             Message::RunOver(run, outcome) => app.run_over(run, outcome),
             Message::RunFault(fault) => panic::resume_unwind(fault),
+            Message::VendorsSaid(models) => app.vendors_said(models),
         }
     }
     Ok(())

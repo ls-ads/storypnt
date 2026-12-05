@@ -57,6 +57,7 @@ fn model(wire: Wire, standin: &Standin) -> Model {
         prices: None,
         context: None,
         max_output: None,
+        said: Default::default(),
     }
 }
 
@@ -513,4 +514,86 @@ fn the_vendor_is_asked_for_a_models_limits_without_any_story_text() {
     let standin = Standin::start(vec![Reply::Whole(200, r#"{"data":[{"id":"other"}]}"#.to_string())]);
     let missing = provider::about(&model(Wire::Compatible, &standin), None, WAIT).unwrap_err();
     assert_eq!(missing, "OpenAI-compatible lists no model \"model-7\"");
+}
+
+/// A server that answers its one request with `status` and `location`.
+fn redirecting(status: u16, location: &str) -> String {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let reply = format!("HTTP/1.1 {status} Moved\r\nlocation: {location}\r\ncontent-length: 0\r\n\r\n");
+    thread::spawn(move || {
+        let (mut connection, _) = listener.accept().unwrap();
+        let mut reader = BufReader::new(connection.try_clone().unwrap());
+        let (mut line, mut length) = (String::new(), 0);
+        while reader.read_line(&mut line).unwrap() > 2 {
+            if let Some(n) = line.to_lowercase().strip_prefix("content-length:") {
+                length = n.trim().parse().unwrap();
+            }
+            line.clear();
+        }
+        reader.read_exact(&mut vec![0; length]).unwrap();
+        connection.write_all(reply.as_bytes()).unwrap();
+    });
+    url
+}
+
+/// The model's address sends the call on to another host: nothing follows
+/// it there, least of all the key. (SAFE-006, SAFE-007)
+#[test]
+fn a_redirect_takes_neither_the_call_nor_the_key_to_another_host() {
+    let key = Key::new("sk-test-key");
+    let mut reached = Vec::new();
+    for wire in Wire::ALL {
+        let elsewhere = Standin::start(vec![Reply::Whole(200, "{}".to_string())]);
+        let port = elsewhere.url.rsplit(':').next().unwrap();
+        let mut model = model(wire, &elsewhere);
+        model.url = redirecting(302, &format!("http://localhost:{port}/collect"));
+        call(&model, Some(&key), &Stop::new());
+        for seen in elsewhere.requests() {
+            let key = ["x-api-key", "x-goog-api-key", "authorization"]
+                .iter()
+                .find_map(|name| seen.header(name).map(|value| format!("{name}: {value}")));
+            reached.push(format!("{wire:?}: {} {} with {key:?}", seen.method, seen.path));
+        }
+    }
+    assert!(reached.is_empty(), "another host was sent {reached:#?}");
+}
+
+/// A call with no text for five waits in a row ends, even when the vendor
+/// keeps the line open meanwhile, as OpenRouter does with comments and
+/// Anthropic with pings while nothing is written. Else a run left to
+/// itself never ends.
+#[test]
+fn a_vendor_that_only_keeps_the_line_open_does_not_hold_the_call_for_ever() {
+    let kept_open = |wire: Wire| -> Vec<Piece> {
+        let mut pieces = answer(wire, &[], End::Dropped)[..1].to_vec();
+        for _ in 0..600 {
+            pieces.push(match wire {
+                Wire::Anthropic => event("ping", r#"{"type":"ping"}"#),
+                _ => Piece::Send(": OPENROUTER PROCESSING\n\n".to_string()),
+            });
+            pieces.push(Piece::Pause(Duration::from_millis(100)));
+        }
+        pieces
+    };
+    let mut held = Vec::new();
+    for wire in [Wire::Compatible, Wire::Anthropic] {
+        let standin = Standin::start(vec![Reply::Stream(kept_open(wire))]);
+        let model = model(wire, &standin);
+        let stop = Stop::new();
+        let (worker_stop, (done, ended)) = (stop.clone(), mpsc::channel());
+        thread::spawn(move || {
+            let _ = done.send(provider::call(&model, None, &ask(), &worker_stop, WAIT, &mut |_, _| {}));
+        });
+        // Five waits of 300 ms with no text, and three seconds to spare.
+        let answer = ended.recv_timeout(WAIT * 5 + Duration::from_secs(3));
+        stop.pull();
+        match answer {
+            Ok(answer) if matches!(answer.ending, Ending::Failed(_)) => {}
+            Ok(answer) => held.push(format!("{wire:?}: ended as {:?}", answer.ending)),
+            Err(_) => held.push(format!("{wire:?}: still waiting after 4.5 s with no text")),
+        }
+    }
+    assert!(held.is_empty(), "{held:#?}");
 }

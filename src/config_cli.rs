@@ -6,7 +6,7 @@ use std::io::{BufRead, Write};
 use std::path::Path;
 
 use crate::config::{self, Section};
-use crate::provider::{self, Wire, prices};
+use crate::provider::{self, Wire, address, prices};
 
 pub const USAGE: &str = "\
 storypnt config — the models storypnt may call, in providers.ini (never keys)
@@ -324,6 +324,14 @@ fn add(path: &Path, args: &[&str], input: &mut dyn BufRead, out: &mut dyn Write,
         fill_in(&mut section, input, out)?;
     }
     let configured = config::model(&section)?;
+    // A password in an address is a credential, which storypnt never
+    // writes down. (SAFE-006)
+    if section.get("url").is_some_and(address::has_password) {
+        return Err(
+            "the url holds a password, which storypnt never writes to providers.ini: give the key with --key-env or --key-command instead"
+                .to_string(),
+        );
+    }
     write(
         path,
         &config::with_section(&text, &name, &config::section_lines(&section)),
@@ -409,5 +417,81 @@ fn ask(input: &mut dyn BufRead, out: &mut dyn Write, question: &str, usual: Opti
         (true, Some(usual)) => Ok(usual.to_string()),
         (true, None) => Err("no answer given; nothing was changed".to_string()),
         (false, _) => Ok(answer),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Where a test's providers.ini goes: a folder of its own, emptied.
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let folder = std::env::temp_dir().join(format!("storypnt-config-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        folder.join("providers.ini")
+    }
+
+    fn add_answering(path: &Path, args: &[&str], answers: &str) -> (Result<(), String>, String) {
+        let mut input = answers.as_bytes();
+        let mut out = Vec::new();
+        let result = add(path, args, &mut input, &mut out, true);
+        (result, String::from_utf8(out).unwrap())
+    }
+
+    #[test]
+    fn add_asks_for_what_a_model_needs_and_was_not_given() {
+        let path = scratch("asks");
+        // A name, the API, the vendor's id for the model, where it
+        // answers, and no key.
+        let (result, shown) = add_answering(&path, &[], "pico\ncompatible\nqwen3\nhttp://localhost:11434/v1\n\n");
+        assert_eq!(result, Ok(()), "{shown}");
+        for question in [
+            "A name for it, one word (such as opus): ",
+            "Which API: anthropic, openai, compatible (Chat Completions) or gemini: ",
+            "The vendor's name for the model: ",
+            "Where it answers (such as http://localhost:11434/v1 for Ollama): ",
+            "The environment variable with its key, ! and a command that prints it, or nothing for none: ",
+        ] {
+            assert!(shown.contains(question), "{question}\n{shown}");
+        }
+        assert!(shown.contains("added pico: qwen3 (Ollama)"), "{shown}");
+        let models = config::models(&config::parse(&read(&path).unwrap())).unwrap();
+        let model = &models[0].model;
+        assert_eq!(
+            (model.name.as_str(), model.wire, model.id.as_str(), model.url.as_str()),
+            ("pico", Wire::Compatible, "qwen3", "http://localhost:11434/v1")
+        );
+
+        // Given by flags, nothing is asked for; set up already, it is
+        // changed only on a yes.
+        let (result, shown) = add_answering(&path, &["pico", "--model", "qwen4"], "\n");
+        assert_eq!(result, Ok(()));
+        assert!(shown.contains("pico is set up already. Change it? (y/N): "), "{shown}");
+        assert!(shown.contains("left as it was"), "{shown}");
+        let (result, shown) = add_answering(&path, &["pico", "--model", "qwen4"], "y\n");
+        assert_eq!(result, Ok(()));
+        assert!(shown.contains("changed pico: qwen4 (Ollama)"), "{shown}");
+        assert!(!shown.contains("Where it answers"), "{shown}");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn a_key_given_as_an_answer_is_refused_and_nothing_is_written() {
+        let path = scratch("key");
+        let key = "sk-proj-Zq81mVb0aX3cT7nW2yL5uP9dK4hR6sJ1fG8eB0";
+        let answers = format!("anthropic\nclaude-opus-5-5\n{key}\n");
+        let (result, shown) = add_answering(&path, &["opus"], &answers);
+        let error = result.unwrap_err();
+        assert!(!error.contains(key) && !shown.contains("added"), "{error}\n{shown}");
+        assert!(read(&path).unwrap().is_empty());
+
+        // A command that prints the key is kept, and never the key.
+        let answers = "anthropic\nclaude-opus-5-5\n!pass show anthropic\n";
+        let (result, shown) = add_answering(&path, &["opus"], answers);
+        assert_eq!(result, Ok(()), "{shown}");
+        let text = read(&path).unwrap();
+        assert!(text.contains("key_command = pass show anthropic"), "{text}");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 }

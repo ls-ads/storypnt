@@ -137,6 +137,7 @@ mod tests {
             prices: None,
             context: None,
             max_output: None,
+            said: Default::default(),
         }
     }
 

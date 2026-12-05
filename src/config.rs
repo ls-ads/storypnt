@@ -22,7 +22,7 @@ use std::path::PathBuf;
 
 use crate::folders;
 use crate::provider::prices::{self, Prices};
-use crate::provider::{KeySource, Model, Wire};
+use crate::provider::{About, KeySource, Model, Wire, address};
 
 /// The file's name in the config folder.
 pub const FILE: &str = "providers.ini";
@@ -105,17 +105,20 @@ pub struct Configured {
 }
 
 /// Read INI text. `#` and `;` start a comment line, as does ` ;` or ` #`
-/// after a value. Lines before the first section are passed over.
+/// after a value, and `;` or `#` after a heading. Lines before the first
+/// section are passed over, and so is the byte-order mark some editors
+/// put at the start of a file.
 pub fn parse(text: &str) -> Vec<Section> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut sections: Vec<Section> = Vec::new();
     for line in text.lines() {
         let line = line.trim();
-        if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
+        if is_comment(line) {
             continue;
         }
-        if let Some(name) = line.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
+        if let Some(name) = heading(line) {
             sections.push(Section {
-                name: name.trim().to_string(),
+                name: name.to_string(),
                 entries: Vec::new(),
             });
         } else if let (Some((key, value)), Some(section)) = (line.split_once('='), sections.last_mut()) {
@@ -127,6 +130,20 @@ pub fn parse(text: &str) -> Vec<Section> {
         }
     }
     sections
+}
+
+/// The name a heading line gives its section: `[opus]`, with or without a
+/// comment after it (`[opus] ; the best`).
+fn heading(line: &str) -> Option<&str> {
+    let (name, after) = line.trim().strip_prefix('[')?.split_once(']')?;
+    let after = after.trim();
+    (after.is_empty() || after.starts_with(';') || after.starts_with('#')).then_some(name.trim())
+}
+
+/// Whether a line is blank or a comment.
+fn is_comment(line: &str) -> bool {
+    let line = line.trim();
+    line.is_empty() || line.starts_with('#') || line.starts_with(';')
 }
 
 /// Where `providers.ini` is on this machine.
@@ -173,7 +190,8 @@ pub fn model(section: &Section) -> Result<Configured, String> {
         if !SETTINGS.contains(&key.as_str()) {
             return Err(format!("[{name}]: no setting is called {key}"));
         }
-        if looks_like_a_key(value) && key != "key_command" {
+        let named_as_a_key = key == "key_env" && a_key_for_a_name(value);
+        if (looks_like_a_key(value) || named_as_a_key) && key != "key_command" {
             return Err(format!(
                 "[{name}]: {key} looks like a key itself; storypnt never keeps one (name the variable that holds it with key_env)"
             ));
@@ -288,6 +306,7 @@ pub fn model(section: &Section) -> Result<Configured, String> {
             prices,
             context: count("context")?,
             max_output: count("max_output")?,
+            said: About::default(),
         },
         jobs,
         above,
@@ -300,23 +319,36 @@ fn is_secret(key: &str) -> bool {
     ["key", "api_key", "apikey", "token", "secret", "password"].contains(&key)
 }
 
-/// A value shaped like a vendor's key: a known prefix, or one long word.
+/// A value shaped like a vendor's key: a known prefix, or one long run of
+/// the letters, digits, `-` and `_` keys are written in. A model's id has
+/// a `/`, `:` or `.` in it when it is that long, and an address `://`.
 fn looks_like_a_key(value: &str) -> bool {
     let prefixed = ["sk-", "sk_", "AIza", "xai-", "gsk_", "pplx-"]
         .iter()
         .any(|prefix| value.starts_with(prefix));
-    let long_word = value.len() >= 40 && !value.contains(char::is_whitespace) && !value.contains("://");
+    let long_word = value.len() >= 40 && value.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
     prefixed && value.len() > 20 || long_word
 }
 
+/// Whether what was given as an environment variable's name is more
+/// likely a key pasted in its place: as long as a key, with lower-case
+/// letters and digits through it and no `_`, which a variable's name,
+/// written in capitals and underscores by custom, seldom is. (SAFE-006)
+fn a_key_for_a_name(value: &str) -> bool {
+    let lower = value.chars().any(|c| c.is_ascii_lowercase());
+    let digits = value.chars().any(|c| c.is_ascii_digit());
+    value.len() >= 20 && lower && digits && !value.contains('_')
+}
+
 /// Who sells a model reached through Chat Completions, from where it is,
-/// for the record each version keeps (TEXT-003).
+/// for the record each version keeps (TEXT-003). Known vendors by their
+/// host; servers on this machine by the port each kind listens on; any
+/// other by its host, never with a name or password from the address.
 fn vendor_of(wire: Wire, url: &str) -> String {
     if wire != Wire::Compatible {
         return wire.vendor().to_string();
     }
-    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
-    let host = rest.split('/').next().unwrap_or(rest);
+    let hostname = address::hostname(url).to_ascii_lowercase();
     let known = [
         ("openrouter.ai", "OpenRouter"),
         ("api.mistral.ai", "Mistral"),
@@ -326,14 +358,23 @@ fn vendor_of(wire: Wire, url: &str) -> String {
         ("api.together.xyz", "Together"),
         ("api.moonshot.ai", "Moonshot"),
         ("ollama.com", "Ollama"),
-        (":11434", "Ollama"),
-        (":1234", "LM Studio"),
-        (":8080", "llama.cpp"),
     ];
-    known
+    let named = known
         .iter()
-        .find(|(part, _)| host.ends_with(part) || host.contains(part))
-        .map_or_else(|| host.to_string(), |(_, vendor)| vendor.to_string())
+        .find(|(host, _)| hostname == *host || hostname.ends_with(&format!(".{host}")));
+    if let Some((_, vendor)) = named {
+        return vendor.to_string();
+    }
+    let listening = match address::port(url) {
+        Some(11434) => Some("Ollama"),
+        Some(1234) => Some("LM Studio"),
+        Some(8080) => Some("llama.cpp"),
+        _ => None,
+    };
+    match listening {
+        Some(server) if address::is_local(url) => server.to_string(),
+        _ => address::host(url).to_string(),
+    }
 }
 
 /// The model to use for `job` when nothing else says: the one marked
@@ -349,21 +390,34 @@ pub fn chosen(models: &[Configured], job: Job) -> Option<&Configured> {
 
 /// `text` with the section `name` replaced by `lines`, or added at the end;
 /// with `lines` empty, the section removed. Everything else stays as it
-/// was, comments too.
+/// was, comments too: the comment lines just above the next heading are
+/// that section's, and stay with it.
 pub fn with_section(text: &str, name: &str, lines: &[String]) -> String {
     let mut out: Vec<String> = Vec::new();
     let mut inside = false;
     let mut placed = false;
+    // The lines of the section being replaced, held until the next heading
+    // shows which of the last of them belong to it.
+    let mut dropped: Vec<&str> = Vec::new();
     for line in text.lines() {
-        let trimmed = line.trim();
-        if let Some(heading) = trimmed.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
-            inside = heading.trim() == name;
+        if let Some(heading) = heading(line) {
+            if inside {
+                let kept = comments_above(&dropped);
+                if !kept.is_empty() && out.last().is_some_and(|line| !line.trim().is_empty()) {
+                    out.push(String::new());
+                }
+                out.extend(kept);
+                dropped.clear();
+            }
+            inside = heading == name;
             if inside && !placed {
                 out.extend(lines.iter().cloned());
                 placed = true;
             }
         }
-        if !inside {
+        if inside {
+            dropped.push(line);
+        } else {
             out.push(line.to_string());
         }
     }
@@ -379,6 +433,18 @@ pub fn with_section(text: &str, name: &str, lines: &[String]) -> String {
     let mut text = out.join("\n");
     text.push('\n');
     text
+}
+
+/// The comment lines at the end of `lines`, from the first comment of the
+/// block of comments and blank lines that ends them: what sits just above
+/// the next heading.
+fn comments_above(lines: &[&str]) -> Vec<String> {
+    let trailing = lines.iter().rev().take_while(|line| is_comment(line)).count();
+    let block = &lines[lines.len() - trailing..];
+    let first = block.iter().position(|line| !line.trim().is_empty());
+    first.map_or_else(Vec::new, |first| {
+        block[first..].iter().map(|line| line.to_string()).collect()
+    })
 }
 
 /// A section's lines as `config add` writes them.

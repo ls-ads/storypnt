@@ -8,6 +8,7 @@
 //! against (CHECK-006). Pure: one story and its prose always give the same
 //! findings in the same order, so the tests can pin them down (ENG-011).
 
+mod accents;
 mod draft;
 mod measure;
 mod state;

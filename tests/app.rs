@@ -2671,6 +2671,39 @@ fn ctrl_c_stops_a_run_at_once_and_keeps_none_of_the_answer() {
 }
 
 #[test]
+fn m_plans_the_run_again_with_the_next_model_and_its_readings_follow() {
+    let standin = Standin::start(Vec::new());
+    let mut session = with_a_model(&standin);
+    session.keys("gtgtjjr");
+    assert!(session.shows("1  draft    \"The stair gives way\" with local"));
+    session.keys("m");
+    assert_eq!(
+        session.status(),
+        "there is no other model to choose: storypnt config add sets one up"
+    );
+    session.keys("\x1b");
+
+    let ini = format!(
+        "[local]\napi = compatible\nmodel = llama3.3\nurl = {0}/v1\n\n[other]\napi = compatible\nmodel = qwen3\nurl = {0}/v1\n",
+        standin.url
+    );
+    session.app.using_models(config::models(&config::parse(&ini)).unwrap());
+    session.keys("r");
+    session.keys("m");
+    assert_eq!(session.status(), "planned again with other");
+    for step in [
+        "1  draft    \"The stair gives way\" with other",
+        "2  extract  \"The stair gives way\" with other",
+        "3  check    \"The stair gives way\" with other",
+    ] {
+        assert!(session.shows(step), "{step}: {:#?}", session.screen());
+    }
+    session.keys("m");
+    assert!(session.shows("3  check    \"The stair gives way\" with local"));
+    assert!(standin.requests().is_empty());
+}
+
+#[test]
 fn a_step_can_be_changed_or_left_out_before_y_and_the_estimate_follows() {
     let standin = Standin::start(vec![answer(&["The tide came in."], "stop")]);
     let mut session = with_a_model(&standin);
@@ -4017,4 +4050,260 @@ fn checks_lists_every_finding_and_enter_goes_to_it() {
     let mut empty = Session::made(|_| {});
     empty.keys(":checks\n");
     assert_eq!(empty.status(), "the checks find nothing · 0 of 0 scenes drafted");
+}
+
+// ---- review of M3: defects found, each shown by a test that fails ----
+
+/// Ctrl-c stops a run at work whatever else is open, since it is what
+/// stops the spending. Here the author has typed `:checks` while a run
+/// works and presses Enter, then Ctrl-c; the loop was busy, so the two
+/// arrive in one read. The keys after an Enter are set aside as a paste's
+/// would be, and the Ctrl-c with them. (SAFE-005)
+#[test]
+fn review_ctrl_c_that_comes_with_an_enter_still_stops_the_run() {
+    let standin = Standin::start(vec![answer(&["The stair gave way."], "stop")]);
+    let mut session = with_a_model(&standin);
+    session.keys("gtgtjjry");
+    let work = run_asked_for(&mut session);
+    session.keys(":checks");
+    session.app.on_input(&[
+        Event::Key(key('\n')),
+        Event::Key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)),
+    ]);
+    assert!(work.stop.pulled(), "the run goes on: {}", session.status());
+}
+
+/// Enter on a finding goes to the scene it was found in, even when another
+/// program (an agent, FILE-005) has put an event before that scene while
+/// the list was open. The list keeps each finding's place in reading order,
+/// not its scene. (CHECK-004)
+#[test]
+fn review_enter_on_a_finding_goes_to_its_scene_after_the_book_changes_under_the_list() {
+    let mut session = Session::made(|story| {
+        let flood = story.add_event_near(None, true, "The quay floods").unwrap();
+        story
+            .save_prose(&flood, "At last Hollis Vane went down to the water.", AUTHOR, "")
+            .unwrap();
+    });
+    session.keys(":checks\n");
+    assert!(session.shows("1 The quay floods · name not in the story"));
+    let mut other = Story::open(&session.path).unwrap();
+    let flood = other.world().unwrap().called("The quay floods")[0].clone();
+    other.add_event_near(Some(&flood), false, "The storm breaks").unwrap();
+    other.close().unwrap();
+
+    session.keys("\n");
+    assert_eq!(session.app.view(), View::Draft);
+    let screen = session.screen().join("\n");
+    assert!(screen.contains("Hollis Vane went down"), "{screen}");
+}
+
+/// The plan says how much text goes before anything is sent (SAFE-003). A
+/// revision sends the scene as it stands along with its brief, so turning
+/// a step from draft to revise must count that text too.
+#[test]
+fn review_the_plan_counts_the_scene_a_revision_sends() {
+    let standin = Standin::start(vec![answer(&[""], "stop")]);
+    let long: String = (0..60)
+        .map(|n| format!("Paragraph {n}: the water rose along the quay and over the old stones, and nobody came.\n\n"))
+        .collect();
+    let mut session = Session::made(|story| {
+        let fall = story.add_event_near(None, true, "The stair gives way").unwrap();
+        story.save_prose(&fall, &long, AUTHOR, "").unwrap();
+        story.add_event_near(None, true, "Mira climbs out").unwrap();
+    });
+    let ini = format!(
+        "[local]\napi = compatible\nmodel = llama3.3\nurl = {}/v1\n",
+        standin.url
+    );
+    session.app.using_models(config::models(&config::parse(&ini)).unwrap());
+    session.keys("gtgtjj");
+    assert!(session.line("1 The stair gives way").contains("1 The stair gives way"));
+    // Revise it rather than draft it again, and leave out its readings.
+    session.keys("rl");
+    assert!(
+        session.shows("1  revise   \"The stair gives way\""),
+        "{:#?}",
+        session.screen()
+    );
+    session.keys("ec");
+    let said = session.line("Sends ");
+    let planned: usize = said
+        .split("Sends ")
+        .nth(1)
+        .and_then(|rest| rest.split(' ').next())
+        .map(|number| number.replace(',', ""))
+        .and_then(|number| number.parse().ok())
+        .unwrap_or_else(|| panic!("no count of characters in {said:?}"));
+
+    session.keys("y");
+    let work = run_asked_for(&mut session);
+    do_work(&mut session, &work);
+    let body = standin.requests()[0].json();
+    let sent: usize = body["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|message| message["content"].as_str().unwrap_or("").chars().count())
+        .sum();
+    assert!(
+        sent <= planned + planned / 10,
+        "the plan said {planned} characters go; the request held {sent}"
+    );
+}
+
+/// What stops a run from starting is about the steps that would meet it.
+/// The model set up for checks has no key; `c` leaves out every check, so
+/// no step left uses that model, and the run can start. (GEN-013)
+#[test]
+fn review_leaving_out_the_steps_a_problem_is_about_lets_the_run_start() {
+    let standin = Standin::start(vec![answer(&["The stair gave way."], "stop")]);
+    let mut session = with_a_model(&standin);
+    let ini = format!(
+        "[local]\napi = compatible\nmodel = llama3.3\nurl = {0}/v1\n\n\
+         [checker]\napi = compatible\nmodel = small\nurl = {0}/v1\nkey_env = STORYPNT_REVIEW_NO_SUCH_KEY\nfor = check\n",
+        standin.url
+    );
+    session.app.using_models(config::models(&config::parse(&ini)).unwrap());
+    session.keys("gtgtjjr");
+    assert!(
+        session.shows("Cannot start: checker: no key"),
+        "{:#?}",
+        session.screen()
+    );
+    session.keys("c");
+    assert!(!session.shows("with checker"), "{:#?}", session.screen());
+    session.keys("y");
+    let screen = session.screen().join("\n");
+    assert!(
+        matches!(session.app.take_request(), Some(Request::Work(_))),
+        "{}\n{screen}",
+        session.status()
+    );
+}
+
+/// The story bans "couldn't help but", and the draft writes it with a
+/// curly apostrophe, as a model does: the check finds it, and Enter on the
+/// finding must bring it into view, as it does a name. (CHECK-004)
+#[test]
+fn review_enter_on_a_banned_phrase_goes_to_it_whichever_apostrophe_the_draft_uses() {
+    let mut session = Session::made(|story| {
+        let world = story.world().unwrap();
+        let me = world.story().unwrap().id.clone();
+        let kind = world.kind_of(&me).unwrap().id.clone();
+        let banned = world.field_by_key(&kind, "banned").unwrap().id.clone();
+        story.set_text(&me, &banned, Side::Both, "couldn't help but").unwrap();
+        let flood = story.add_event_near(None, true, "The quay floods").unwrap();
+        let mut long = String::new();
+        for n in 0..40 {
+            long.push_str(&format!("Paragraph {n} of the flood.\n\n"));
+        }
+        long.push_str("At last she couldn’t help but laugh at the water.\n");
+        story.save_prose(&flood, &long, AUTHOR, "").unwrap();
+    });
+    session.keys(":checks\n");
+    assert!(session.shows("banned phrase"), "{:#?}", session.screen());
+    session.keys("\n");
+    assert_eq!(session.app.view(), View::Draft);
+    // The pane is narrow: the line breaks after the phrase.
+    let screen = session.screen().join("\n");
+    assert!(screen.contains("couldn’t help but"), "{screen}");
+    assert!(!screen.contains("Paragraph 0 "), "{screen}");
+}
+
+/// One run is worked by one storypnt. While another storypnt (`storypnt
+/// write` in another terminal) is at work on run 1, `r` then `y` in the
+/// Run view sets a second worker to the same steps: the scene goes to the
+/// model twice at once, and is paid for twice. (GEN-005, SAFE-004)
+#[test]
+fn review_r_does_not_carry_on_a_run_another_storypnt_is_at_work_on() {
+    let standin = Standin::start(vec![Reply::Stream(vec![Piece::Silent])]);
+    let mut session = with_a_model(&standin);
+    let ini = format!(
+        "[local]\napi = compatible\nmodel = llama3.3\nurl = {}/v1\n",
+        standin.url
+    );
+    let models = config::models(&config::parse(&ini)).unwrap();
+    let calls = |n: usize| {
+        let started = Instant::now();
+        while standin.requests().len() < n && started.elapsed() < Duration::from_secs(5) {
+            thread::sleep(Duration::from_millis(10));
+        }
+        standin.requests().len()
+    };
+    // The other storypnt starts run 1 and is at its first step.
+    let mut other = Story::open(&session.path).unwrap();
+    let plan = harness::plan(&mut other, harness::Scope::Book, &models, None).unwrap();
+    let run = harness::start(&mut other, &plan).unwrap();
+    other.close().unwrap();
+    let theirs = storypnt::provider::Stop::new();
+    let (path, held) = (session.path.clone(), theirs.clone());
+    let worker = thread::spawn(move || harness::work(&path, run, &models, &held, Duration::from_secs(5), &mut |_| {}));
+    assert_eq!(calls(1), 1);
+
+    session.keys("gtgtgt");
+    assert_eq!(session.app.view(), View::Run);
+    session.keys("r");
+    let screen = session.screen().join("\n");
+    session.keys("y");
+    let made = match session.app.take_request() {
+        Some(Request::Work(work)) => {
+            let ours = work.stop.clone();
+            let second = thread::spawn(move || {
+                harness::work(
+                    &work.path,
+                    work.run,
+                    &work.models,
+                    &work.stop,
+                    Duration::from_secs(5),
+                    &mut |_| {},
+                )
+            });
+            let made = calls(2);
+            ours.pull();
+            let _ = second.join();
+            made
+        }
+        _ => 1,
+    };
+    theirs.pull();
+    let _ = worker.join();
+    let drafted = standin
+        .requests()
+        .iter()
+        .filter(|seen| seen.body.contains("The stair gives way"))
+        .count();
+    assert_eq!(
+        made, 1,
+        "{made} calls at once, {drafted} for \"The stair gives way\"\n{screen}"
+    );
+}
+
+/// The author leaves "Mira climbs out" out of the run, then presses `m` to
+/// use the other model. The scene stays out: `y` must run what the author
+/// chose, not the plan as it first stood. (GEN-013, SAFE-003)
+#[test]
+fn review_m_keeps_the_steps_the_author_left_out() {
+    let standin = Standin::start(vec![answer(&["The stair gave way."], "stop")]);
+    let mut session = with_a_model(&standin);
+    let ini = format!(
+        "[local]\napi = compatible\nmodel = llama3.3\nurl = {0}/v1\n\n\
+         [other]\napi = compatible\nmodel = qwen3\nurl = {0}/v1\n",
+        standin.url
+    );
+    session.app.using_models(config::models(&config::parse(&ini)).unwrap());
+    session.keys("gtgtr");
+    session.keys("jjj ");
+    assert!(
+        session.shows("4  leave    \"Mira climbs out\""),
+        "{:#?}",
+        session.screen()
+    );
+    session.keys("m");
+    assert!(session.shows("with other"), "{:#?}", session.screen());
+    assert!(
+        session.shows("4  leave    \"Mira climbs out\""),
+        "{:#?}",
+        session.screen()
+    );
 }

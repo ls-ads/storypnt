@@ -58,8 +58,19 @@ impl App {
     fn models(&self) -> Result<Vec<Configured>, String> {
         match &self.models_given {
             Some(models) => Ok(models.clone()),
-            None => config::load(),
+            None => config::load().map(|models| harness::with_what_vendors_said(models, &self.said)),
         }
+    }
+
+    /// Whether plans read this machine's own `providers.ini`, whose
+    /// vendors are worth asking for their prices.
+    pub fn reads_providers_ini(&self) -> bool {
+        self.models_given.is_none()
+    }
+
+    /// What the vendors said of the models set up, once they were asked.
+    pub fn vendors_said(&mut self, models: Vec<Configured>) {
+        self.said = models;
     }
 
     pub(super) fn on_run_key(&mut self, code: KeyCode) {
@@ -185,6 +196,18 @@ impl App {
             self.say(busy);
             return;
         }
+        if self
+            .story_path
+            .as_deref()
+            .is_some_and(|path| harness::held_elsewhere(path, run.seq))
+        {
+            let elsewhere = format!(
+                "run {} is at work in another storypnt: r carries it on here once that one stops",
+                run.seq
+            );
+            self.say(elsewhere);
+            return;
+        }
         let planned = self.models().and_then(|models| {
             let steps = self.story.run_steps(run.seq)?;
             if !steps.iter().any(|step| harness::unfinished(&step.state)) {
@@ -271,7 +294,13 @@ impl App {
             Some(&next),
         ) {
             Ok(plan) => {
-                self.plan_box = Some(PlanBox::new(plan, plan_box.models));
+                let mut again = PlanBox::new(plan, plan_box.models.clone());
+                if again.keep_choices_of(&plan_box)
+                    && let Err(error) = again.plan.estimate_again(&mut self.story, &again.models)
+                {
+                    self.message = Some((error, true));
+                }
+                self.plan_box = Some(again);
                 self.say(format!("planned again with {next}"));
             }
             Err(error) => {

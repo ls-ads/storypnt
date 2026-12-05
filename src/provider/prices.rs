@@ -151,7 +151,7 @@ fn find(id: &str) -> Option<&'static Listed> {
         id.strip_prefix(&key).is_some_and(|rest| {
             let dated = rest
                 .strip_prefix('-')
-                .is_some_and(|date| date.len() >= 4 && date[..4].chars().all(|c| c.is_ascii_digit()));
+                .is_some_and(|date| date.chars().take(4).filter(char::is_ascii_digit).count() == 4);
             rest.is_empty() || rest.starts_with([':', '@']) || dated || rest == "-latest"
         })
     })

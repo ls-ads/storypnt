@@ -220,9 +220,11 @@ enum Goal {
         pattern: String,
         found: Vec<crate::find::Found>,
     },
-    /// A line of the list `:checks` gives: one of `findings`.
+    /// A line of the list `:checks` gives: one of `findings`, each in the
+    /// scene of the same place in `scenes`, as it was when the list was made.
     Checked {
         findings: Vec<crate::check::Finding>,
+        scenes: Vec<Option<crate::model::Id>>,
     },
     Branch,
     StateVersion,
@@ -260,6 +262,10 @@ pub struct App {
     plan_box: Option<PlanBox>,
     /// The models a test gives, to plan with instead of `providers.ini`.
     models_given: Option<Vec<Configured>>,
+    /// The models set up, with what their vendors said of them, asked once
+    /// in the background: a plan prices a model at its vendor's own price
+    /// where the vendor gives one. (MODEL-004)
+    said: Vec<Configured>,
     /// Set by `q` while a run works: quit once it has stopped.
     quit_after_run: bool,
     /// Whether the input being acted on came as several keys at once, as
@@ -329,6 +335,7 @@ impl App {
             run: RunPane::default(),
             plan_box: None,
             models_given: None,
+            said: Vec::new(),
             quit_after_run: false,
             burst: false,
             waiting: 0,
@@ -584,6 +591,24 @@ impl App {
     }
 
     fn act_on(&mut self, events: &[Event]) {
+        // Ctrl-c stops a run at work wherever it comes among the keys: what
+        // follows an Enter is set aside, as a paste's would be, and a Ctrl-c
+        // must not be set aside with it. The other keys are acted on as
+        // they would have been, and the run stopped after them, however
+        // they end. (SAFE-005)
+        let stops = |event: &Event| {
+            matches!(event, Event::Key(key) if key.kind != KeyEventKind::Release
+                && (key.code, Chord::of(key.modifiers)) == (KeyCode::Char('c'), Chord::Ctrl))
+        };
+        if self.run.live.is_some() && events.iter().any(stops) {
+            let others: Vec<Event> = events.iter().filter(|event| !stops(event)).cloned().collect();
+            self.act_on_each(&others);
+            return self.stop_run();
+        }
+        self.act_on_each(events);
+    }
+
+    fn act_on_each(&mut self, events: &[Event]) {
         self.burst = events.iter().filter(|event| is_input(event)).count() > 1;
         for (at, event) in events.iter().enumerate() {
             self.answered = None;
@@ -1020,10 +1045,11 @@ impl App {
                     self.go_to_found(hit, pattern);
                 }
             }
-            Goal::Checked { findings } => {
+            Goal::Checked { findings, scenes } => {
                 let at = picked.value.and_then(|at| at.parse::<usize>().ok());
+                let scene = at.and_then(|at| scenes.get(at).cloned().flatten());
                 if let Some(finding) = at.and_then(|at| findings.into_iter().nth(at)) {
-                    self.go_to_finding(finding);
+                    self.go_to_finding(finding, scene);
                 }
             }
             Goal::SetValue { object, field, side } => {

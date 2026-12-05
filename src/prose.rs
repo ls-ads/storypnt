@@ -230,11 +230,21 @@ fn closing(chars: &[char], at: usize, width: usize) -> Option<usize> {
 }
 
 /// Words in a piece of prose: runs of letters or digits, with the
-/// apostrophes and hyphens inside a word kept in it.
+/// apostrophes and hyphens inside a word kept in it, and the accents.
 pub fn count_words(text: &str) -> i64 {
-    text.split(|c: char| !(c.is_alphanumeric() || c == '\'' || c == '’' || c == '-'))
+    text.split(|c: char| !(c.is_alphanumeric() || c == '\'' || c == '’' || c == '-' || is_accent(c)))
         .filter(|word| word.chars().any(char::is_alphanumeric))
         .count() as i64
+}
+
+/// Whether `c` is an accent written apart from the letter before it, as
+/// some editors and file systems write `ë`: `e`, then a combining
+/// diaeresis. It is part of the word its letter is in.
+pub fn is_accent(c: char) -> bool {
+    matches!(
+        c,
+        '\u{300}'..='\u{36F}' | '\u{1AB0}'..='\u{1AFF}' | '\u{1DC0}'..='\u{1DFF}' | '\u{20D0}'..='\u{20FF}' | '\u{FE20}'..='\u{FE2F}'
+    )
 }
 
 /// The words of a run of spans, without their markup.

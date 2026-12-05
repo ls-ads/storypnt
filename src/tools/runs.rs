@@ -5,12 +5,45 @@
 //! the story to an earlier state version.
 
 use super::Story;
-use crate::store::{ModelUse, NewRun, RunRow, StepEnd, StepRow};
+use crate::model::Id;
+use crate::store::{ModelUse, NewRun, RunBegan, RunRow, StepEnd, StepRow};
 
 impl Story {
-    /// Keep a new run, its steps all waiting, and the run running.
+    /// Keep a new run, its steps all waiting, and the run running: all of
+    /// it, or nothing, should storypnt be stopped halfway.
     pub fn start_run(&mut self, new: &NewRun<'_>) -> Result<RunRow, String> {
-        self.store.insert_run(new)
+        self.store.transaction(|store| store.insert_run(new))
+    }
+
+    /// Note where the story stands as a run first begins, to know later
+    /// what is the run's own work and what came since: the version of each
+    /// scene's prose current now, for the scenes `targets` name. (GEN-005)
+    pub fn mark_run_began(&mut self, run: i64, targets: &[Id]) -> Result<(), String> {
+        let mut scenes: Vec<(String, Option<String>)> = Vec::new();
+        for target in targets {
+            if scenes.iter().any(|(scene, _)| scene == target.as_str()) {
+                continue;
+            }
+            let current = self.prose(target)?.map(|(version, _)| version.id.0);
+            scenes.push((target.0.clone(), current));
+        }
+        self.store.mark_run_began(run, &scenes)
+    }
+
+    /// Where the story stood as run `run` first began, if storypnt noted it.
+    pub fn run_began(&self, run: i64) -> Result<Option<RunBegan>, String> {
+        self.store.run_began(run)
+    }
+
+    /// The run one of whose steps kept a version, if any did.
+    pub fn run_of_version(&self, version: &Id) -> Result<Option<i64>, String> {
+        self.store.run_of_version(version.as_str())
+    }
+
+    /// Whether `who` has offered anything about `about` in Review since
+    /// proposal `after`.
+    pub fn offered_since(&self, after: i64, who: &str, about: &str) -> Result<bool, String> {
+        self.store.proposed_since(after, who, about)
     }
 
     /// Every run, the newest first. (GEN-007)
@@ -27,9 +60,10 @@ impl Story {
         self.store.run_steps(seq)
     }
 
-    /// Record how a step ended and what it spent.
-    pub fn end_step(&self, run: i64, n: i64, end: &StepEnd<'_>) -> Result<(), String> {
-        self.store.end_step(run, n, end)
+    /// Record how a step ended and what it spent, in the step and the run
+    /// together.
+    pub fn end_step(&mut self, run: i64, n: i64, end: &StepEnd<'_>) -> Result<(), String> {
+        self.store.transaction(|store| store.end_step(run, n, end))
     }
 
     /// Set a run's state, with a note on why.
@@ -39,8 +73,9 @@ impl Story {
 
     /// Start a stopped or failed run again, with a new limit and estimate:
     /// its steps that did not finish wait once more.
-    pub fn reopen_run(&self, run: i64, limit_tokens: i64, limit_cost: i64, estimate: i64) -> Result<(), String> {
-        self.store.reopen_run(run, limit_tokens, limit_cost, estimate)
+    pub fn reopen_run(&mut self, run: i64, limit_tokens: i64, limit_cost: i64, estimate: i64) -> Result<(), String> {
+        self.store
+            .transaction(|store| store.reopen_run(run, limit_tokens, limit_cost, estimate))
     }
 
     /// What each model's versions in this story came to, for estimates

@@ -55,9 +55,13 @@ impl Format for Chat {
             .get("data")
             .and_then(Json::as_array)
             .and_then(|models| {
-                models
-                    .iter()
-                    .find(|entry| entry.get("id").and_then(Json::as_str) == Some(model.id.as_str()))
+                // Ollama lists a model with its tag, `llama3.3:latest`, and
+                // answers to the name without it.
+                let latest = format!("{}:latest", model.id);
+                models.iter().find(|entry| {
+                    let id = entry.get("id").and_then(Json::as_str);
+                    id == Some(model.id.as_str()) || id == Some(latest.as_str())
+                })
             })
             .ok_or_else(|| format!("{} lists no model \"{}\"", model.vendor, model.id))?;
         let price = |name: &str| {

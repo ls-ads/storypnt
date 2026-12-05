@@ -9,7 +9,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::draft::{Word, bare, folded, is_capitalised, name_words, words_of};
+use super::draft::{Word, bare, folded, name_words, words_of, written_as_name};
 use super::measure;
 use super::{Check, Finding};
 use crate::compile::Book;
@@ -38,7 +38,9 @@ const FEWEST_NARRATION_WORDS: usize = 200;
 /// is a finding: a thought left out of italics now and then is no mistake.
 const MOST_STRAY_I: usize = 4;
 
-const FIRST_PERSON: &[&str] = &["i", "me", "my", "mine", "myself", "i'm", "i'd", "i'll", "i've"];
+/// `mine` is left out: in narration it is a pit more often than the
+/// narrator's own, and narration in the first person says `my` as well.
+const FIRST_PERSON: &[&str] = &["i", "me", "my", "myself", "i'm", "i'd", "i'll", "i've"];
 const SECOND_PERSON: &[&str] = &[
     "you", "your", "yours", "yourself", "you're", "you'd", "you'll", "you've",
 ];
@@ -104,7 +106,8 @@ pub fn check(book: &Book, at: usize, text: &str) -> Vec<Finding> {
     };
     let story: Vec<Id> = world.story().map(|story| story.id.clone()).into_iter().collect();
     let mode = story.first().and_then(|story| world.choice(story, "pov"));
-    let narration = narration(text);
+    let blocks = prose::parse(text);
+    let narration = narration(&blocks);
     let pieces = super::draft::pieces(text);
     let mut found = Vec::new();
 
@@ -112,7 +115,7 @@ pub fn check(book: &Book, at: usize, text: &str) -> Vec<Finding> {
     if let Some(said) = tense_against(&narration, tense) {
         found.push(finding(Check::Tense, story.clone(), said, None));
     }
-    let person = Person::count(&narration);
+    let person = Person::count(&narration.concat());
     if let Some((said, place)) = person.against(mode) {
         found.push(finding(Check::Person, story.clone(), said, place));
     }
@@ -152,24 +155,40 @@ pub fn check(book: &Book, at: usize, text: &str) -> Vec<Finding> {
         }
     }
 
-    for (phrase, times) in repeated(&pieces) {
+    for (phrase, times) in repeated(&paragraphs(&blocks)) {
         let said = format!("\"{phrase}\" comes {times} times.");
         found.push(finding(Check::Repeated, Vec::new(), said, Some(phrase)));
     }
     found
 }
 
-/// The narration of a draft: each run of it between speeches, in its
-/// paragraphs. Quoted blocks and verse are documents and songs in the
-/// story, not its telling, so they are left out.
-fn narration(text: &str) -> Vec<String> {
-    let mut runs = Vec::new();
-    for block in prose::parse(text) {
+/// The narration of a draft, paragraph by paragraph: each run of it
+/// between speeches. Quoted blocks and verse are documents and songs in
+/// the story, not its telling, so they are left out.
+fn narration(blocks: &[Block]) -> Vec<Vec<String>> {
+    let mut paragraphs = Vec::new();
+    for block in blocks {
         if let Block::Paragraph(spans) = block {
-            runs.extend(narration_of(&spans));
+            let runs = narration_of(spans);
+            if !runs.is_empty() {
+                paragraphs.push(runs);
+            }
         }
     }
-    runs
+    paragraphs
+}
+
+/// The draft's own paragraphs as plain text, speech and all. Its quoted
+/// blocks and verse are left out, as from its narration: a song comes back
+/// to its refrain, as songs do.
+fn paragraphs(blocks: &[Block]) -> Vec<String> {
+    let mut found = Vec::new();
+    for block in blocks {
+        if let Block::Paragraph(spans) = block {
+            found.push(prose::plain(spans));
+        }
+    }
+    found
 }
 
 /// A paragraph's narration: what it says outside quotation marks and
@@ -225,8 +244,11 @@ fn plain_word(word: &Word) -> String {
 }
 
 /// What to say when the narration is told in the other tense from the
-/// story's: `None` when it is not, or when too little says which.
-fn tense_against(narration: &[String], tense: Option<&str>) -> Option<String> {
+/// story's: `None` when it is not, or when too little says which. A scene
+/// that opens and closes in the story's tense is told in it, whatever it
+/// tells between: a memory told in the past, in a story told in the
+/// present, is a flashback, not a slip.
+fn tense_against(narration: &[Vec<String>], tense: Option<&str>) -> Option<String> {
     let (ours, theirs, our_name, their_name) = match tense? {
         "past" => (PAST, PRESENT, "past", "present"),
         "present" => (PRESENT, PAST, "present", "past"),
@@ -234,15 +256,27 @@ fn tense_against(narration: &[String], tense: Option<&str>) -> Option<String> {
     };
     let mut ours_count = 0;
     let mut theirs_count: HashMap<&str, usize> = HashMap::new();
-    for run in narration {
-        for word in words_of(run) {
+    // For each paragraph with more words of one tense than of the other,
+    // whether that is the story's.
+    let mut leans_ours = Vec::new();
+    for paragraph in narration {
+        let (mut our_words, mut their_words) = (0, 0);
+        for word in paragraph.iter().flat_map(|run| words_of(run)) {
             let word = plain_word(&word);
             if ours.contains(&word.as_str()) {
-                ours_count += 1;
+                our_words += 1;
             } else if let Some(theirs) = theirs.iter().find(|theirs| **theirs == word) {
                 *theirs_count.entry(theirs).or_default() += 1;
+                their_words += 1;
             }
         }
+        ours_count += our_words;
+        if our_words != their_words {
+            leans_ours.push(our_words > their_words);
+        }
+    }
+    if leans_ours.first() == Some(&true) && leans_ours.last() == Some(&true) {
+        return None;
     }
     let total: usize = theirs_count.values().sum();
     if total < FEWEST_TENSE_WORDS || total <= ours_count * 2 {
@@ -363,12 +397,13 @@ fn known_by(world: &World, character: &Id) -> HashSet<String> {
     words
 }
 
-/// Whether any of `names` is written, with its capital, in the pieces.
+/// Whether any of `names` is written, with its capital, in the pieces:
+/// in capitals, as `AJ` is, too.
 fn named_in(names: &HashSet<String>, pieces: &[String]) -> bool {
     pieces.iter().any(|piece| {
         words_of(piece)
             .iter()
-            .any(|word| is_capitalised(&word.text) && names.contains(&folded(&bare(&word.text).to_lowercase())))
+            .any(|word| written_as_name(&word.text) && names.contains(&folded(&bare(&word.text).to_lowercase())))
     })
 }
 
@@ -401,7 +436,7 @@ fn speakers(cast: &HashMap<String, Id>, pieces: &[String]) -> Vec<(Id, String)> 
     for piece in pieces {
         let words = words_of(piece);
         for (n, word) in words.iter().enumerate() {
-            if !is_capitalised(&word.text) {
+            if !written_as_name(&word.text) {
                 continue;
             }
             let Some(id) = cast.get(&folded(&bare(&word.text).to_lowercase())) else {

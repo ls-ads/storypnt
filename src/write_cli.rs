@@ -18,7 +18,8 @@ use crate::tools::Story;
 /// Run `storypnt write`. `asking` says whether there is a person at a
 /// terminal to say yes.
 pub fn run(write: &Write, input: &mut dyn BufRead, out: &mut dyn std::io::Write, asking: bool) -> Result<(), String> {
-    let models = config::load()?;
+    let mut models = config::load()?;
+    harness::ask_vendors(&mut models);
     let mut story = Story::open(&write.story)?;
     let plan = plan_for(&mut story, write, &models)?;
     let shown = |error: std::io::Error| format!("cannot write to the terminal: {error}");
@@ -146,6 +147,12 @@ pub fn run(write: &Write, input: &mut dyn BufRead, out: &mut dyn std::io::Write,
 fn plan_for(story: &mut Story, write: &Write, models: &[Configured]) -> Result<Plan, String> {
     let mut plan = match harness::unfinished_run(story)? {
         Some(run) if !write.new => {
+            if harness::held_elsewhere(&write.story, run.seq) {
+                return Err(format!(
+                    "run {} is at work in another storypnt: storypnt write carries it on once that one stops, or --new starts another",
+                    run.seq
+                ));
+            }
             if !write.what.is_empty() || write.model.is_some() || write.no_extract || write.no_check {
                 let world = story.world()?;
                 let scope =

@@ -11,6 +11,21 @@ use super::Store;
 use super::rows::now;
 use super::schema::NEW_ID;
 
+/// The key in `meta` under which where run `run` began is noted.
+fn began(run: i64) -> String {
+    format!("run {run} began")
+}
+
+/// Where the story stood as a run first began.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RunBegan {
+    /// The last proposal made before it.
+    pub proposal: i64,
+    /// Each scene the run covers, by the id its steps name it by, and the
+    /// version of its prose then current, if it had prose.
+    pub scenes: Vec<(String, Option<String>)>,
+}
+
 /// A run, as the file keeps it. Money in millionths of a dollar.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RunRow {
@@ -221,6 +236,62 @@ impl Store {
         Ok(())
     }
 
+    /// Note where the story stood as run `run` first began: the version of
+    /// each of its scenes' prose then current, by the id its steps name the
+    /// scene by, and the last proposal made before it. What is newer is the
+    /// run's own work, or came while it ran; the clock, which counts
+    /// seconds, is too coarse to say. (GEN-005)
+    pub fn mark_run_began(&self, run: i64, scenes: &[(String, Option<String>)]) -> Result<(), String> {
+        let proposal: i64 = self
+            .first("SELECT COALESCE(MAX(seq), 0) FROM proposal", [], |row| row.get(0))?
+            .unwrap_or(0);
+        let mut noted = format!("proposal {proposal}");
+        for (scene, version) in scenes {
+            noted.push_str(&format!("\nscene {scene} {}", version.as_deref().unwrap_or("-")));
+        }
+        self.set_meta(&began(run), &noted)
+    }
+
+    /// Where the story stood as run `run` first began, as `mark_run_began`
+    /// noted it: the last proposal, and each scene's version.
+    pub fn run_began(&self, run: i64) -> Result<Option<RunBegan>, String> {
+        let Some(noted) = self.meta(&began(run))? else {
+            return Ok(None);
+        };
+        let mut began = RunBegan::default();
+        for line in noted.lines() {
+            let words: Vec<&str> = line.split(' ').collect();
+            match words.as_slice() {
+                ["proposal", seq] => began.proposal = seq.parse().map_err(|_| format!("run {run}: {line}"))?,
+                ["scene", scene, "-"] => began.scenes.push((scene.to_string(), None)),
+                ["scene", scene, version] => began.scenes.push((scene.to_string(), Some(version.to_string()))),
+                _ => return Err(format!("run {run}: what was noted as it began cannot be read: {line}")),
+            }
+        }
+        Ok(Some(began))
+    }
+
+    /// The run one of whose steps kept version `version`, if any did.
+    pub fn run_of_version(&self, version: &str) -> Result<Option<i64>, String> {
+        self.first(
+            "SELECT run_seq FROM run_step WHERE version_id = ?1 LIMIT 1",
+            [version],
+            |row| row.get(0),
+        )
+    }
+
+    /// Whether `who` has proposed anything about `about` since proposal
+    /// `after`.
+    pub fn proposed_since(&self, after: i64, who: &str, about: &str) -> Result<bool, String> {
+        let label = format!("{about}: ");
+        let found = self.first(
+            "SELECT seq FROM proposal WHERE seq > ?1 AND who = ?2 AND substr(label, 1, length(?3)) = ?3 LIMIT 1",
+            params![after, who, label],
+            |row| row.get::<_, i64>(0),
+        )?;
+        Ok(found.is_some())
+    }
+
     /// Set a run's state, with a note on why.
     pub fn set_run_state(&self, run: i64, state: &str, note: &str) -> Result<(), String> {
         self.run(
@@ -260,9 +331,13 @@ pub struct ModelUse {
 impl Store {
     /// What each model's versions came to, from those that say.
     pub fn model_use(&self) -> Result<Vec<ModelUse>, String> {
+        // Only drafts teach it: a revision writes a few passages, and the
+        // version it makes holds the whole scene.
         self.list(
             "SELECT name, COUNT(*), SUM(words), SUM(tokens_out) FROM version
-             WHERE writer = 'model' AND words > 0 AND tokens_out > 0 GROUP BY name ORDER BY name",
+             WHERE writer = 'model' AND words > 0 AND tokens_out > 0
+             AND id IN (SELECT version_id FROM run_step WHERE job = 'draft')
+             GROUP BY name ORDER BY name",
             [],
             |row| {
                 Ok(ModelUse {

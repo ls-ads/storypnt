@@ -10,6 +10,7 @@ use super::command::scene_numbers;
 use super::{App, Goal, View};
 use crate::check::Finding;
 use crate::compile::Book;
+use crate::model::Id;
 use crate::tui::draft::Shows;
 use crate::tui::overlay::{Pick, Picker};
 
@@ -84,14 +85,23 @@ impl App {
                 Pick::new(label, at.to_string())
             })
             .collect();
-        self.open_picker(Picker::one(title, options), Goal::Checked { findings });
+        // Each finding's scene, by its id: another program may change the
+        // book while the list is open, and move the scene in it.
+        let scenes = findings
+            .iter()
+            .map(|finding| {
+                let slot = finding.scene.and_then(|at| book.scenes().get(at));
+                slot.and_then(|slot| slot.id().cloned())
+            })
+            .collect();
+        self.open_picker(Picker::one(title, options), Goal::Checked { findings, scenes });
     }
 
-    /// Enter on a finding. A draft's opens the scene's prose, at the
-    /// words it found where it names them, which `n` then goes on to; the
-    /// plan's opens the first record it goes against, where it is put
-    /// right. The finding stays on the message line, to read beside it.
-    pub(super) fn go_to_finding(&mut self, finding: Finding) {
+    /// Enter on a finding. A draft's opens its scene's prose, at the words
+    /// it found where it names them, which `n` then goes on to; the plan's
+    /// opens the first record it goes against, where it is put right. The
+    /// finding stays on the message line, to read beside it.
+    pub(super) fn go_to_finding(&mut self, finding: Finding, scene: Option<Id>) {
         let said = format!("{}: {}", finding.check.label(), finding.text);
         if finding.check.of_the_plan() {
             let Some(record) = finding.about.iter().find(|id| self.world.contains(id)).cloned() else {
@@ -100,12 +110,6 @@ impl App {
             self.jump_to(record);
             return self.say(said);
         }
-        let scene = finding.scene.and_then(|at| {
-            Book::new(&self.world)
-                .scenes()
-                .get(at)
-                .and_then(|slot| slot.id().cloned())
-        });
         self.show_view(View::Draft);
         if !scene.is_some_and(|scene| self.draft.select(&scene)) {
             return self.say("that scene is no longer in the book");

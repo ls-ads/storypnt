@@ -17,6 +17,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use super::estimate::{self, Cache};
+use super::hold;
 use super::plan::{Action, Plan, Scope};
 use super::premise;
 use super::reading;
@@ -26,8 +27,8 @@ use crate::check;
 use crate::compile::{Book, Brief};
 use crate::config::{Configured, Job};
 use crate::model::Id;
-use crate::provider::{self, Ask, Ending, Model, Stop, Usage, prices};
-use crate::tools::{AUTHOR, ModelUse, NewRun, StepEnd, StepRow, Story, VersionRow, Written};
+use crate::provider::{self, Answer, Ask, Ending, Model, Stop, Usage, prices};
+use crate::tools::{AUTHOR, ModelUse, NewRun, RunBegan, StepEnd, StepRow, Story, VersionRow, Written};
 
 /// How often, at most, the text of an answer is passed on as it arrives:
 /// about 30 times a second, which is as often as a face redraws. (PERF-005)
@@ -110,6 +111,12 @@ pub fn start(story: &mut Story, plan: &Plan) -> Result<i64, String> {
         }
     };
     story.make_state_version(&format!("before run {run}"))?;
+    // Where the story stood as the run first began, to know later what is
+    // the run's own work and what came since. (GEN-005)
+    if plan.resumes.is_none() {
+        let targets: Vec<Id> = plan.steps.iter().map(|step| step.target.clone()).collect();
+        story.mark_run_began(run, &targets)?;
+    }
     Ok(run)
 }
 
@@ -124,15 +131,27 @@ pub fn work(
     wait: Duration,
     report: &mut dyn FnMut(Report),
 ) -> Result<(), String> {
+    // Held until the worker ends, however it ends.
+    let _held = hold::hold(path, run)?;
     let story = Story::open(path)?;
     let row = story.run_row(run)?.ok_or_else(|| format!("there is no run {run}"))?;
     let steps = story.run_steps(run)?;
+    let began = match story.run_began(run)? {
+        Some(began) => began,
+        // A run kept before storypnt noted where runs begin: nothing is
+        // taken to be its own work, or to have come since.
+        None => RunBegan {
+            proposal: i64::MAX,
+            scenes: Vec::new(),
+        },
+    };
     let mut worker = Worker {
         history: story.model_use()?,
         story,
         run,
         scope: Scope::from_key(&row.scope),
-        started: row.started,
+        began,
+        limit_hit: None,
         models,
         stop: stop.clone(),
         wait,
@@ -151,7 +170,10 @@ pub fn work(
     let mut ended: Option<(&str, String)> = None;
     for step in steps.iter().filter(|step| step.state == "waiting") {
         if stop.pulled() {
-            ended = Some(("stopped", "you stopped it".to_string()));
+            // By the run's own limit, which an answer passed as it ended,
+            // or by the author.
+            let note = worker.limit_hit.take().unwrap_or_else(|| "you stopped it".to_string());
+            ended = Some(("stopped", note));
             break;
         }
         match worker.step(step, of, report)? {
@@ -198,8 +220,13 @@ struct Worker<'m> {
     story: Story,
     run: i64,
     scope: Option<Scope>,
-    /// When the run began, to know a version this run wrote.
-    started: i64,
+    /// Where the story stood when the run first began. A version or a
+    /// proposal newer than that is the run's own work, or came while it
+    /// ran. (GEN-005)
+    began: RunBegan,
+    /// The limit an answer passed as it ended: the run stops once that
+    /// step is kept, as the answer is whole and paid for.
+    limit_hit: Option<String>,
     models: &'m [Configured],
     history: Vec<ModelUse>,
     stop: Stop,
@@ -383,26 +410,25 @@ impl Worker<'_> {
         let nothing = Usage::default();
         let target = target.clone();
         let title = title.to_string();
-        let begun = Report::Step {
+        let begun = |brief_chars: usize| Report::Step {
             n: step.n,
             of,
             title: title.clone(),
             model: step.model.clone(),
             action,
-            brief_chars: brief.text().chars().count(),
+            brief_chars,
         };
+        let briefed = brief.text().chars().count();
 
-        // Text the author wrote while a wider run was going is theirs: a run
-        // never replaces it unasked. (SAFE-002)
-        let named = matches!(self.scope, Some(Scope::Scene(_)));
-        if !named && action != Action::Keep && current.as_ref().is_some_and(|(version, _)| version.writer != "model") {
-            report(begun);
-            let note = "you have written it since the run was planned, so the run leaves it alone";
-            self.end(step.n, "skipped", note, (nothing, 0), None, report)?;
+        let scene = book.scenes()[at].scene.as_ref();
+        let version = current.as_ref().map(|(version, _)| version);
+        if let Some(note) = self.left_alone(book.world(), (&target, scene), action, version)? {
+            report(begun(briefed));
+            self.end(step.n, "skipped", &note, (nothing, 0), None, report)?;
             return Ok(Next::Go);
         }
         if action == Action::Keep {
-            report(begun);
+            report(begun(briefed));
             let kept = self.story.keep_as_built(&target)?;
             let note = "kept as it is, as built from the story as it stands";
             self.end(
@@ -416,49 +442,49 @@ impl Worker<'_> {
             return Ok(Next::Go);
         }
         // Written by this run already, before storypnt was stopped short of
-        // keeping the step's end. (GEN-005)
+        // keeping the step's end: a version by this run's model, from the
+        // brief as it stands, made since the run began, that no step keeps.
+        // What it spent is the version's. (GEN-005)
         let signature = model.signature();
         if let Some((version, _)) = &current
             && version.writer == "model"
             && version.name == signature
-            && version.made >= self.started
+            && self.made_since(&target, version)
             && version.fingerprint == brief.fingerprint()
+            && self.story.run_of_version(&version.id)?.is_none()
         {
-            report(begun);
+            report(begun(briefed));
             let note = "written before storypnt was stopped";
-            self.end(step.n, "done", note, (nothing, 0), Some(&version.id), report)?;
+            let spent = Usage {
+                input: version.tokens_in.max(0) as u64,
+                output: version.tokens_out.max(0) as u64,
+                ..nothing
+            };
+            let cost = version.cost.max(0) as u64;
+            self.end(step.n, "done", note, (spent, cost), Some(&version.id), report)?;
             return Ok(Next::Go);
         }
 
-        let (stable, varying) = brief.parts();
         let current_text = current.as_ref().map(|(_, text)| text.clone()).unwrap_or_default();
+        let kept = match (&current, action) {
+            (Some((version, _)), Action::Revise) => self.story.version_brief(&version.id)?.unwrap_or_default(),
+            _ => String::new(),
+        };
         let target_words = book.target(at).map_or(0, |target| target.words.max(0) as u64);
         let target_words = if target_words == 0 {
             estimate::SCENE_WORDS
         } else {
             target_words
         };
-        let (varying, words) = match action {
-            Action::Seam => (revise::seam_request(&varying, &current_text), revise::SEAM_WORDS),
-            Action::Revise => {
-                let kept = match &current {
-                    Some((version, _)) => self.story.version_brief(&version.id)?.unwrap_or_default(),
-                    None => String::new(),
-                };
-                let changes = brief.changes_since(&kept);
-                let words = (target_words as f64 * revise::REVISED_SHARE).ceil() as u64;
-                (revise::revise_request(&varying, &current_text, &changes), words)
-            }
-            Action::Draft | Action::Keep | Action::Extract | Action::Check | Action::Outline => (varying, target_words),
-        };
+        let (stable, varying, words) = revise::writing(action, &brief, &current_text, &kept, target_words);
         let call = Call {
             title: title.clone(),
             model: model.clone(),
+            begun: begun(stable.chars().count() + varying.chars().count()),
             stable,
             varying,
             words,
             job: Job::Draft,
-            begun,
             stream: true,
         };
         let (answer, usage, cost) = match self.call(step.n, call, report)? {
@@ -508,8 +534,17 @@ impl Worker<'_> {
             true => self.story.save_model_prose_aside(&target, &text, &written),
             false => self.story.save_model_prose(&target, &text, &written),
         };
+        // Prose that comes back as it was, as from a revision that finds
+        // nothing to change, stands for the brief as it is now: kept so, the
+        // scene is no longer stale, and the same revision is not sent and
+        // paid for again. (D-031)
+        let kept = match saved {
+            Ok(None) if !meanwhile => self.story.keep_as_built(&target),
+            _ => Ok(None),
+        };
         self.story.act_as(AUTHOR);
         let saved = saved?;
+        let kept = kept?;
 
         let world = self.story.world()?;
         let findings = check::scene(&world, at, Some(&text))
@@ -538,10 +573,64 @@ impl Worker<'_> {
             "done",
             &note,
             (usage, cost),
-            saved.as_ref().map(|row| &row.id),
+            saved.as_ref().or(kept.as_ref()).map(|row| &row.id),
             report,
         )?;
         Ok(Next::Go)
+    }
+
+    /// Why the run now leaves a scene it was to write, if it does: the
+    /// author has made it final, or written it, since; or another run has
+    /// written it since this one began. A scene the author named is
+    /// written whatever it held when they asked. (SAFE-002, GEN-005)
+    fn left_alone(
+        &self,
+        world: &crate::world::World,
+        (target, scene): (&Id, Option<&Id>),
+        action: Action,
+        current: Option<&VersionRow>,
+    ) -> Result<Option<String>, String> {
+        let named = matches!(self.scope, Some(Scope::Scene(_)));
+        if action == Action::Keep {
+            return Ok(None);
+        }
+        if !named && scene.is_some_and(|scene| world.flag(scene, "final")) {
+            return Ok(Some("you have marked it final, so the run leaves it alone".to_string()));
+        }
+        let Some(version) = current else {
+            return Ok(None);
+        };
+        let since = self.made_since(target, version);
+        if version.writer != "model" && (since || !named) {
+            let note = "you have written it since the run was planned, so the run leaves it alone";
+            return Ok(Some(note.to_string()));
+        }
+        if since
+            && let Some(other) = self.story.run_of_version(&version.id)?
+            && other != self.run
+        {
+            return Ok(Some(format!(
+                "run {other} has written it since this run began, so this run leaves it alone"
+            )));
+        }
+        Ok(None)
+    }
+
+    /// Whether `current`, the version of `target`'s prose current now, was
+    /// made since the run began: by the run, or by someone else meanwhile.
+    fn made_since(&self, target: &Id, current: &VersionRow) -> bool {
+        self.began
+            .scenes
+            .iter()
+            .find(|(scene, _)| scene == target.as_str())
+            .is_some_and(|(_, then)| then.as_deref() != Some(current.id.as_str()))
+    }
+
+    /// Whether `who` has offered changes about `about` in Review since the
+    /// run began: a reading kept before storypnt was stopped short of
+    /// keeping its step's end. (GEN-005)
+    fn offered_already(&self, who: &str, about: &str) -> Result<bool, String> {
+        self.story.offered_since(self.began.proposal, who, about)
     }
 
     /// A step that reads the scene's prose: for what it established, which
@@ -588,6 +677,13 @@ impl Worker<'_> {
             self.end(n, state, note, (nothing, 0), None, report)?;
             return Ok(Next::Go);
         };
+        let (who, about) = (format!("{}, from the drafts", model.name), format!("in \"{title}\""));
+        if action == Action::Extract && self.offered_already(&who, &about)? {
+            report(begun(0));
+            let note = "offered in Review before storypnt was stopped";
+            self.end(n, "done", note, (nothing, 0), Some(&version.id), report)?;
+            return Ok(Next::Go);
+        }
         let world = book.world();
         let (ask, words) = match action {
             Action::Extract => (reading::extract_ask(world, &brief, &prose), reading::EXTRACT_WORDS),
@@ -608,10 +704,7 @@ impl Worker<'_> {
             Called::Ended(next) => return Ok(next),
         };
         let noted = match action {
-            Action::Extract => {
-                let who = format!("{}, from the drafts", model.name);
-                self.offer(&who, &format!("in \"{title}\""), &answer)
-            }
+            Action::Extract => self.offer(&who, &about, &answer),
             _ => reading::reading(&answer).map(|read| reading::reported(book, at, &read)),
         };
         match noted {
@@ -652,6 +745,13 @@ impl Worker<'_> {
             action: Action::Outline,
             brief_chars: ask.stable.chars().count() + ask.varying.chars().count(),
         };
+        let who = format!("{}, from the premise", model.name);
+        if self.offered_already(&who, "from the premise")? {
+            report(begun);
+            let note = "offered in Review before storypnt was stopped";
+            self.end(step.n, "done", note, (nothing, 0), None, report)?;
+            return Ok(Next::Go);
+        }
         let call = Call {
             title,
             model: model.clone(),
@@ -666,7 +766,6 @@ impl Worker<'_> {
             Called::Answer { text, usage, cost } => (text, usage, cost),
             Called::Ended(next) => return Ok(next),
         };
-        let who = format!("{}, from the premise", model.name);
         match self.offer(&who, "from the premise", &answer) {
             Ok(note) => self.end(step.n, "done", &note, (usage, cost), None, report)?,
             Err(why) => {
@@ -761,15 +860,24 @@ impl Worker<'_> {
             );
             return Ok(Called::Ended(Next::End("stopped", note)));
         }
-        let most = model
-            .max_output
-            .or_else(|| prices::listed_limits(&model.id).map(|(_, most)| most))
-            .unwrap_or(MOST_OUT);
+        let most = model.most_output().unwrap_or(MOST_OUT);
+        // Never more than the limits leave room for: then a vendor that
+        // counts only at the end, as one that thinks first may, cannot write
+        // past either of them. (SAFE-004)
         let room = match self.limit_tokens {
             0 => u64::MAX,
             limit => limit.saturating_sub(spent_tokens + planned.input),
         };
-        let max_output = (planned.output * 2).max(FEWEST_OUT).min(most).min(room);
+        let paid_room = match prices {
+            Some(prices) if self.limit_cost > 0 && prices.output > 0 => {
+                let sending = Usage { output: 0, ..planned }.cost(&prices);
+                let left = self.limit_cost.saturating_sub(spent_cost + sending);
+                // A token written costs a millionth of the output price.
+                u64::try_from(u128::from(left) * 1_000_000 / u128::from(prices.output)).unwrap_or(u64::MAX)
+            }
+            _ => u64::MAX,
+        };
+        let max_output = (planned.output * 2).max(FEWEST_OUT).min(most).min(room).min(paid_room);
 
         report(call.begun);
         // The key is borrowed for this call only. (SAFE-006)
@@ -822,21 +930,10 @@ impl Worker<'_> {
             report(Report::Text(pending));
         }
         self.cached.push(cached);
-        // A call stopped part-way was still worked on, and vendors charge
-        // for that, but one that counts only at the end has said nothing of
-        // it. So once words have come, count at least what the limits
-        // counted while it ran. (SAFE-004)
-        let usage = match answer.ending {
-            Ending::Stopped if chars_written > 0 => Usage {
-                input: answer.usage.input.max(planned.input),
-                output: answer
-                    .usage
-                    .output
-                    .max(estimate::counted(ratios, chars_written as u64 / 6)),
-                ..answer.usage
-            },
-            _ => answer.usage,
-        };
+        if limit_reached.is_some() {
+            self.limit_hit = limit_reached.clone();
+        }
+        let usage = used(&answer, &planned, estimate::counted(ratios, chars_written as u64 / 6));
         let cost = prices.map_or(0, |prices| usage.cost(&prices));
 
         match answer.ending {
@@ -876,6 +973,27 @@ impl Worker<'_> {
             usage,
             cost,
         })
+    }
+}
+
+/// What a call used: the vendor's own count where it gave one. Vendors
+/// charge for work begun, though a call stopped or broken off may never say
+/// what it used, and some vendors never count at all: then at least the
+/// brief that went, as `planned` estimates it, and the `came` tokens that
+/// came back, as the limits counted them while it ran. A call that never
+/// reached the vendor, or that the vendor refused outright, used nothing.
+/// (SAFE-004)
+fn used(answer: &Answer, planned: &Usage, came: u64) -> Usage {
+    let said = answer.usage;
+    let cut_short = matches!(answer.ending, Ending::Stopped | Ending::Failed(_));
+    let said_nothing = said.input == 0 && said.output == 0;
+    if !answer.sent || !(cut_short || said_nothing) {
+        return said;
+    }
+    Usage {
+        input: said.input.max(planned.input),
+        output: said.output.max(came),
+        ..said
     }
 }
 

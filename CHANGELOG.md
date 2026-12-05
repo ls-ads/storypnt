@@ -253,7 +253,21 @@ This project follows [Semantic Versioning](https://semver.org/).
   run's note under its pane, until it has a version after all. Agents
   see the same in the outline.
 - A model is reached through the proxy the environment names
-  (`HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, and `NO_PROXY`).
+  (`HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, and `NO_PROXY`). A model on
+  this machine is always reached directly.
+- Where a vendor says what a model costs and the longest answer it gives,
+  as OpenRouter does, a plan and its limits go by that. storypnt asks when
+  it starts and before `storypnt write` plans, with no key and none of the
+  story. A price of your own in `providers.ini` comes first, and
+  storypnt's dated table is used only when neither says.
+- One storypnt at a time works a run. While one does, a file named for
+  the story and the run (`book.storypnt-run3.lock`) sits beside the
+  story, and another storypnt, or `r` in the Run view, says the run is at
+  work instead of carrying it on. The file goes when the run stops; one
+  left by a storypnt that was killed holds nothing.
+- Search, `n` included, finds a curly apostrophe or quote where you type a
+  straight one, so Enter on a finding reaches the words whichever the
+  draft uses.
 
 ### Changed
 
@@ -393,3 +407,41 @@ This project follows [Semantic Versioning](https://semver.org/).
   change while it is shown, in under a tenth of a second rather than half
   a second: the impacts of an event and the knowledge of a fact are found
   from an index instead of by reading every one in the story.
+- A model's server that answers with a redirect is not followed, so a key
+  never goes to another host. A name and password written into a model's
+  address are never kept in the story or shown in a plan, and `storypnt
+  config` refuses an address that holds them, as it refuses a key.
+- An answer that breaks off, and a call stopped before any of its answer
+  came, count what they are thought to have cost, never nothing. A call
+  is never allowed to write more than the money left in the run's limit
+  pays for, so a vendor that counts its tokens only at the end cannot
+  take a run past it. A limit crossed by the last piece of an answer is
+  reported as the limit, not as stopped by you. A vendor that sends only
+  keep-alives cannot hold a call open: five minutes without text ends it.
+- `providers.ini` reads a comment after a model's heading, a file that
+  starts with a byte order mark, and long or non-ASCII model ids as they
+  are meant, and removing a model leaves the comment above the next one.
+  A `key_command` with quotes gives the right key on Windows, and `config
+  check` finds an Ollama model named without its tag.
+- Carrying on a run leaves alone a scene you have written, or another run
+  has drafted, since it began, and one marked final unless the run names
+  it. A draft kept just before storypnt was killed is counted, not sent
+  for again, and a reading already offered in Review is not offered
+  twice. A scene asked for again is drafted again, even within the same
+  second.
+- The plan counts all the text a revision or a seam sends, and a long
+  scene's revision may write as much as its plan expects. A revision that
+  changes nothing leaves its scene current, so the next rebuild does not
+  pay for it again, and revisions no longer teach the estimate that a
+  model writes less than it does.
+- `Ctrl-c` stops a run even when it arrives with an Enter. `m` in the plan
+  keeps the steps you left out or changed, and a reason the run cannot
+  start goes when you leave out the step it is about. Enter in `:checks`
+  goes to the right scene after the book changes under the list.
+- The checks no longer read the "mine" of a pit as the narrator speaking,
+  the refrain of a song set as verse as a phrase the draft keeps using, a
+  point-of-view character written in capitals, such as AJ, as never
+  named, a flashback told in the past in a book told in the present as
+  the wrong tense, or a name written with its accent as a separate mark
+  as unknown to the story. Word counts take such an accent as part of its
+  word.

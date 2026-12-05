@@ -6,15 +6,17 @@
 //! The names and the strong language are read as English: a story whose
 //! spelling names another language is not checked for them. Pure.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 
+use super::accents::composed;
 use super::measure::{measure, median};
 use super::telling;
 use super::words::{NOT_NAMES, strong};
 use super::{Check, Finding};
 use crate::compile::{Book, Spread};
 use crate::model::Id;
-use crate::prose::{self, Block};
+use crate::prose::{self, Block, is_accent};
 use crate::world::{World, thousands};
 
 /// How far a scene may run from its word target, in percent either way,
@@ -293,7 +295,8 @@ pub(super) fn words_of(piece: &str) -> Vec<Word> {
         let inside = (APOSTROPHES.contains(&c) || c == '-')
             && !current.is_empty()
             && chars.get(n + 1).is_some_and(|(_, next)| next.is_alphanumeric());
-        if c.is_alphanumeric() || inside {
+        // An accent written apart from its letter is part of its word.
+        if c.is_alphanumeric() || inside || (is_accent(c) && !current.is_empty()) {
             if current.is_empty() {
                 start = at;
                 if !words.is_empty() {
@@ -327,6 +330,14 @@ pub(super) fn words_of(piece: &str) -> Vec<Word> {
     words
 }
 
+/// Whether a word is written as a name the story knows may be: a capital
+/// first, all in capitals too, as `AJ`. A letter alone is a word, as `I`
+/// and `A` are, and not a name.
+pub(super) fn written_as_name(word: &str) -> bool {
+    let mut letters = word.chars().filter(|c| c.is_alphabetic());
+    letters.next().is_some_and(char::is_uppercase) && letters.next().is_some()
+}
+
 /// Whether a word is written with a capital and is not all capitals,
 /// which is shouting or an abbreviation rather than a name.
 pub(super) fn is_capitalised(word: &str) -> bool {
@@ -354,7 +365,7 @@ pub(super) fn bare(word: &str) -> String {
 /// The words of a name or a text, lower case, bare and folded, for
 /// knowing a name when it is met; a hyphened name gives each of its parts.
 pub(super) fn name_words(text: &str) -> Vec<String> {
-    text.split(|c: char| !(c.is_alphanumeric() || APOSTROPHES.contains(&c)))
+    text.split(|c: char| !(c.is_alphanumeric() || APOSTROPHES.contains(&c) || is_accent(c)))
         .filter(|word| !word.is_empty())
         .map(|word| folded(&bare(word).to_lowercase()))
         .collect()
@@ -364,9 +375,14 @@ pub(super) fn name_words(text: &str) -> Vec<String> {
 /// and the letter apostrophe some keyboards give.
 const APOSTROPHES: [char; 3] = ['\'', '’', 'ʼ'];
 
-/// `text` with every apostrophe made the straight one.
+/// `text` as words are compared: every apostrophe the straight one, and
+/// every letter written with its accent apart the one letter they make.
 pub(super) fn folded(text: &str) -> String {
-    text.replace(APOSTROPHES, "'")
+    let straight = text.replace(APOSTROPHES, "'");
+    match composed(&straight) {
+        Cow::Borrowed(_) => straight,
+        Cow::Owned(made) => made,
+    }
 }
 
 /// How often `phrase` comes in `text` as words of its own, not inside

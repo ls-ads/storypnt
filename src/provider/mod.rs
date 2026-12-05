@@ -25,6 +25,7 @@
 //! Nothing here ever sends a request a second time by itself: a call that
 //! failed may already be running, and charging, at the vendor.
 
+pub mod address;
 mod anthropic;
 mod chat;
 mod gemini;
@@ -35,7 +36,7 @@ mod responses;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::Value as Json;
 
@@ -48,9 +49,12 @@ pub use prices::{Prices, Source};
 /// head it only wakes the worker, which reads on. (D-026)
 pub const WAIT: Duration = Duration::from_secs(60);
 
-/// How many waits in a row with nothing arriving before a call is given
-/// up: five minutes of silence, at `WAIT`.
+/// How many `WAIT`s may pass with nothing arriving but signs of life
+/// before a call is given up: five minutes, at `WAIT`.
 const SILENT_WAITS: u32 = 5;
+
+/// Why a call that was given up for quiet ended.
+const QUIET: &str = "the vendor sent nothing for five minutes";
 
 /// A wire format: which of the four a model is reached through.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,6 +148,9 @@ pub struct Model {
     pub prices: Option<Prices>,
     pub context: Option<u64>,
     pub max_output: Option<u64>,
+    /// What the vendor says of the model, once storypnt has asked it
+    /// (`harness::ask_vendors`): its prices and limits. Nothing till then.
+    pub said: About,
 }
 
 impl Model {
@@ -155,22 +162,32 @@ impl Model {
     /// Whether it runs on this machine, where nothing leaves it and
     /// nothing is paid for.
     pub fn is_local(&self) -> bool {
-        let rest = self.url.split_once("://").map_or(self.url.as_str(), |(_, rest)| rest);
-        let host = rest.split(['/', ':']).next().unwrap_or("");
-        matches!(host, "localhost" | "127.0.0.1" | "[::1]") || host.ends_with(".localhost")
+        address::is_local(&self.url)
     }
 
     /// What it charges, and where that figure comes from: the author's own,
-    /// else storypnt's dated table, else nothing for a model on this
-    /// machine. `None` when nobody knows. (MODEL-004)
+    /// else the vendor's where it has said, else storypnt's dated table,
+    /// else nothing for a model on this machine. `None` when nobody knows.
+    /// (MODEL-004)
     pub fn price(&self) -> Option<(Prices, Source)> {
         if let Some(prices) = self.prices {
             return Some((prices, Source::Author));
+        }
+        if let Some(prices) = self.said.prices {
+            return Some((prices, Source::Vendor));
         }
         if let Some(prices) = prices::listed(&self.id) {
             return Some((prices, Source::Table));
         }
         self.is_local().then_some((Prices::FREE, Source::Local))
+    }
+
+    /// The most it may write in one answer: the author's figure, else the
+    /// vendor's, else storypnt's table. (MODEL-004)
+    pub fn most_output(&self) -> Option<u64> {
+        self.max_output
+            .or(self.said.max_output)
+            .or_else(|| prices::listed_limits(&self.id).map(|(_, most)| most))
     }
 }
 
@@ -250,6 +267,12 @@ pub struct Answer {
     pub text: String,
     pub usage: Usage,
     pub ending: Ending,
+    /// Whether the request reached the vendor, as far as can be told: the
+    /// answer began, or the call broke off after it was sent and before any
+    /// reply. Vendors charge for work begun, though a call stopped or
+    /// broken off may never say what it used. A call refused outright, or
+    /// never connected, was not worked on.
+    pub sent: bool,
 }
 
 /// The way to stop a call from another thread. Pulling it shuts the
@@ -378,23 +401,25 @@ pub fn call(
     let mut got = Got::default();
     let failed = |message: String, before_answer: bool| Ending::Failed(Failure { message, before_answer });
 
-    let agent = http::agent(wait);
+    let agent = http::agent(wait, model.is_local());
     if !stop.hold(&agent) {
         return Answer {
             text: String::new(),
             usage: Usage::default(),
             ending: Ending::Stopped,
+            sent: false,
         };
     }
     let opened = http::open(&agent, &request, model);
     let mut stream = match opened {
         Ok(stream) => stream,
-        Err(_) if stop.pulled() => {
+        Err(error) if stop.pulled() => {
             stop.let_go();
             return Answer {
                 text: String::new(),
                 usage: Usage::default(),
                 ending: Ending::Stopped,
+                sent: error.before_answer,
             };
         }
         Err(error) => {
@@ -404,18 +429,28 @@ pub fn call(
                 text: String::new(),
                 usage: Usage::default(),
                 ending: failed(error.message, before_answer),
+                sent: before_answer,
             };
         }
     };
 
-    let mut silent = 0;
+    // When something last came that was more than a sign of life: a
+    // vendor may keep the line open with comments or pings while nothing is
+    // written, and a call left to itself must still end. (SAFE-005)
+    let mut heard = Instant::now();
+    let quiet_too_long = |heard: Instant| heard.elapsed() >= wait * SILENT_WAITS;
     let ending = loop {
         if stop.pulled() {
             break Ending::Stopped;
         }
         match stream.next() {
+            http::Next::Event(event) if event.event.as_deref() == Some("ping") => {
+                if quiet_too_long(heard) {
+                    break failed(QUIET.to_string(), false);
+                }
+            }
             http::Next::Event(event) => {
-                silent = 0;
+                heard = Instant::now();
                 let before = got.text.len();
                 if let Err(message) = reader.event(&event, &mut got) {
                     break failed(message, false);
@@ -431,11 +466,9 @@ pub fn call(
                     break got.end.take().unwrap_or(Ending::Finished);
                 }
             }
-            http::Next::Alive => silent = 0,
-            http::Next::Waited => {
-                silent += 1;
-                if silent >= SILENT_WAITS {
-                    break failed("the vendor sent nothing for five minutes".to_string(), false);
+            http::Next::Alive | http::Next::Waited => {
+                if quiet_too_long(heard) {
+                    break failed(QUIET.to_string(), false);
                 }
             }
             http::Next::End => {
@@ -456,6 +489,7 @@ pub fn call(
         text: got.text,
         usage: got.usage,
         ending,
+        sent: true,
     }
 }
 
@@ -466,7 +500,7 @@ pub fn about(model: &Model, key: Option<&Key>, wait: Duration) -> Result<About, 
     let Some(request) = format.about(model, key) else {
         return Ok(About::default());
     };
-    let agent = http::agent(wait);
+    let agent = http::agent(wait, model.is_local());
     let reply = http::fetch(&agent, &request, model)?;
     format.read_about(model, &reply)
 }
@@ -506,6 +540,7 @@ mod tests {
             prices: None,
             context: None,
             max_output: None,
+            said: About::default(),
         }
     }
 

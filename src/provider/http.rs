@@ -4,7 +4,12 @@
 //! Certificates are checked against the operating system's own trust store
 //! on every platform (DIST-003), and the usual proxy variables are honoured
 //! (`ALL_PROXY`, `HTTPS_PROXY`, `NO_PROXY`; DIST-005): ureq reads them
-//! itself.
+//! itself, for every model but one on this machine, which no proxy is
+//! asked to carry.
+//!
+//! No redirect is followed. A vendor's address that sends the call on
+//! elsewhere is reported, so neither the brief nor the key goes to a host
+//! the author did not name. (SAFE-006, SAFE-007)
 
 use std::io::Read;
 use std::sync::Once;
@@ -14,7 +19,7 @@ use serde_json::Value as Json;
 use ureq::tls::{RootCerts, TlsConfig};
 use ureq::{Agent, BodyReader};
 
-use super::{Model, Request, Sse};
+use super::{Model, Request, Sse, address};
 
 /// How long finding the vendor and connecting to it may take.
 const CONNECT: Duration = Duration::from_secs(30);
@@ -23,14 +28,19 @@ const CONNECT: Duration = Duration::from_secs(30);
 const ERROR_TEXT: usize = 300;
 
 /// An agent for one call: its own, so that shutting it down stops that
-/// call and no other (D-026).
-pub(super) fn agent(wait: Duration) -> Agent {
+/// call and no other (D-026). `local` is a model on this machine, whose
+/// calls go straight to it: a proxy would carry text the plan said stays
+/// here. (SAFE-003)
+pub(super) fn agent(wait: Duration, local: bool) -> Agent {
     use_ring();
     let tls = TlsConfig::builder().root_certs(RootCerts::PlatformVerifier).build();
-    Agent::config_builder()
+    let builder = Agent::config_builder();
+    let builder = if local { builder.proxy(None) } else { builder };
+    builder
         .tls_config(tls)
         // A vendor's error is a reply to read, not a failure to connect.
         .http_status_as_error(false)
+        .max_redirects(0)
         .timeout_connect(Some(CONNECT))
         .timeout_per_read(Some(wait))
         .user_agent(concat!("storypnt/", env!("CARGO_PKG_VERSION")))
@@ -75,6 +85,12 @@ pub(super) fn open(agent: &Agent, request: &Request, model: &Model) -> Result<St
         before_answer: may_have_arrived(&error),
     })?;
     let status = response.status().as_u16();
+    if (300..400).contains(&status) {
+        return Err(Unopened {
+            message: moved(&response, model),
+            before_answer: false,
+        });
+    }
     if status >= 400 {
         let text = response.into_body().read_to_string().unwrap_or_default();
         return Err(Unopened {
@@ -96,6 +112,9 @@ pub(super) fn fetch(agent: &Agent, request: &Request, model: &Model) -> Result<J
     }
     let response = builder.call().map_err(|error| unreachable(&error, model))?;
     let status = response.status().as_u16();
+    if (300..400).contains(&status) {
+        return Err(moved(&response, model));
+    }
     let text = response
         .into_body()
         .read_to_string()
@@ -217,6 +236,26 @@ fn unreachable(error: &ureq::Error, model: &Model) -> String {
     }
 }
 
+/// A reply that sends the call on to another address, which storypnt does
+/// not follow.
+fn moved(response: &ureq::http::Response<ureq::Body>, model: &Model) -> String {
+    let to = response
+        .headers()
+        .get("location")
+        .and_then(|value| value.to_str().ok())
+        .map(address::shown);
+    match to {
+        Some(to) => format!(
+            "{} sends the call on to {to}; storypnt follows no redirect, so nothing went there: if that is where the model is, set its url to it",
+            address::host(&model.url)
+        ),
+        None => format!(
+            "{} sends the call on elsewhere; storypnt follows no redirect",
+            address::host(&model.url)
+        ),
+    }
+}
+
 /// A vendor's refusal of the request itself, in plain words.
 fn refused(status: u16, text: &str, model: &Model) -> String {
     let said = said(text);
@@ -228,7 +267,8 @@ fn refused(status: u16, text: &str, model: &Model) -> String {
         403 => format!("the key may not use {}", model.id),
         404 => format!(
             "{vendor} has no model \"{}\", or nothing answers at {}",
-            model.id, model.url
+            model.id,
+            address::shown(&model.url)
         ),
         408 | 504 => format!("{vendor} took too long"),
         413 => format!("the brief is too long for {vendor}"),
@@ -263,8 +303,7 @@ pub(super) fn said(text: &str) -> Option<String> {
 
 /// The host a URL names, to say where a connection failed.
 fn host(url: &str) -> &str {
-    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
-    rest.split('/').next().unwrap_or(rest)
+    address::host(url)
 }
 
 #[cfg(test)]

@@ -3,7 +3,9 @@
 //!
 //! `/` looks through the pane in focus; `:find` looks everywhere and lists
 //! what it finds. Both match alike: case is ignored unless what is looked
-//! for has a capital letter in it, as with vim's `smartcase`.
+//! for has a capital letter in it, as with vim's `smartcase`; and a curly
+//! quote matches a straight one, as a model writes `’` where the author
+//! types `'`.
 //!
 //! Prose is searched as it reads, not as it is kept: the lines of a
 //! paragraph run together and its emphasis marks are gone, so a phrase
@@ -172,20 +174,16 @@ impl Needle {
             return None;
         }
         let exact = pattern.chars().any(char::is_uppercase);
-        let text = if exact {
-            pattern.to_string()
-        } else {
-            pattern.to_lowercase()
-        };
+        let text = folded(pattern, exact);
         Some(Needle { text, exact })
     }
 
     /// `text` as this needle compares it.
     fn fold<'a>(&self, text: &'a str) -> Cow<'a, str> {
-        if self.exact {
+        if self.exact && !text.chars().any(|c| straight(c) != c) {
             Cow::Borrowed(text)
         } else {
-            Cow::Owned(text.to_lowercase())
+            Cow::Owned(folded(text, self.exact))
         }
     }
 
@@ -206,19 +204,44 @@ impl Needle {
     }
 }
 
-/// The place in `text` that `at`, a place in its lower-case form, stands
-/// for. Lower case can be longer or shorter than the letters it comes
-/// from, so the two are walked together.
-fn unfolded(text: &str, at: usize, exact: bool) -> usize {
-    if exact {
-        return at;
+/// `text` as a search compares it: its curly quotes straight, and in
+/// lower case unless case counts.
+fn folded(text: &str, exact: bool) -> String {
+    let mut folded = String::with_capacity(text.len());
+    for c in text.chars().map(straight) {
+        if exact {
+            folded.push(c);
+        } else {
+            folded.extend(c.to_lowercase());
+        }
     }
+    folded
+}
+
+/// A curly quote as the straight one it stands for; any other character
+/// as it is.
+fn straight(c: char) -> char {
+    match c {
+        '\u{2018}' | '\u{2019}' | '\u{201B}' | '\u{02BC}' => '\'',
+        '\u{201C}' | '\u{201D}' | '\u{201F}' => '"',
+        other => other,
+    }
+}
+
+/// The place in `text` that `at`, a place in its folded form, stands for.
+/// A letter folded can be longer or shorter than the letter it comes
+/// from, and so can a quote, so the two are walked together.
+fn unfolded(text: &str, at: usize, exact: bool) -> usize {
     let mut folded = 0;
     for (place, c) in text.char_indices() {
         if folded >= at {
             return place;
         }
-        folded += c.to_lowercase().map(char::len_utf8).sum::<usize>();
+        let c = straight(c);
+        folded += match exact {
+            true => c.len_utf8(),
+            false => c.to_lowercase().map(char::len_utf8).sum::<usize>(),
+        };
     }
     text.len()
 }

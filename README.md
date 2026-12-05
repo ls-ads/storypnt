@@ -245,7 +245,10 @@ kept, and built around.
 
 Before anything is sent, `write` lists each scene it will draft, the model
 and who sells it, how much text goes and what it should cost, and waits
-for `y`. A run stops at its limit, half as much again as the estimate
+for `y`. The cost is reckoned at your own price for the model if
+`providers.ini` gives one, else at the vendor's where the vendor says it,
+as OpenRouter does, else at storypnt's own dated table, which is shown as
+an estimate. A run stops at its limit, half as much again as the estimate
 unless `--limit` (dollars) or `--limit-tokens` says otherwise. Each scene
 is kept as it is written, as a new version marked with the model that
 wrote it, so a run that is stopped or killed carries on where it was the

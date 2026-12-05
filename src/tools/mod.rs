@@ -35,7 +35,7 @@ use crate::store::{ObjectRow, Store};
 use crate::world::{Object, World};
 
 pub use crate::history::{Branch, Receipt, Touched};
-pub use crate::store::{DraftRow, ModelUse, NewRun, RunRow, StepEnd, StepRow, VersionRow};
+pub use crate::store::{DraftRow, ModelUse, NewRun, RunBegan, RunRow, StepEnd, StepRow, VersionRow};
 pub use check::Checked;
 pub use compare::{DraftsCompared, SceneCompared};
 pub use define::DefinitionTarget;

@@ -157,6 +157,35 @@ impl PlanBox {
             .collect();
     }
 
+    /// Make the choices the author made in `earlier`, a plan of the same
+    /// run before it was planned again with another model: each step left
+    /// out, or given another action, is so here too, matched by its scene
+    /// and whether it writes or which reading it is. Gives back whether any
+    /// was, and so whether the plan is to be estimated again. (GEN-013)
+    pub fn keep_choices_of(&mut self, earlier: &PlanBox) -> bool {
+        let mut changed = false;
+        for at in 0..self.planned.len() {
+            let step = &self.planned[at];
+            let same = (0..earlier.planned.len()).find(|then| {
+                let was = &earlier.planned[*then];
+                was.target == step.target
+                    && match step.action.reads() {
+                        true => was.action == step.action,
+                        false => !was.action.reads(),
+                    }
+            });
+            if let Some(then) = same
+                && earlier.fates[then] != Some(earlier.planned[then].action)
+            {
+                self.fates[at] = earlier.fates[then];
+                changed = true;
+            }
+        }
+        self.cursor = earlier.cursor.min(self.planned.len().saturating_sub(1));
+        self.refit();
+        changed
+    }
+
     /// The next of the models set up, for the run to use where a scene
     /// names none; `None` when there is no other, or the run is carried on.
     pub fn next_model(&self) -> Option<String> {
