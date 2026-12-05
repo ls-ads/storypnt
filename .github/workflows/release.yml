@@ -43,13 +43,15 @@ jobs:
             os: ubuntu-24.04-arm
           - target: macos-arm64
             os: macos-latest
-            # Since Xcode 15, Apple's linker works the program's UUID out
-            # partly from where it was built, so two builds in different
-            # folders differ in those 16 bytes alone. -reproducible stops it.
-            rustflags: -C link-arg=-Wl,-reproducible
+            # Apple's linker writes a debug map naming each object file by
+            # its path in the build folder, and works the program's UUID out
+            # from what it writes, map and all. strip takes the map out
+            # later but leaves the UUID, so two builds in different folders
+            # would differ in it alone. -S leaves the map out to begin with.
+            rustflags: -C link-arg=-Wl,-S
           - target: macos-x86_64
             os: macos-15-intel
-            rustflags: -C link-arg=-Wl,-reproducible
+            rustflags: -C link-arg=-Wl,-S
           - target: windows-x86_64
             os: windows-latest
             exe: .exe
