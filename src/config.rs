@@ -12,17 +12,23 @@
 //! api = compatible
 //! model = llama3.3
 //! url = http://localhost:11434/v1
+//!
+//! [gemini]
+//! api = agent
+//! command = gemini --acp
 //! ```
 //!
 //! A key is never kept here (SAFE-006): a section names the environment
 //! variable that holds it (`key_env`) or a command that prints it
 //! (`key_command`), and anything that looks like a key itself is refused.
+//! An agent program (`api = agent`) takes no key at all: it is signed in
+//! already, in its own way, and `command` says how to start it.
 
 use std::path::PathBuf;
 
 use crate::folders;
 use crate::provider::prices::{self, Prices};
-use crate::provider::{About, KeySource, Model, Wire, address};
+use crate::provider::{About, KeySource, Model, Wire, address, program_name};
 
 /// The file's name in the config folder.
 pub const FILE: &str = "providers.ini";
@@ -32,6 +38,7 @@ pub const SETTINGS: &[&str] = &[
     "api",
     "model",
     "url",
+    "command",
     "vendor",
     "key_env",
     "key_command",
@@ -197,16 +204,42 @@ pub fn model(section: &Section) -> Result<Configured, String> {
             ));
         }
     }
-    let api = section
-        .get("api")
-        .ok_or(format!("[{name}] needs api = anthropic, openai, compatible or gemini"))?;
-    let wire = Wire::from_name(api).ok_or(format!(
-        "[{name}]: api is anthropic, openai, compatible or gemini, not {api}"
+    let api = section.get("api").ok_or(format!(
+        "[{name}] needs api = anthropic, openai, compatible, gemini or agent"
     ))?;
-    let id = section
-        .get("model")
-        .ok_or(format!("[{name}] needs model = the vendor's name for the model"))?;
+    let wire = Wire::from_name(api).ok_or(format!(
+        "[{name}]: api is anthropic, openai, compatible, gemini or agent, not {api}"
+    ))?;
+    let command = section.get("command").unwrap_or_default().to_string();
+    if wire == Wire::Agent {
+        if command.is_empty() {
+            return Err(format!(
+                "[{name}] needs command = what starts the agent program speaking the Agent Client Protocol, such as gemini --acp"
+            ));
+        }
+        if section.get("key_env").is_some() || section.get("key_command").is_some() {
+            return Err(format!(
+                "[{name}]: an agent program is signed in in its own way, so it takes no key_env or key_command"
+            ));
+        }
+        if section.get("url").is_some() {
+            return Err(format!(
+                "[{name}]: an agent program has no url; command says how to start it"
+            ));
+        }
+    } else if !command.is_empty() {
+        return Err(format!(
+            "[{name}]: command is for api = agent; this model is reached at its url"
+        ));
+    }
+    let id = match (section.get("model"), wire) {
+        (Some(id), _) => id.to_string(),
+        // The program chooses its own model: it is named for the program.
+        (None, Wire::Agent) => program_name(&command),
+        (None, _) => return Err(format!("[{name}] needs model = the vendor's name for the model")),
+    };
     let url = match (section.get("url"), wire.default_url()) {
+        _ if wire == Wire::Agent => String::new(),
         (Some(url), _) => url.trim_end_matches('/').to_string(),
         (None, Some(url)) => url.to_string(),
         (None, None) => {
@@ -215,7 +248,7 @@ pub fn model(section: &Section) -> Result<Configured, String> {
             ));
         }
     };
-    if !(url.starts_with("https://") || url.starts_with("http://")) {
+    if wire != Wire::Agent && !(url.starts_with("https://") || url.starts_with("http://")) {
         return Err(format!("[{name}]: url starts with https:// or http://"));
     }
     let key = match (section.get("key_env"), section.get("key_command")) {
@@ -234,10 +267,10 @@ pub fn model(section: &Section) -> Result<Configured, String> {
             None => KeySource::None,
         },
     };
-    let vendor = section
-        .get("vendor")
-        .map(str::to_string)
-        .unwrap_or_else(|| vendor_of(wire, &url));
+    let vendor = section.get("vendor").map(str::to_string).unwrap_or_else(|| match wire {
+        Wire::Agent => vendor_of_program(&command),
+        _ => vendor_of(wire, &url),
+    });
     let money = |key: &str| -> Result<Option<u64>, String> {
         section
             .get(key)
@@ -299,8 +332,9 @@ pub fn model(section: &Section) -> Result<Configured, String> {
         model: Model {
             name: name.clone(),
             wire,
-            id: id.to_string(),
+            id,
             url,
+            command,
             vendor,
             key,
             prices,
@@ -374,6 +408,24 @@ fn vendor_of(wire: Wire, url: &str) -> String {
     match listening {
         Some(server) if address::is_local(url) => server.to_string(),
         _ => address::host(url).to_string(),
+    }
+}
+
+/// Who makes an agent program, from the program a command starts, for
+/// the record each version keeps (TEXT-003). A program storypnt does not
+/// know is named for itself; `vendor` in its section can say better.
+fn vendor_of_program(command: &str) -> String {
+    let program = program_name(command);
+    let known = [
+        ("claude", "Anthropic"),
+        ("gemini", "Google"),
+        ("codex", "OpenAI"),
+        ("copilot", "GitHub"),
+    ];
+    let lower = program.to_ascii_lowercase();
+    match known.iter().find(|(start, _)| lower.starts_with(start)) {
+        Some((_, vendor)) => vendor.to_string(),
+        None => program,
     }
 }
 
@@ -539,6 +591,47 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(command.model.key, KeySource::Command("op read op://x/y".to_string()));
+    }
+
+    #[test]
+    fn an_agent_program_needs_its_command_and_no_key() {
+        let gemini = model(&section("sub", &[("api", "agent"), ("command", "gemini --acp")])).unwrap();
+        assert_eq!(gemini.model.wire, Wire::Agent);
+        assert_eq!(gemini.model.command, "gemini --acp");
+        assert_eq!(gemini.model.signature(), "gemini (Google)");
+        assert_eq!(gemini.model.key, KeySource::None);
+        assert_eq!(
+            gemini.model.price(),
+            Some((Prices::FREE, crate::provider::Source::Subscription))
+        );
+        let named = model(&section(
+            "claude",
+            &[
+                ("api", "agent"),
+                ("command", "npx @agentclientprotocol/claude-agent-acp"),
+                ("model", "claude-opus-5-5"),
+            ],
+        ))
+        .unwrap();
+        assert_eq!(named.model.signature(), "claude-opus-5-5 (Anthropic)");
+        let missing = model(&section("sub", &[("api", "agent")])).unwrap_err();
+        assert!(missing.contains("needs command"), "{missing}");
+        let keyed = model(&section(
+            "sub",
+            &[
+                ("api", "agent"),
+                ("command", "gemini --acp"),
+                ("key_env", "GEMINI_API_KEY"),
+            ],
+        ))
+        .unwrap_err();
+        assert!(keyed.contains("takes no key_env"), "{keyed}");
+        let stray = model(&section(
+            "opus",
+            &[("api", "anthropic"), ("model", "m"), ("command", "claude")],
+        ))
+        .unwrap_err();
+        assert!(stray.contains("command is for api = agent"), "{stray}");
     }
 
     #[test]

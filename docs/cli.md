@@ -238,7 +238,7 @@ keeps it nowhere. [models.md](models.md) says more.
 | `storypnt config add` NAME [FLAGS] | Add a model, or change one. At a terminal it asks for what the flags leave out. |
 | `storypnt config list` | List the models. |
 | `storypnt config show` NAME | Print one model's section. |
-| `storypnt config check` [NAME] | Check `providers.ini`. With a name, ask the vendor about the model: that sends no story, and costs nothing. |
+| `storypnt config check` [NAME] | Check `providers.ini`. With a name, ask the vendor about the model, or start an agent program to see that it is signed in: neither sends any story, and neither costs anything. |
 | `storypnt config edit` | Open `providers.ini` in `$VISUAL` or `$EDITOR`, then check it. |
 | `storypnt config remove` NAME | Remove a model. |
 | `storypnt config path` | Print where `providers.ini` is. |
@@ -249,9 +249,10 @@ keeps it nowhere. [models.md](models.md) says more.
 
 | Flag | What it does |
 |---|---|
-| `--api` API | How the vendor is spoken to: `anthropic`, `openai`, `compatible` (Chat Completions, spoken by most other vendors and by local servers) or `gemini`. |
+| `--api` API | How the vendor is spoken to: `anthropic`, `openai`, `compatible` (Chat Completions, spoken by most other vendors and by local servers), `gemini`, or `agent`: a vendor's own agent program, which drafts on your subscription. |
 | `--model` ID | The vendor's name for the model, such as `claude-opus-5-5`. |
 | `--url` URL | Where the model answers. Needed for `compatible`, such as `http://localhost:11434/v1`. |
+| `--command` CMD | For `agent`, the command that starts the program speaking the Agent Client Protocol, such as `codex-acp`; [models.md](models.md#subscriptions) gives others. The program starts in an empty folder of its own, every tool it asks for is refused, and it takes no key: sign in with the program itself. |
 | `--vendor` NAME | Who sells it, kept with each version it writes. Otherwise it is taken from the api or the url. |
 | `--key-env` VAR | The environment variable that holds the key, if not the vendor's usual one. |
 | `--key-command` CMD | A command that prints the key, such as a password manager's. |
@@ -272,6 +273,7 @@ money.
 ```sh
 storypnt config add opus --api anthropic --model claude-opus-5-5
 storypnt config add local --api compatible --model llama3.3 --url http://localhost:11434/v1
+storypnt config add codex --api agent --command codex-acp
 storypnt config check opus
 ```
 
@@ -383,7 +385,7 @@ storypnt may also make these beside a story called `tides.storypnt`:
 | Variable | What it does |
 |---|---|
 | `VISUAL`, `EDITOR` | The editor scenes and definitions open in, in that order. Without either, `vi`, or `notepad` on Windows. `storypnt config edit` needs one of them set. |
-| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` | The usual place of each vendor's key, unless a model's `key_env` or `key_command` says otherwise. |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` | The usual place of each vendor's key, unless a model's `key_env` or `key_command` says otherwise. These three and `GOOGLE_API_KEY` are taken out of the environment of an agent program, so that it drafts on your sign-in and bills no key by the token. |
 | `ALL_PROXY`, `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | The proxy for calls to a hosted model: the first of the first three that is set, for every call, and `NO_PROXY` for hosts reached directly. Each may be in lower case. A model on this machine is never called through one. |
 | `NO_COLOR` | When set and not empty, no colour. |
 | `TERM`, `COLORTERM` | How many colours the terminal can show; each theme steps down to fit. `TERM=dumb` means no colour. |

@@ -344,6 +344,16 @@ This project follows [Semantic Versioning](https://semver.org/).
   page, and comes with SHA-256 checksums and a provenance attestation. The
   Windows programs are signed once a signing account is set up, and a
   final release cannot be published without it.
+- Subscriptions: a model can be a vendor's own agent program, set up with
+  `api = agent` and the `command` that starts it, so that a Claude,
+  ChatGPT, Gemini or Copilot subscription drafts where its vendor allows
+  it. storypnt talks with the program in the Agent Client Protocol, gives
+  it an empty folder of its own to work in and no tools, refuses every tool
+  it asks for and keeps the vendors' API keys out of its environment. Each
+  step's note names the tools it was refused and any it used without
+  asking. `config check` starts the program and sees that it is signed in,
+  and a missing API key names the program that drafts on the vendor's
+  subscription instead.
 - Documentation, as Markdown pages in `docs/`: installing storypnt, a
   first story from an empty file to an ebook, writing, books, models,
   agents, every key, the command line (the man page again, for the web),

@@ -23,3 +23,9 @@ lto = true
 codegen-units = 1
 strip = true
 panic = "abort"
+
+[[test]]
+name = "programs"
+# This test program plays the agent program it tests storypnt against, so
+# it has a main of its own (tests/programs.rs).
+harness = false

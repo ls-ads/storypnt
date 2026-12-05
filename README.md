@@ -254,6 +254,19 @@ A vendor is reached through the proxy the environment names
 (`HTTPS_PROXY`, `HTTP_PROXY` or `ALL_PROXY`, less what `NO_PROXY` lists),
 and its certificate is checked against the system's own.
 
+A subscription to Claude, ChatGPT, Gemini or GitHub Copilot drafts too,
+where its vendor allows it, through the vendor's own agent program:
+
+```sh
+storypnt config add gemini --api agent --command "gemini --acp"
+```
+
+storypnt starts the program, signed in as you signed it in, and talks to it
+over the Agent Client Protocol. The program starts in an empty folder, is
+given no tools, and is refused every tool it asks for; the step's note
+names any it used without asking. See Subscriptions in
+[docs/models.md](docs/models.md#subscriptions).
+
 Then:
 
 ```sh

@@ -16,6 +16,11 @@
 //! connection, the stream, stopping, telling an ending apart) is here and
 //! in `http`, the same for all four (MODEL-003).
 //!
+//! A fifth way in, `agent`, reaches no vendor itself: it runs the vendor's
+//! own agent program, which does, on the author's subscription (MODEL-002).
+//! It is in `agent.rs`, and only `call` and `about` here know it is not
+//! a wire format.
+//!
 //! How a call is stopped is D-026: every call makes its own ureq agent, and
 //! pulling its `Stop` shuts that agent down, which drops the connection at
 //! once, so the vendor stops writing and billing (SAFE-005). No read of the
@@ -26,6 +31,7 @@
 //! failed may already be running, and charging, at the vendor.
 
 pub mod address;
+mod agent;
 mod anthropic;
 mod chat;
 mod gemini;
@@ -40,6 +46,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value as Json;
 
+pub use agent::program_name;
 pub use key::{Key, KeySource};
 pub use prices::{Prices, Source};
 
@@ -56,16 +63,19 @@ const SILENT_WAITS: u32 = 5;
 /// Why a call that was given up for quiet ended.
 const QUIET: &str = "the vendor sent nothing for five minutes";
 
-/// A wire format: which of the four a model is reached through.
+/// A wire format: which of the four a model is reached through, or the
+/// vendor's own agent program, which reaches it for storypnt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wire {
     Anthropic,
     OpenAi,
     Compatible,
     Gemini,
+    Agent,
 }
 
 impl Wire {
+    /// The four wire formats. An agent program is not one of them.
     pub const ALL: [Wire; 4] = [Wire::Anthropic, Wire::OpenAi, Wire::Compatible, Wire::Gemini];
 
     /// The word for it in `providers.ini`.
@@ -75,6 +85,7 @@ impl Wire {
             Wire::OpenAi => "openai",
             Wire::Compatible => "compatible",
             Wire::Gemini => "gemini",
+            Wire::Agent => "agent",
         }
     }
 
@@ -85,17 +96,19 @@ impl Wire {
             "openai" | "responses" => Some(Wire::OpenAi),
             "compatible" | "openai-compatible" | "chat" => Some(Wire::Compatible),
             "gemini" | "google" => Some(Wire::Gemini),
+            "agent" | "acp" => Some(Wire::Agent),
             _ => None,
         }
     }
 
     /// Where the vendor answers, when the author names nowhere else.
-    /// Chat Completions has no one home, so the author always names it.
+    /// Chat Completions has no one home, so the author always names it;
+    /// an agent program has no address at all.
     pub fn default_url(self) -> Option<&'static str> {
         match self {
             Wire::Anthropic => Some("https://api.anthropic.com"),
             Wire::OpenAi => Some("https://api.openai.com/v1"),
-            Wire::Compatible => None,
+            Wire::Compatible | Wire::Agent => None,
             Wire::Gemini => Some("https://generativelanguage.googleapis.com"),
         }
     }
@@ -106,7 +119,7 @@ impl Wire {
         match self {
             Wire::Anthropic => Some("ANTHROPIC_API_KEY"),
             Wire::OpenAi => Some("OPENAI_API_KEY"),
-            Wire::Compatible => None,
+            Wire::Compatible | Wire::Agent => None,
             Wire::Gemini => Some("GEMINI_API_KEY"),
         }
     }
@@ -118,15 +131,30 @@ impl Wire {
             Wire::OpenAi => "OpenAI",
             Wire::Compatible => "OpenAI-compatible",
             Wire::Gemini => "Google",
+            Wire::Agent => "an agent program",
         }
     }
 
-    fn format(self) -> &'static dyn Format {
+    /// For a model that takes a key: how the vendor's subscription is
+    /// used instead, where the vendor allows one at all. (MODEL-002)
+    pub fn by_subscription(self) -> Option<&'static str> {
         match self {
-            Wire::Anthropic => &anthropic::Anthropic,
-            Wire::OpenAi => &responses::Responses,
-            Wire::Compatible => &chat::Chat,
-            Wire::Gemini => &gemini::Gemini,
+            Wire::Anthropic => Some("a Claude subscription can draft through Claude Code instead"),
+            Wire::OpenAi => Some("a ChatGPT subscription can draft through Codex instead"),
+            Wire::Gemini => Some("a Gemini subscription can draft through Gemini CLI instead"),
+            Wire::Compatible | Wire::Agent => None,
+        }
+    }
+
+    /// How requests are written and answers read; none for an agent
+    /// program, which is spoken to in `agent.rs`.
+    fn format(self) -> Option<&'static dyn Format> {
+        match self {
+            Wire::Anthropic => Some(&anthropic::Anthropic),
+            Wire::OpenAi => Some(&responses::Responses),
+            Wire::Compatible => Some(&chat::Chat),
+            Wire::Gemini => Some(&gemini::Gemini),
+            Wire::Agent => None,
         }
     }
 }
@@ -139,8 +167,12 @@ pub struct Model {
     pub wire: Wire,
     /// The vendor's id for the model: `claude-opus-5-5`.
     pub id: String,
-    /// Where the vendor answers, without a trailing slash.
+    /// Where the vendor answers, without a trailing slash. Empty for an
+    /// agent program.
     pub url: String,
+    /// For an agent program, the command that starts it; empty for any
+    /// other model.
+    pub command: String,
     /// Who sells it, as shown beside each version it writes (TEXT-003).
     pub vendor: String,
     pub key: KeySource,
@@ -172,6 +204,10 @@ impl Model {
     pub fn price(&self) -> Option<(Prices, Source)> {
         if let Some(prices) = self.prices {
             return Some((prices, Source::Author));
+        }
+        // Paid for by the author's subscription, not by the token.
+        if self.wire == Wire::Agent {
+            return Some((Prices::FREE, Source::Subscription));
         }
         if let Some(prices) = self.said.prices {
             return Some((prices, Source::Vendor));
@@ -273,6 +309,10 @@ pub struct Answer {
     /// broken off may never say what it used. A call refused outright, or
     /// never connected, was not worked on.
     pub sent: bool,
+    /// What an agent program did with tools of its own: each one refused,
+    /// and each one it used without asking, as it named them. Empty for
+    /// any other model. (GEN-009)
+    pub tools: Vec<String>,
 }
 
 /// The way to stop a call from another thread. Pulling it shuts the
@@ -395,7 +435,9 @@ pub fn call(
     wait: Duration,
     on_text: &mut dyn FnMut(&str, &Usage),
 ) -> Answer {
-    let format = model.wire.format();
+    let Some(format) = model.wire.format() else {
+        return agent::call(model, ask, stop, wait, on_text);
+    };
     let request = format.ask(model, key, ask);
     let mut reader = format.reader();
     let mut got = Got::default();
@@ -408,6 +450,7 @@ pub fn call(
             usage: Usage::default(),
             ending: Ending::Stopped,
             sent: false,
+            tools: Vec::new(),
         };
     }
     let opened = http::open(&agent, &request, model);
@@ -420,6 +463,7 @@ pub fn call(
                 usage: Usage::default(),
                 ending: Ending::Stopped,
                 sent: error.before_answer,
+                tools: Vec::new(),
             };
         }
         Err(error) => {
@@ -430,6 +474,7 @@ pub fn call(
                 usage: Usage::default(),
                 ending: failed(error.message, before_answer),
                 sent: before_answer,
+                tools: Vec::new(),
             };
         }
     };
@@ -490,19 +535,29 @@ pub fn call(
         usage: got.usage,
         ending,
         sent: true,
+        tools: Vec::new(),
     }
 }
 
 /// Ask the vendor what it says of `model`: its limits, and its prices where
 /// it gives them. Costs nothing, and sends no story text. (MODEL-004)
 pub fn about(model: &Model, key: Option<&Key>, wait: Duration) -> Result<About, String> {
-    let format = model.wire.format();
+    let Some(format) = model.wire.format() else {
+        return Ok(About::default());
+    };
     let Some(request) = format.about(model, key) else {
         return Ok(About::default());
     };
     let agent = http::agent(wait, model.is_local());
     let reply = http::fetch(&agent, &request, model)?;
     format.read_about(model, &reply)
+}
+
+/// Start an agent program and open a conversation with it, then leave:
+/// what it says of itself, if it starts, speaks the protocol and is signed
+/// in. Sends no story text and asks nothing of the vendor's model.
+pub fn about_program(model: &Model, wait: Duration) -> Result<String, String> {
+    agent::about(model, wait)
 }
 
 /// `text` with every character a URL path cannot hold as it is written as
@@ -535,6 +590,7 @@ mod tests {
             wire: Wire::Compatible,
             id: "llama".to_string(),
             url: url.to_string(),
+            command: String::new(),
             vendor: "Ollama".to_string(),
             key: KeySource::None,
             prices: None,

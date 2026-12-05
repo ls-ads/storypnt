@@ -7,6 +7,10 @@ what it will send, to which model, and what it should cost, and waits for
 your yes. A key never goes in `providers.ini`, nor anywhere else storypnt
 writes.
 
+A model is reached with a key from its vendor, on your own machine, or on a
+subscription you pay for, through the vendor's own agent program: see
+[Subscriptions](#subscriptions).
+
 An AI agent you already use can work on a story too, through
 `storypnt mcp`: see [Agents](agents.md).
 
@@ -52,6 +56,9 @@ of four.
 
 `claude`, `responses`, `chat` (or `openai-compatible`) and `google` are
 read as the API they name.
+
+A fifth `api`, `agent`, is no API: it starts a vendor's own agent program,
+which drafts on your subscription. See [Subscriptions](#subscriptions).
 
 `url` is where the vendor's own paths begin: storypnt adds
 `/v1/messages` for `anthropic`, `/responses` for `openai`,
@@ -115,10 +122,11 @@ afresh for each run it plans, so a model you add is there at once.
 
 | Setting | What it holds |
 |---|---|
-| `api` | Needed. `anthropic`, `openai`, `compatible` or `gemini`. |
-| `model` | Needed. The vendor's name for the model, such as `claude-opus-5-5` or `llama3.3`. |
-| `url` | Where the model answers, starting `https://` or `http://`. Needed for `compatible`. |
-| `vendor` | Who sells it. Left out, it follows from `api`, or for `compatible` from the address. |
+| `api` | Needed. `anthropic`, `openai`, `compatible`, `gemini` or `agent`. |
+| `model` | The vendor's name for the model, such as `claude-opus-5-5` or `llama3.3`. Needed, but for `agent`, where it is the name each version is recorded under, and the program's own name when left out. |
+| `url` | Where the model answers, starting `https://` or `http://`. Needed for `compatible`; `agent` has none. |
+| `command` | For `agent`, and needed there: the command that starts the program in its ACP mode. |
+| `vendor` | Who sells it. Left out, it follows from `api`, for `compatible` from the address, and for `agent` from the program. |
 | `key_env` | The environment variable that holds the key, when it is not the API's usual one. |
 | `key_command` | A command that prints the key. A section has `key_env` or `key_command`, not both. |
 | `price_in` | Dollars a million tokens sent, such as `4` or `0.20`. Given with `price_out`. |
@@ -600,5 +608,86 @@ the step's note says why.
 
 ## Subscriptions
 
-Drafting through a vendor's own agent program, where its terms allow it,
-is coming. It is not in this version.
+A paid subscription to Claude, ChatGPT, Gemini or GitHub Copilot can draft
+scenes in place of an API key, where the vendor allows it. storypnt does it
+through the vendor's own agent program: it starts the program, signed in as
+you signed it in, and talks to it in the Agent Client Protocol (ACP), which
+these programs speak. storypnt never signs you in and never touches a
+program's sign-in. You sign in with the vendor's program itself, as you
+would to use it on its own; for an adapter, that is the program it drives,
+such as Claude Code or Codex.
+
+Set one up with `api = agent` and the command that starts the program in
+its ACP mode:
+
+```sh
+storypnt config add claude --api agent --command "npx -y @agentclientprotocol/claude-agent-acp"
+storypnt config check claude
+```
+
+| Subscription | Command | What it runs |
+|---|---|---|
+| Claude | `npx -y @agentclientprotocol/claude-agent-acp` | Claude Code, through an ACP adapter |
+| ChatGPT | `npx -y @agentclientprotocol/codex-acp` | Codex, through an ACP adapter |
+| Gemini | `gemini --acp` | Gemini CLI itself |
+| GitHub Copilot | `copilot --acp --stdio` | Copilot CLI itself |
+
+Those were the commands in December 2026, and each program's own
+documentation has the current one. Any other program that speaks ACP is set
+up the same way. `npx -y` fetches an adapter the first time it runs;
+installed with npm, the adapter's name is the command, such as `codex-acp`.
+
+`config check` starts the program, opens a session and leaves, and sends
+nothing of any story. It says whether the program starts, speaks the
+protocol and is signed in, and gives the name and version the program gives
+itself. When a program says it is not signed in, storypnt stops there and
+names it, as in
+`claude-agent-acp is not signed in: sign in with the vendor's own program, then try again`.
+
+Each version the program writes records the section's `model`, or else the
+program's name, and its vendor: Anthropic for a program whose name begins
+`claude`, OpenAI for `codex`, Google for `gemini` and GitHub for `copilot`.
+`vendor` names any other. Which model the program uses is its own setting.
+
+What storypnt does to keep the program to the scene:
+
+- It starts the program in an empty folder of its own, and removes the
+  folder afterwards.
+- It tells the program that storypnt reads and writes no files for it and
+  runs no terminals, and it gives it no tools.
+- It refuses every tool the program asks leave to use, each time: never
+  "always", which a program could keep in its own settings.
+- It takes `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` and
+  `GOOGLE_API_KEY` out of the program's environment, so that the program
+  drafts on your subscription and does not bill a key by the token, which
+  storypnt could not count.
+- It sends the brief as to any model, after a line asking for the text
+  alone, and keeps as the draft the last message the program wrote with any
+  text in it.
+
+What it cannot do:
+
+- Some programs use a few of their tools unasked, such as reading a file,
+  and storypnt cannot stop that. The step's note names each tool the
+  program was refused, and each one it used without asking, as in
+  `the program's own tools: refused: Run rm -rf ~`. This way of drafting is
+  weaker than an API, where a model has no tools at all: see
+  [What storypnt promises](trust.md).
+- The vendor's own instructions to its program come first, and a
+  subscription has none of an API's settings, such as the longest answer.
+  The same model may write differently than through its API.
+- A run on a subscription costs nothing storypnt can count. The plan says
+  `on your subscription, which counts it against its own limits`. A limit
+  in dollars does not hold such a run; a limit in tokens does, counted from
+  the brief and the words that come back. The vendor's plan has limits of
+  its own, and a long run can use up what it allows for a while.
+
+storypnt speaks version 1 of ACP, and turns away a program that speaks only
+another, saying so. `Ctrl-c` in the Run view stops the program and
+everything it started.
+
+Where a vendor allows no such program, its models are reached with a key.
+When the key for `anthropic`, `openai` or `gemini` is missing, storypnt
+names the program that drafts on that vendor's subscription instead. An
+agent you already use can also work on the story itself, through
+`storypnt mcp`: see [Agents](agents.md).

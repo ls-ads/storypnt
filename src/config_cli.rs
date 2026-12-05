@@ -16,15 +16,19 @@ Usage:
   storypnt config add NAME [FLAGS]  add a model, or change one (asks for what the flags leave out)
   storypnt config list              list the models
   storypnt config show NAME         print one model's section
-  storypnt config check [NAME]      check providers.ini; with NAME, ask the vendor about the model
+  storypnt config check [NAME]      check providers.ini; with NAME, ask the vendor about the model,
+                                    or start the agent program and see that it is signed in
   storypnt config edit              open providers.ini in $VISUAL or $EDITOR, then check it
   storypnt config remove NAME       remove a model
   storypnt config path              print where providers.ini is
 
 Flags for add (--price-in=4 works as --price-in 4):
-  --api API            anthropic, openai, compatible (Chat Completions) or gemini
+  --api API            anthropic, openai, compatible (Chat Completions), gemini,
+                       or agent: a vendor's own agent program, on your subscription
   --model ID           the vendor's name for the model, such as claude-opus-5-5
   --url URL            where it answers; needed for compatible, such as http://localhost:11434/v1
+  --command CMD        for agent: what starts the program speaking the Agent
+                       Client Protocol, such as codex-acp
   --vendor NAME        who sells it, kept with each version it writes (else from the api or url)
   --key-env VAR        the environment variable holding the key (else the vendor's usual one)
   --key-command CMD    a command that prints the key, such as a password manager's
@@ -38,7 +42,7 @@ Flags for add (--price-in=4 works as --price-in 4):
 
 A key never goes in providers.ini: storypnt reads it from the environment
 or from the command's output each time it calls the model, and keeps it
-nowhere.";
+nowhere. An agent program needs no key: it is signed in in its own way.";
 
 /// Run `storypnt config` with the words after it. `input` answers the
 /// questions `add` asks when `asking` (a person is at a terminal).
@@ -158,9 +162,22 @@ fn check(path: &Path, name: &str, out: &mut dyn Write) -> Result<(), String> {
         .find(|model| model.model.name == name)
         .ok_or(format!("no model is called {name}: storypnt config list shows them"))?;
     let model = &configured.model;
-    let key = model.key.borrow()?;
-    let about = provider::about(model, key.as_ref(), provider::WAIT)?;
     let written = |error: std::io::Error| format!("cannot write: {error}");
+    if model.wire == Wire::Agent {
+        let said = provider::about_program(model, provider::WAIT)?;
+        writeln!(out, "{name}: {said} answers, and is signed in").map_err(written)?;
+        let costs = prices::Source::Subscription.described();
+        return writeln!(out, "  drafts {costs}").map_err(written);
+    }
+    // With no key, the way that works without one. (MODEL-002)
+    let key = model
+        .key
+        .borrow()
+        .map_err(|message| match model.wire.by_subscription() {
+            Some(instead) => format!("{message}; {instead}: see storypnt config --help for --api agent"),
+            None => message,
+        })?;
+    let about = provider::about(model, key.as_ref(), provider::WAIT)?;
     writeln!(out, "{name}: {} answers", model.vendor).map_err(written)?;
     let (context, max_output) = match (about.context, about.max_output) {
         (None, None) => match prices::listed_limits(&model.id) {
@@ -249,6 +266,7 @@ const FLAGS: &[(&str, &str)] = &[
     ("api", "api"),
     ("model", "model"),
     ("url", "url"),
+    ("command", "command"),
     ("vendor", "vendor"),
     ("key-env", "key_env"),
     ("key-command", "key_command"),
@@ -350,7 +368,11 @@ fn add(path: &Path, args: &[&str], input: &mut dyn BufRead, out: &mut dyn Write,
         )
         .map_err(written)?;
     }
-    writeln!(out, "storypnt config check {name} asks the vendor whether it answers").map_err(written)
+    let checks = match configured.model.wire {
+        Wire::Agent => "starts the program and sees that it is signed in",
+        _ => "asks the vendor whether it answers",
+    };
+    writeln!(out, "storypnt config check {name} {checks}").map_err(written)
 }
 
 /// Ask for whatever the section needs and does not have.
@@ -359,12 +381,26 @@ fn fill_in(section: &mut Section, input: &mut dyn BufRead, out: &mut dyn Write) 
         let api = ask(
             input,
             out,
-            "Which API: anthropic, openai, compatible (Chat Completions) or gemini",
+            "Which API: anthropic, openai, compatible (Chat Completions), gemini, or agent for a vendor's agent program",
             None,
         )?;
         section.entries.push(("api".to_string(), api));
     }
     let wire = section.get("api").and_then(Wire::from_name);
+    // An agent program needs only the command that starts it: it chooses
+    // its own model, and is signed in in its own way.
+    if wire == Some(Wire::Agent) {
+        if section.get("command").is_none() {
+            let command = ask(
+                input,
+                out,
+                "The command that starts it speaking the Agent Client Protocol (such as codex-acp, or gemini --acp)",
+                None,
+            )?;
+            section.entries.push(("command".to_string(), command));
+        }
+        return Ok(());
+    }
     if section.get("model").is_none() {
         let example = match wire {
             Some(Wire::Anthropic) => " (such as claude-opus-5-5)",
@@ -448,7 +484,7 @@ mod tests {
         assert_eq!(result, Ok(()), "{shown}");
         for question in [
             "A name for it, one word (such as opus): ",
-            "Which API: anthropic, openai, compatible (Chat Completions) or gemini: ",
+            "Which API: anthropic, openai, compatible (Chat Completions), gemini, or agent for a vendor's agent program: ",
             "The vendor's name for the model: ",
             "Where it answers (such as http://localhost:11434/v1 for Ollama): ",
             "The environment variable with its key, ! and a command that prints it, or nothing for none: ",

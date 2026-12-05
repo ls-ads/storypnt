@@ -41,7 +41,7 @@ fn tokens_per_word(wire: Wire) -> f64 {
     match wire {
         Wire::Anthropic => 1.8,
         Wire::OpenAi | Wire::Gemini => 1.35,
-        Wire::Compatible => 1.5,
+        Wire::Compatible | Wire::Agent => 1.5,
     }
 }
 
@@ -132,6 +132,7 @@ mod tests {
             wire,
             id: "some-model".to_string(),
             url: "https://example.test".to_string(),
+            command: String::new(),
             vendor: "Vendor".to_string(),
             key: KeySource::None,
             prices: None,

@@ -235,6 +235,11 @@ fn a_model_without_a_key_is_said_by_name() {
         missing.contains("no key: ANTHROPIC_API_KEY is not set in the environment"),
         "{missing}"
     );
+    // And the way that works without one. (MODEL-002)
+    assert!(
+        missing.contains("a Claude subscription can draft through Claude Code instead"),
+        "{missing}"
+    );
 }
 
 /// Write `text` as the author's providers.ini.

@@ -91,11 +91,13 @@ fn run(command: &str) -> Result<String, String> {
     }
 }
 
-/// On Windows the command goes to `cmd` as the author wrote it: passed as
-/// an ordinary argument, its quotes would be escaped again on the way, and
-/// `cmd` does not undo that, so `echo "sk-x"` would print `\"sk-x\"`.
+/// The author's command, to run through the system's shell as they would
+/// type it. On Windows it goes to `cmd` as written: passed as an ordinary
+/// argument, its quotes would be escaped again on the way, and `cmd` does
+/// not undo that, so `echo "sk-x"` would print `\"sk-x\"`. An agent
+/// program is started this way too (`agent.rs`).
 #[cfg(windows)]
-fn shell(command: &str) -> Command {
+pub(super) fn shell(command: &str) -> Command {
     use std::os::windows::process::CommandExt;
     let mut shell = Command::new("cmd");
     shell.args(["/D", "/S", "/C"]).raw_arg(format!("\"{command}\""));
@@ -103,7 +105,7 @@ fn shell(command: &str) -> Command {
 }
 
 #[cfg(not(windows))]
-fn shell(command: &str) -> Command {
+pub(super) fn shell(command: &str) -> Command {
     let mut shell = Command::new("sh");
     shell.arg("-c").arg(command);
     shell

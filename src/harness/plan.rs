@@ -853,7 +853,12 @@ impl<'s> Planner<'s> {
                 && let KeySource::Env(variable) = &model.key
                 && std::env::var_os(variable).is_none_or(|value| value.is_empty())
             {
-                problems.push(format!("{name}: no key: {variable} is not set in the environment"));
+                let mut problem = format!("{name}: no key: {variable} is not set in the environment");
+                // And the way that works without one. (MODEL-002)
+                if let Some(instead) = model.wire.by_subscription() {
+                    problem.push_str(&format!("; {instead}, as api = agent"));
+                }
+                problems.push(problem);
             }
         }
         problems

@@ -42,6 +42,9 @@ pub enum Source {
     Table,
     /// A model on this machine: nothing to pay.
     Local,
+    /// A vendor's agent program, on the author's subscription: paid for
+    /// already, and counted against the plan's own limits, not in money.
+    Subscription,
 }
 
 impl Source {
@@ -52,6 +55,7 @@ impl Source {
             Source::Vendor => "at the vendor's price".to_string(),
             Source::Table => format!("at list prices of {TABLE_DATE}, an estimate"),
             Source::Local => "free: it runs on this machine".to_string(),
+            Source::Subscription => "on your subscription, which counts it against its own limits".to_string(),
         }
     }
 }

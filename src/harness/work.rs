@@ -165,6 +165,7 @@ pub fn work(
         failed: 0,
         ended: Vec::new(),
         unwritten: Vec::new(),
+        tools: None,
     };
     let of = steps.len() as i64;
     let mut ended: Option<(&str, String)> = None;
@@ -248,6 +249,9 @@ struct Worker<'m> {
     /// The scenes whose writing in this pass did not end done, and how it
     /// ended: there is nothing new of theirs to read.
     unwritten: Vec<(Id, String)>,
+    /// What an agent program did with tools of its own in the call just
+    /// made, told in the step's note however the step ends. (GEN-009)
+    tools: Option<String>,
 }
 
 /// One call a step makes.
@@ -300,6 +304,14 @@ impl Worker<'_> {
         version: Option<&Id>,
         report: &mut dyn FnMut(Report),
     ) -> Result<(), String> {
+        let told;
+        let note = match self.tools.take() {
+            Some(tools) => {
+                told = format!("{note}; {tools}");
+                told.as_str()
+            }
+            None => note,
+        };
         self.story.end_step(
             self.run,
             n,
@@ -884,6 +896,13 @@ impl Worker<'_> {
         let key = match model.key.borrow() {
             Ok(key) => key,
             Err(message) => {
+                // With no key, the way that works without one. (MODEL-002)
+                let message = match model.wire.by_subscription() {
+                    Some(instead) => {
+                        format!("{message}; {instead}, as api = agent (see Subscriptions in docs/models.md)")
+                    }
+                    None => message,
+                };
                 self.end(n, "failed", &message, (nothing, 0), None, report)?;
                 return Ok(Called::Ended(Next::End("failed", message)));
             }
@@ -930,6 +949,9 @@ impl Worker<'_> {
             report(Report::Text(pending));
         }
         self.cached.push(cached);
+        if !answer.tools.is_empty() {
+            self.tools = Some(format!("the program's own tools: {}", answer.tools.join("; ")));
+        }
         if limit_reached.is_some() {
             self.limit_hit = limit_reached.clone();
         }

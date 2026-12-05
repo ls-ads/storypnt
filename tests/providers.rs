@@ -46,12 +46,15 @@ fn model(wire: Wire, standin: &Standin) -> Model {
     let url = match wire {
         Wire::OpenAi | Wire::Compatible => format!("{}/v1", standin.url),
         Wire::Anthropic | Wire::Gemini => standin.url.clone(),
+        // Not a wire format: tests/programs.rs has its own stand-in.
+        Wire::Agent => String::new(),
     };
     Model {
         name: "test".to_string(),
         wire,
         id: "model-7".to_string(),
         url,
+        command: String::new(),
         vendor: wire.vendor().to_string(),
         key: KeySource::None,
         prices: None,
@@ -77,6 +80,7 @@ fn answer(wire: Wire, pieces: &[&str], end: End) -> Vec<Piece> {
         Wire::OpenAi => responses(pieces, end),
         Wire::Compatible => chat(pieces, end),
         Wire::Gemini => gemini(pieces, end),
+        Wire::Agent => unreachable!("an agent program is not a wire format"),
     }
 }
 
@@ -341,6 +345,7 @@ fn each_request_carries_the_key_the_model_and_the_stable_part_first() {
                 assert_eq!(body["contents"][0]["parts"][0]["text"], varying.as_str());
                 assert_eq!(body["generationConfig"]["maxOutputTokens"], 4_000);
             }
+            Wire::Agent => unreachable!("an agent program is not a wire format"),
         }
     }
 }
@@ -508,6 +513,7 @@ fn the_vendor_is_asked_for_a_models_limits_without_any_story_text() {
                 assert_eq!((prices.input, prices.output), (2_000_000, 10_000_000));
             }
             Wire::OpenAi => assert_eq!(about, provider::About::default()),
+            Wire::Agent => unreachable!("an agent program is not a wire format"),
         }
     }
     let standin = Standin::start(vec![Reply::Whole(200, r#"{"data":[{"id":"other"}]}"#.to_string())]);

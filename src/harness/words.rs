@@ -144,7 +144,7 @@ pub fn begun(action: Action, title: &str, model: &str, chars: usize) -> String {
 /// What a model costs, and where that figure comes from. (MODEL-004)
 fn priced(model: &Model) -> String {
     match model.price() {
-        Some((_, Source::Local)) => Source::Local.described(),
+        Some((_, source @ (Source::Local | Source::Subscription))) => source.described(),
         Some((prices, source)) => format!(
             "{} in, {} out a million tokens, {}",
             prices::per_million_shown(prices.input),

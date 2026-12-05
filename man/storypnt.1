@@ -280,7 +280,9 @@ Print one model's section.
 .BI "storypnt config check" " \fR[\fPname\fR]\fP"
 Check
 .IR providers.ini ;
-with a name, ask the vendor about the model.
+with a name, ask the vendor about the model, or start an agent program
+to see that it is signed in.
+Neither sends any of a story.
 .TP
 .B storypnt config edit
 Open
@@ -305,9 +307,11 @@ works as
 .BR anthropic ,
 .BR openai ,
 .B compatible
-(Chat Completions, spoken by most other vendors and by local servers)
+(Chat Completions, spoken by most other vendors and by local servers),
+.BR gemini ,
 or
-.BR gemini .
+.BR agent :
+a vendor's own agent program, which drafts on your subscription.
 .TP
 .BI \-\-model " id"
 The vendor's name for the model, such as
@@ -318,6 +322,15 @@ Where the model answers; needed for
 .BR compatible ,
 such as
 .BR http://localhost:11434/v1 .
+.TP
+.BI \-\-command " command"
+For
+.BR agent ,
+the command that starts the program speaking the Agent Client Protocol,
+such as
+.BR codex\-acp .
+The program is started in an empty folder of its own, every tool it asks
+for is refused, and it takes no key: sign in with the program itself.
 .TP
 .BI \-\-vendor " name"
 Who sells it, kept with each version it writes.
@@ -627,6 +640,10 @@ The usual place of each vendor's key, unless a model's
 or
 .B key_command
 says otherwise.
+These three and
+.B GOOGLE_API_KEY
+are taken out of the environment of an agent program, so that it drafts
+on your sign-in and bills no key by the token.
 .TP
 .BR ALL_PROXY ", " HTTPS_PROXY ", " HTTP_PROXY ", " NO_PROXY
 The proxy for calls to a hosted model: the first of the first three that

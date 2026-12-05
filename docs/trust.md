@@ -49,6 +49,13 @@ a run stops it straight away.
   commands on your machine can delete a story file like any other file.
   storypnt's rules cover what an agent does through storypnt, and nothing
   else.
+- **What a vendor's agent program does with its own tools.** A
+  subscription drafts through the vendor's own program, which has tools of
+  its own. storypnt gives it an empty folder to work in and no tools, and
+  refuses every tool it asks for, but some programs use a few tools
+  unasked. storypnt can only report those, in the note of each step. A
+  model reached through its API has no tools at all. See
+  [Subscriptions](models.md#subscriptions).
 
 ## Your prose and your story
 
@@ -100,6 +107,9 @@ a run stops it straight away.
 - A hosted model is reached through your proxy when `ALL_PROXY`,
   `HTTPS_PROXY` or `HTTP_PROXY` is set. A model on your own machine never
   goes through one.
+- On a subscription, storypnt hands each brief to the vendor's own agent
+  program, which sends it on to its vendor. The program makes that
+  connection itself, as its own settings say.
 
 ## Keys
 
@@ -109,6 +119,10 @@ environment variable or from the output of a command you name, such as your
 password manager's, and drops it when the call ends. A key is never put
 into a brief, a tool's answer or a message. Keeping the key in your own
 environment safe is up to you.
+
+A vendor's agent program takes no key from storypnt: it has a sign-in of
+its own, which storypnt never touches. The vendors' key variables are taken
+out of its environment, so that it cannot bill one by the token.
 
 ## Money
 
@@ -121,6 +135,9 @@ environment safe is up to you.
   vendor stops writing and stops charging. Nothing of that answer is kept.
 - An estimate is only an estimate. Prices come from storypnt's own table,
   which you can override for any model in `providers.ini`.
+- A run on a subscription costs nothing storypnt can count, so a limit in
+  dollars does not hold it. A limit in tokens does, and the vendor's plan
+  has limits of its own.
 
 ## Files and commands
 
@@ -129,7 +146,8 @@ never run as a command, and never used to name a file anywhere but the
 story file and the folder of its working copy. storypnt names the working
 copy's files itself, from numbers and tidied titles, and keeps them in
 the folder you picked; an export goes where you tell it to. The editor
-storypnt opens comes from `VISUAL` or `EDITOR`, which only you set.
+storypnt opens comes from `VISUAL` or `EDITOR`, which only you set, and an
+agent program's command from `providers.ini`, which only you write.
 
 ## Content
 
