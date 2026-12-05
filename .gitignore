@@ -1,4 +1,6 @@
 /spec/
 /target/
+/ci/docxcheck/bin/
+/ci/docxcheck/obj/
 *.storypnt
 !/tests/fixtures/*.storypnt

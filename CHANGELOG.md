@@ -306,6 +306,17 @@ This project follows [Semantic Versioning](https://semver.org/).
   an ebook, storypnt checks its structure as epubcheck would and writes
   none that fails; CI runs epubcheck itself on the books the tests make.
   The same draft makes the same file, byte for byte.
+- Manuscripts: `:export docx`, or `storypnt export --format docx`, writes
+  the book in standard manuscript format, to send to agents, editors and
+  magazines: Times New Roman at 12 points, double-spaced, inch margins,
+  indented paragraphs, `#` between scenes, and a running head of your
+  surname, a word or two of the title and the page number. The first
+  page carries the contact block from the publishing sheet and the length
+  rounded as the guides round it. A book with parts or chapters gets a
+  title page of its own and opens each part and chapter on a new page;
+  a book without is laid out as a short story. The paper is Letter or A4
+  as the book's language has it. CI checks every manuscript the tests
+  make with the validator in Microsoft's Open XML SDK.
 - Markdown's metadata block, which Pandoc reads, and HTML's head carry the
   publishing sheet's details: subtitle, author, publisher, rights,
   description, series, categories and keywords.

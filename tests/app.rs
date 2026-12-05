@@ -1514,7 +1514,7 @@ fn export_writes_the_book_beside_the_story_and_says_which_draft() {
     session.keys(":export pdf\n");
     assert_eq!(
         session.status(),
-        "there is no format called pdf: say markdown, chapters, text, html, epub or kindle"
+        "there is no format called pdf: say markdown, chapters, text, html, epub, kindle or docx"
     );
     assert!(!session.folder.file("pdf").exists());
 }

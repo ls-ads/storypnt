@@ -70,7 +70,8 @@ round them.
   folder, `:files off` stops, and storypnt deletes nothing there.
 - **Books out.** `:export`, or `storypnt export`, writes the book as one
   Markdown file, a Markdown file for each chapter, plain text, a single
-  HTML file to read in a browser, or an ebook. Parts and chapters become
+  HTML file to read in a browser, an ebook, or a manuscript to submit.
+  Parts and chapters become
   headings and scenes are parted by scene breaks, and quotes, apostrophes
   and dashes are set as the book's language sets them. Every export is of
   a numbered draft,
@@ -87,6 +88,11 @@ round them.
   the content notes go. The cover is the JPEG or PNG beside the story
   named for it, `mybook-cover.jpg`, or else a plain one. storypnt checks
   each ebook as epubcheck would before it writes it.
+- **Manuscripts.** `:export docx` writes the book as a Word document in
+  standard manuscript format, ready to send to an agent or editor: the
+  contact block from the publishing sheet and the length on the first
+  page, double spacing, `#` between scenes, and your surname, the title
+  and the page number at the top of every page after it.
 - **Versions.** Each scene keeps every version of itself (`v`), each
   named for who wrote it, and `c` compares two word by word: the words
   taken out struck through, the words put in underlined. A scene whose
@@ -317,8 +323,7 @@ set it properly.
 - **Beside your editor, not instead of it.** You write and revise prose in
   your own editor. storypnt keeps the world, runs the models and checks the
   draft against what the story says is true.
-- **Books out.** Export to the rest of the formats writers hand in and
-  publish: the manuscript, and print.
+- **Books out.** A print-ready PDF, for the last format writers hand in.
 
 It is one program, driven from the keyboard with vim keys, for Linux, macOS
 and Windows.

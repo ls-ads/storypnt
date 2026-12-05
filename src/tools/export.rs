@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use super::Story;
 use crate::compile;
 use crate::export::cover::Image;
+use crate::export::docx;
 use crate::export::epub::{self, Store};
 use crate::export::{self, Format, Manuscript};
 use crate::model::Id;
@@ -37,7 +38,7 @@ pub struct Exported {
 pub enum Files {
     One(String),
     Folder(Vec<(String, String)>),
-    /// A zip archive: an EPUB.
+    /// A zip archive: an EPUB or a DOCX.
     Zip(Vec<u8>),
 }
 
@@ -92,6 +93,11 @@ impl Story {
                 };
                 let made = epub::epub(&book, store, cover.as_ref().map(|(_, image)| image))?;
                 said.push(cover_told(story, cover.as_ref().map(|(name, _)| name.as_str()), store));
+                said.extend(made.said);
+                Files::Zip(made.bytes)
+            }
+            Format::Docx => {
+                let made = docx::docx(&book)?;
                 said.extend(made.said);
                 Files::Zip(made.bytes)
             }

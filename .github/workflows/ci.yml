@@ -76,6 +76,24 @@ jobs:
             echo "== $book"
             java -jar "$jar" --failonwarnings "$book"
           done
+      # The validator in Microsoft's Open XML SDK is the proof that the
+      # manuscripts storypnt makes are sound Word documents (OUT-003), as
+      # epubcheck is for the ebooks. ci/docxcheck pins its packages to
+      # exact versions, and NuGet is told to check their signatures.
+      - name: Install .NET
+        if: runner.os == 'Linux'
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Check manuscripts with the Open XML SDK
+        if: runner.os == 'Linux'
+        env:
+          DOTNET_NUGET_SIGNATURE_VERIFICATION: "true"
+          DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+          DOTNET_NOLOGO: "1"
+        run: |
+          STORYPNT_DOCXCHECK="$RUNNER_TEMP/manuscripts" cargo test --locked --test docx manuscripts_are_written_for_the_validator_when_asked
+          dotnet run --project ci/docxcheck -- "$RUNNER_TEMP"/manuscripts/*.docx
       - name: Build release
         env:
           RUSTFLAGS: ${{ matrix.rustflags }}

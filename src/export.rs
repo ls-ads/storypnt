@@ -1,6 +1,7 @@
 //! Books out: the manuscript as one Markdown file, a Markdown file for each
-//! chapter, plain text, a single HTML file (OUT-001), or an EPUB ebook
-//! (OUT-002), for Kindle or for any other store (OUT-009).
+//! chapter, plain text, a single HTML file (OUT-001), an EPUB ebook
+//! (OUT-002), for Kindle or for any other store (OUT-009), or a manuscript
+//! to submit, in DOCX (OUT-003).
 //!
 //! Pure, as `compile` is: it is given the story and each scene's text, and
 //! gives back the text of the files. `tools` makes the draft that every
@@ -27,6 +28,7 @@ use crate::world::{UNNAMED, World};
 
 pub mod cover;
 pub mod details;
+pub mod docx;
 pub mod epub;
 pub mod typography;
 pub mod xml;
@@ -35,7 +37,7 @@ use details::{BookNote, Details};
 use typography::Marks;
 
 /// The formats, by the names the author gives them.
-pub const FORMATS: &str = "markdown, chapters, text, html, epub or kindle";
+pub const FORMATS: &str = "markdown, chapters, text, html, epub, kindle or docx";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
@@ -51,6 +53,9 @@ pub enum Format {
     Epub,
     /// An EPUB ebook as Kindle Direct Publishing takes it.
     Kindle,
+    /// A manuscript in Word's DOCX format, laid out as agents and editors
+    /// ask for one.
+    Docx,
 }
 
 impl Format {
@@ -62,6 +67,7 @@ impl Format {
             "html" | "htm" => Some(Format::Html),
             "epub" => Some(Format::Epub),
             "kindle" | "kdp" => Some(Format::Kindle),
+            "docx" | "word" => Some(Format::Docx),
             _ => None,
         }
     }
@@ -74,6 +80,7 @@ impl Format {
             "txt" | "text" => Some(Format::Text),
             "html" | "htm" => Some(Format::Html),
             "epub" => Some(Format::Epub),
+            "docx" => Some(Format::Docx),
             _ => None,
         }
     }
@@ -87,6 +94,7 @@ impl Format {
             Format::Html => "HTML",
             Format::Epub => "EPUB",
             Format::Kindle => "EPUB for Kindle",
+            Format::Docx => "a DOCX manuscript",
         }
     }
 
@@ -107,6 +115,7 @@ impl Format {
             Format::Text => Some("txt"),
             Format::Html => Some("html"),
             Format::Epub | Format::Kindle => Some("epub"),
+            Format::Docx => Some("docx"),
         }
     }
 
@@ -144,13 +153,24 @@ pub fn written_as(head: &str) -> Option<Format> {
 
 /// The format of an archive storypnt wrote, read from its first few
 /// thousand bytes, or `None` for any other file. An EPUB begins with its
-/// `mimetype`, and storypnt's mark is first in the package that follows.
+/// `mimetype`, and storypnt's mark is first in the package that follows;
+/// a DOCX begins with its list of content types, and storypnt names itself
+/// as the application in the properties that follow.
 pub fn packed_as(head: &[u8]) -> Option<Format> {
+    if !head.starts_with(b"PK\x03\x04") {
+        return None;
+    }
     let holds = |mark: &[u8]| head.windows(mark.len()).any(|window| window == mark);
-    let epub = head.starts_with(b"PK\x03\x04")
-        && head.get(30..58) == Some(b"mimetypeapplication/epub+zip".as_slice())
-        && holds(epub::MARK.as_bytes());
-    epub.then_some(Format::Epub)
+    // The first file's name, and what it holds if stored, follow its
+    // 30-byte header.
+    let first = |name: &[u8]| head.get(30..30 + name.len()) == Some(name);
+    if first(b"mimetypeapplication/epub+zip") && holds(epub::MARK.as_bytes()) {
+        Some(Format::Epub)
+    } else if first(b"[Content_Types].xml") && holds(docx::MARK.as_bytes()) {
+        Some(Format::Docx)
+    } else {
+        None
+    }
 }
 
 /// Whether `line` is a draft's stamp in full, "draft 3 · state 14", as
@@ -845,8 +865,10 @@ mod tests {
         assert_eq!(Format::named("pdf"), None);
         assert_eq!(Format::named("EPUB"), Some(Format::Epub));
         assert_eq!(Format::named("kdp"), Some(Format::Kindle));
+        assert_eq!(Format::named("Word"), Some(Format::Docx));
         assert_eq!(Format::of_file(Path::new("book.HTML")), Some(Format::Html));
         assert_eq!(Format::of_file(Path::new("book.epub")), Some(Format::Epub));
+        assert_eq!(Format::of_file(Path::new("book.docx")), Some(Format::Docx));
         assert_eq!(Format::of_file(Path::new("book")), None);
     }
 
