@@ -72,9 +72,15 @@ them. Review is view 5: 4 is kept for the view that will run models.
   stands, and the file names it; with no place given it goes beside the
   story as `mybook-draft-3.md`. The Markdown is written for Pandoc, for
   formats storypnt does not make yet.
-- **Versions.** Each scene keeps every version of itself (`v`).
-  `:version` names the state the story is in and `:compare` shows what
-  changed since; `:draft` keeps the whole book as it stands.
+- **Versions.** Each scene keeps every version of itself (`v`), each
+  named for who wrote it, and `c` compares two word by word: the words
+  taken out struck through, the words put in underlined. A scene whose
+  brief has changed since its prose was written is marked STALE, and
+  `:stale` lists them all in the order the book tells them, each with
+  everything that changed. `:version` names the state the story is in and
+  `:compare` shows what changed since; `:draft` keeps the whole book as it
+  stands, and `:compare d1 d2` shows which scenes two drafts hold
+  differently and what changed in the story between them.
 - **Checks.** `x` on a scene in Draft, or `storypnt check` for the whole
   book, lists what plain rules can catch. In the plan: a foreshadowing or
   a mystery that is never paid off, a payoff the book reaches before its

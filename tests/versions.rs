@@ -272,6 +272,60 @@ fn restoring_a_draft_gives_back_the_book_as_it_was() {
     assert_eq!(story.prose(&b).unwrap().unwrap().1, "Four five.");
 }
 
+/// Two drafts compared name each scene that holds another version, in the
+/// order of the book and then those that have left it, with what changed
+/// in the story between them, when that can be known. (TEXT-008)
+#[test]
+fn two_drafts_compared_name_the_scenes_that_differ_and_the_story_behind_them() {
+    let folder = Folder::new();
+    let (mut story, mira, want) = story_with_mira(&folder);
+    let a = story.add_event_near(None, true, "a").unwrap();
+    let b = story.add_event_near(Some(&a), true, "b").unwrap();
+    let c = story.add_event_near(Some(&b), true, "c").unwrap();
+    story.save_prose(&a, "One two three.", AUTHOR, "").unwrap();
+    story.save_prose(&c, "Gone soon.", AUTHOR, "").unwrap();
+    // Made before any state version: what changed in the story since is
+    // not known.
+    assert_eq!(story.make_draft("first").unwrap(), 1);
+    let scene_of = |story: &mut Story, event: &Id| story.prose(event).unwrap().unwrap().0.scene;
+    let scene_c = scene_of(&mut story, &c);
+    story.save_prose(&b, "Four five.", AUTHOR, "").unwrap();
+    story.save_prose(&a, "One two.", AUTHOR, "").unwrap();
+    // A scene telling no event stays at the end of the book: c's scene
+    // leaves it only when it goes too.
+    story.delete_objects(&[c.clone(), scene_c.clone()]).unwrap();
+    story.make_state_version("").unwrap();
+    assert_eq!(story.make_draft("").unwrap(), 2);
+
+    let compared = story.compare_drafts(1, Some(2)).unwrap();
+    assert_eq!(compared.words, (5, 4));
+    let numbers: Vec<(Option<i64>, Option<i64>)> = compared
+        .scenes
+        .iter()
+        .map(|scene| {
+            (
+                scene.before.as_ref().map(|version| version.number),
+                scene.after.as_ref().map(|version| version.number),
+            )
+        })
+        .collect();
+    // a rewritten, b written for the first time, then c, which has left
+    // the book.
+    assert_eq!(numbers, [(Some(1), Some(2)), (None, Some(1)), (Some(1), None)]);
+    assert_eq!(compared.scenes[2].scene, scene_c);
+    assert_eq!(compared.story, None);
+
+    // Against the book as it stands, once there is a state to start from.
+    story.set_text(&mira, &want, Side::Both, "to go home").unwrap();
+    let compared = story.compare_drafts(2, None).unwrap();
+    assert!(compared.scenes.is_empty());
+    assert_eq!(compared.words, (4, 4));
+    let story_changed = compared.story.unwrap();
+    assert_eq!(story_changed.len(), 1, "{story_changed:?}");
+    assert_eq!(story_changed[0].after, "to go home");
+    assert_eq!(story.compare_drafts(3, None).unwrap_err(), "there is no draft 3");
+}
+
 /// Returning to an earlier state leaves the book alone: prose written since
 /// stays current, and the scene that holds it stays. (D-029)
 #[test]

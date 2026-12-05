@@ -340,3 +340,35 @@ fn a_story_of_2000_objects_and_500000_words_stays_quick() {
         None => eprintln!("memory: could not be read here"),
     }
 }
+
+/// TEXT-006: `c` lays a scene's versions side by side on the loop's
+/// thread, so it must not be felt as a wait: a long scene of 10,000 words,
+/// revised throughout and rewritten whole.
+#[test]
+#[ignore = "the limits mean something only in a release build; run with --release --ignored"]
+fn comparing_two_versions_of_a_long_scene_is_quick() {
+    let scene = |word: &dyn Fn(usize, usize) -> String| -> String {
+        (0..50)
+            .map(|p| (0..200).map(|i| word(p, i)).collect::<Vec<_>>().join(" "))
+            .collect::<Vec<_>>()
+            .join("\n\n")
+    };
+    let old = scene(&|p, i| format!("w{p}x{i}"));
+    // Every fifth word changed, in every paragraph.
+    let revised = scene(&|p, i| match i % 5 {
+        0 => format!("y{p}x{i}"),
+        _ => format!("w{p}x{i}"),
+    });
+    let rewritten = scene(&|p, i| format!("z{p}x{i}"));
+    for (what, new) in [("revised throughout", &revised), ("rewritten whole", &rewritten)] {
+        let started = Instant::now();
+        let pieces = storypnt::diff::compare(&old, new);
+        let took = started.elapsed();
+        assert!(!pieces.is_empty());
+        within(
+            &format!("compare a 10,000-word scene {what}"),
+            took,
+            Duration::from_millis(50),
+        );
+    }
+}

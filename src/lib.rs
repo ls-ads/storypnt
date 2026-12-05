@@ -28,6 +28,8 @@
 //! - `plot` — the order of events, fortune lines, how things stand after
 //!   any event and who knows what, worked out from a `World`. Pure.
 //! - `content` — content levels and the ceilings that hold them. Pure.
+//! - `diff` — what differs between two versions of prose, word by word.
+//!   Pure.
 //! - `export` — the book as Markdown, plain text or HTML, from a draft.
 //!   Pure.
 //! - `names` — the names storypnt gives files, from cleaned titles.
@@ -51,6 +53,7 @@ pub mod check;
 pub mod cli;
 pub mod compile;
 pub mod content;
+pub mod diff;
 pub mod export;
 pub mod folders;
 pub mod history;

@@ -4,9 +4,11 @@
 
 use ratatui::crossterm::event::KeyCode;
 
-use super::{App, Editing, Goal};
+use super::{App, Editing, Goal, View};
+use crate::diff;
 use crate::model::Id;
-use crate::tui::draft::{Row, Shows};
+use crate::tools::VersionRow;
+use crate::tui::draft::{Compared, Row, Shows};
 use crate::tui::overlay::{Pick, Picker};
 use crate::world::thousands;
 
@@ -16,6 +18,7 @@ The manuscript: parts, chapters and scenes, with words against targets.
 A scene is planned (no prose yet), drafted (a model or agent wrote it),
 edited (you wrote it) or final; STALE when its brief has changed since
 its prose was written, and the pane on the right says what changed.
+:stale lists every stale scene, and all that changed for each.
 
   j  k             down, up; on the right, scroll
   l  h             open a part or chapter, or step in; step out, or fold
@@ -26,7 +29,11 @@ its prose was written, and the pane on the right says what changed.
                    goes back to the prose
   x                check the scene against the story: what its draft and
                    the plan get wrong; x again goes back to the prose
-  v                the scene's versions: Enter makes one current
+  c                compare the current version with the newest other one:
+                   words taken out struck through, words put in underlined;
+                   c again goes back to the prose
+  v                the scene's versions: Enter makes one current, c
+                   compares the one under the cursor with the current one
   s                mark the scene final, or not
   J  K             on a part or chapter: move it later, earlier
   y                copy the scene's prose";
@@ -40,6 +47,7 @@ impl App {
                 KeyCode::Char('y') => self.copy_scene(),
                 KeyCode::Char('b') => self.toggle_shows(Shows::Brief),
                 KeyCode::Char('x') => self.toggle_shows(Shows::Findings),
+                KeyCode::Char('c') => self.compare_newest(),
                 _ => {}
             }
             return;
@@ -61,6 +69,7 @@ impl App {
             KeyCode::Char('e') => self.edit_scene(),
             KeyCode::Char('b') => self.toggle_shows(Shows::Brief),
             KeyCode::Char('x') => self.toggle_shows(Shows::Findings),
+            KeyCode::Char('c') => self.compare_newest(),
             KeyCode::Char('v') => self.scene_versions(),
             KeyCode::Char('s') => self.toggle_final(),
             KeyCode::Char('J') => self.move_book_object(times as i64),
@@ -90,7 +99,7 @@ impl App {
             match self.draft.shows {
                 Shows::Brief => self.say("on a scene, the pane on the right shows its brief"),
                 Shows::Findings => self.say("on a scene, the pane on the right shows what the checks find"),
-                Shows::Prose => {}
+                Shows::Prose | Shows::Compared(_) => {}
             }
         }
     }
@@ -101,6 +110,17 @@ impl App {
         let Some(row) = self.draft.row().cloned() else { return };
         if self.draft.paged.as_ref() == Some(&row) {
             return;
+        }
+        if let Shows::Compared(compared) = &self.draft.shows {
+            let here = self.draft.scene().and_then(|scene| scene.slot.scene.as_ref());
+            if matches!(row, Row::Scene(..)) && here == Some(&compared.scene) {
+                let compared = compared.clone();
+                self.load_compared(&compared);
+                self.draft.paged = Some(row);
+                return;
+            }
+            // The cursor has left the scene compared: back to prose.
+            self.draft.shows = Shows::Prose;
         }
         if self.draft.shows == Shows::Findings
             && matches!(row, Row::Scene(..))
@@ -161,14 +181,10 @@ impl App {
                 };
                 match prose {
                     Ok(Some((version, text))) => {
-                        let writer = match version.writer.as_str() {
-                            crate::tools::AUTHOR => "you".to_string(),
-                            _ if !version.name.is_empty() => version.name.clone(),
-                            other => other.to_string(),
-                        };
                         let footer = format!(
-                            "v{} · {writer} · {} words · e edits it",
+                            "v{} · {} · {} words · e edits it",
                             version.number,
+                            written_by(&version),
                             thousands(version.words)
                         );
                         (text, footer)
@@ -192,6 +208,154 @@ impl App {
         self.draft.pager.load(text, footer);
         self.draft.pager.note = note;
         self.draft.paged = Some(row);
+    }
+
+    /// The pane on the right: two versions of a scene compared.
+    fn load_compared(&mut self, compared: &Compared) {
+        let texts = self.story.version_text(&compared.older.id).and_then(|older| {
+            let newer = self.story.version_text(&compared.newer.id)?;
+            Ok(older.zip(newer))
+        });
+        match texts {
+            Ok(Some((older, newer))) => {
+                let pieces = diff::compare(&older, &newer);
+                let (out, put) = diff::counts(&pieces);
+                let current = self.world.text(&compared.scene, "current");
+                // Each named as the versions list names it.
+                let heading = format!(
+                    "{}\n→ {}",
+                    version_label(&compared.older, current),
+                    version_label(&compared.newer, current)
+                );
+                let footer = format!("{} out, {} in · c the prose", words(out), thousands(put as i64));
+                self.draft.pager.load_compared(&heading, pieces, newer, footer);
+            }
+            Ok(None) => self
+                .draft
+                .pager
+                .load_plain(String::new(), "a version compared is no longer kept".to_string()),
+            Err(error) => self.draft.pager.load_plain(String::new(), error),
+        }
+    }
+
+    /// `c`: the scene's current version against the newest of its others,
+    /// on the right; `c` again goes back to the prose. (TEXT-006)
+    fn compare_newest(&mut self) {
+        if matches!(self.draft.shows, Shows::Compared(_)) {
+            self.draft.shows = Shows::Prose;
+            self.draft.paged = None;
+            self.load_pager();
+            return;
+        }
+        let Some(scene) = self.draft.scene().cloned() else {
+            self.say("move to a scene to compare its versions");
+            return;
+        };
+        let Some(id) = scene.slot.scene.clone() else {
+            self.say("this scene has no prose yet: nothing to compare");
+            return;
+        };
+        let versions = match self.story.scene_versions(&id) {
+            Ok(versions) => versions,
+            Err(error) => return self.message = Some((error, true)),
+        };
+        let current = self.world.text(&id, "current");
+        // With none current, as after going back to a draft that had no
+        // prose for it, the newest stands in.
+        let base = versions
+            .iter()
+            .find(|version| Some(version.id.as_str()) == current)
+            .or(versions.last())
+            .cloned();
+        match base {
+            Some(base) => self.compare_against_current(id, &versions, &base),
+            None => self.say("this scene has no prose yet: nothing to compare"),
+        }
+    }
+
+    /// `c` in a scene's versions: the one under the cursor against the
+    /// current one.
+    pub(super) fn compare_picked_version(&mut self) {
+        let Some((picker, Goal::SceneVersion { scene })) = self.picker.take() else {
+            return;
+        };
+        let Some(picked) = picker.picked().and_then(|pick| pick.value.clone()) else {
+            return;
+        };
+        let versions = match self.story.scene_versions(&scene) {
+            Ok(versions) => versions,
+            Err(error) => return self.message = Some((error, true)),
+        };
+        if let Some(one) = versions.iter().find(|version| version.id.0 == picked).cloned() {
+            self.compare_against_current(scene, &versions, &one);
+        }
+    }
+
+    /// `:compare v2 v3`, or `:compare v2` against the current version: two
+    /// versions of the scene under the cursor, by number.
+    pub(super) fn compare_numbered(&mut self, numbers: &[i64]) {
+        let scene = match self.view {
+            View::Draft => self.draft.scene().and_then(|scene| scene.slot.scene.clone()),
+            _ => None,
+        };
+        let Some(scene) = scene else {
+            self.say(":compare v2 v3 compares two versions of the scene under the cursor in Draft");
+            return;
+        };
+        let versions = match self.story.scene_versions(&scene) {
+            Ok(versions) => versions,
+            Err(error) => return self.message = Some((error, true)),
+        };
+        let find = |number: i64| {
+            versions
+                .iter()
+                .find(|version| version.number == number)
+                .cloned()
+                .ok_or_else(|| format!("this scene has no v{number}: v lists its versions"))
+        };
+        match numbers {
+            [one] => match find(*one) {
+                Ok(one) => self.compare_against_current(scene, &versions, &one),
+                Err(error) => self.message = Some((error, true)),
+            },
+            [one, other] => match find(*one).and_then(|one| Ok((one, find(*other)?))) {
+                Ok((one, other)) if one.id != other.id => self.show_compared(scene, &one, &other),
+                Ok(_) => self.say("a version is the same as itself: name two"),
+                Err(error) => self.message = Some((error, true)),
+            },
+            _ => self.say(":compare v2 compares v2 with the current version; :compare v2 v3 two"),
+        }
+    }
+
+    /// `one` of the scene's versions against the current one or, if it is
+    /// the current one, against the newest of the others.
+    fn compare_against_current(&mut self, scene: Id, versions: &[VersionRow], one: &VersionRow) {
+        let current = self.world.text(&scene, "current");
+        let other = versions
+            .iter()
+            .find(|version| Some(version.id.as_str()) == current && version.id != one.id)
+            .or_else(|| versions.iter().rev().find(|version| version.id != one.id))
+            .cloned();
+        match other {
+            Some(other) => self.show_compared(scene, one, &other),
+            None => self.say("this scene has one version so far: nothing to compare it with"),
+        }
+    }
+
+    /// Show two versions of a scene compared on the right, the older first.
+    fn show_compared(&mut self, scene: Id, one: &VersionRow, other: &VersionRow) {
+        let (older, newer) = if one.number <= other.number {
+            (one, other)
+        } else {
+            (other, one)
+        };
+        self.draft.shows = Shows::Compared(Box::new(Compared {
+            scene,
+            older: older.clone(),
+            newer: newer.clone(),
+        }));
+        self.draft.paged = None;
+        self.load_pager();
     }
 
     /// `e`: write the scene under the cursor in the author's editor.
@@ -237,26 +401,13 @@ impl App {
         let options: Vec<Pick> = versions
             .iter()
             .rev()
-            .map(|version| {
-                let mark = if Some(&version.id.0) == current.as_ref() {
-                    " · current"
-                } else {
-                    ""
-                };
-                let writer = if version.writer == crate::tools::AUTHOR {
-                    "you"
-                } else {
-                    version.writer.as_str()
-                };
-                let label = format!(
-                    "v{} · {writer} · {} words{mark}",
-                    version.number,
-                    thousands(version.words)
-                );
-                Pick::new(label, version.id.0.clone())
-            })
+            .map(|version| Pick::new(version_label(version, current.as_deref()), version.id.0.clone()))
             .collect();
-        let picker = Picker::one(format!("versions of {}", self.world.name(&id)), options).point_at(current.as_deref());
+        let title = format!(
+            "versions of {} · Enter makes one current · c compares it",
+            self.world.name(&id)
+        );
+        let picker = Picker::one(title, options).point_at(current.as_deref());
         self.open_picker(picker, Goal::SceneVersion { scene: id });
     }
 
@@ -299,5 +450,39 @@ impl App {
         if self.draft.select_chapter(chapter) {
             self.load_pager();
         }
+    }
+}
+
+/// A version as the versions list names it: `v2 · claude-code · 7 words`,
+/// and `· current` on the current one.
+fn version_label(version: &VersionRow, current: Option<&str>) -> String {
+    let mark = if Some(version.id.as_str()) == current {
+        " · current"
+    } else {
+        ""
+    };
+    format!(
+        "v{} · {} · {} words{mark}",
+        version.number,
+        written_by(version),
+        thousands(version.words)
+    )
+}
+
+/// Who wrote a version, as the author reads it: `you`, or the model or
+/// agent by its own name. (TEXT-003)
+pub(super) fn written_by(version: &VersionRow) -> String {
+    match version.writer.as_str() {
+        crate::tools::AUTHOR => "you".to_string(),
+        _ if !version.name.is_empty() => version.name.clone(),
+        other => other.to_string(),
+    }
+}
+
+/// A count of words: `1 word`, `12 words`.
+fn words(count: usize) -> String {
+    match count {
+        1 => "1 word".to_string(),
+        count => format!("{} words", thousands(count as i64)),
     }
 }

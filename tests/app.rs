@@ -226,6 +226,24 @@ impl Session {
             .collect()
     }
 
+    /// The lines inside the box opened over the panes whose title starts
+    /// with `title`, each without its border or the spaces after its text.
+    fn boxed(&mut self, title: &str) -> Vec<String> {
+        let screen: Vec<Vec<char>> = self.screen().iter().map(|line| line.chars().collect()).collect();
+        let opening: Vec<char> = format!("┌ {title}").chars().collect();
+        let (top, left) = screen
+            .iter()
+            .enumerate()
+            .find_map(|(y, line)| Some((y, line.windows(opening.len()).position(|run| run == opening)?)))
+            .unwrap_or_else(|| panic!("no box titled {title:?}:\n{}", self.screen().join("\n")));
+        let right = left + screen[top][left..].iter().position(|c| *c == '┐').unwrap();
+        screen[top + 1..]
+            .iter()
+            .take_while(|line| line.get(left) == Some(&'│'))
+            .map(|line| line[left + 1..right].iter().collect::<String>().trim_end().to_string())
+            .collect()
+    }
+
     /// The one line inside the panes that contains `needle`.
     fn line(&mut self, needle: &str) -> String {
         let found = self.lines_with(needle);
@@ -2140,6 +2158,232 @@ fn b_shows_the_brief_and_a_stale_scene_says_what_changed() {
     session.keys("u");
     assert!(session.line("1 The stair gives way").contains("edited"));
     assert!(!session.shows("stale:"));
+}
+
+/// `:stale` lists every stale scene in the order the book tells them, each
+/// under its number in the Draft view, with every line of its brief that
+/// reads differently now: what it said, and what it says. (GEN-013)
+#[test]
+fn stale_lists_every_stale_scene_with_all_that_changed() {
+    let mut session = Session::made(|story| {
+        let world = story.world().unwrap();
+        let character = world.kind_by_key("character").unwrap().id.clone();
+        let want = world.field_by_key(&character, "want").unwrap().id.clone();
+        let event = world.kind_by_key("event").unwrap().id.clone();
+        let who = world.field_by_key(&event, "who").unwrap().id.clone();
+        let mira = story.add_object(&character, "Mira Castellan").unwrap();
+        story.set_text(&mira, &want, Side::Both, "to be left alone").unwrap();
+        let fall = story.add_event_near(None, true, "The stair gives way").unwrap();
+        let ledger = story
+            .add_event_near(Some(&fall), true, "Oswin keeps the ledger")
+            .unwrap();
+        let after = story.add_event_near(Some(&ledger), true, "Mira climbs again").unwrap();
+        for (event, prose) in [
+            (&fall, "The stair gave way under her."),
+            (&ledger, "He kept it."),
+            (&after, "She climbed."),
+        ] {
+            if event != &ledger {
+                story.set_text(event, &who, Side::Both, "Mira Castellan").unwrap();
+            }
+            story.save_prose(event, prose, AUTHOR, "").unwrap();
+        }
+    });
+    session.keys(":stale\n");
+    assert_eq!(
+        session.status(),
+        "no scene is stale: all the prose was written from the briefs as they read now"
+    );
+
+    // An agent changes what Mira wants: the two scenes she is in go stale,
+    // and the one between them, which does not read it, does not.
+    let mut agent = Story::open(&session.path).unwrap();
+    let world = agent.world().unwrap();
+    let character = world.kind_by_key("character").unwrap().id.clone();
+    let want = world.field_by_key(&character, "want").unwrap().id.clone();
+    let mira = world.objects_of(&character).next().unwrap().id.clone();
+    agent.set_text(&mira, &want, Side::Both, "to keep the light").unwrap();
+    agent.close().unwrap();
+    session.keys(":stale\n");
+    assert!(session.shows("2 stale scenes, in the order the book tells them"));
+    // The top line, which names the views, is left out.
+    let listed: Vec<String> = session
+        .panes()
+        .iter()
+        .skip(1)
+        .filter_map(|line| {
+            let inside = line.trim().trim_matches('│').trim();
+            (inside.starts_with("1 ")
+                || inside.starts_with("2 ")
+                || inside.starts_with("3 ")
+                || inside.starts_with("people")
+                || inside.starts_with("was")
+                || inside.starts_with("now"))
+            .then(|| inside.to_string())
+        })
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            "1 The stair gives way",
+            "people in this scene",
+            "was  Mira Castellan: want: to be left alone",
+            "now  Mira Castellan: want: to keep the light",
+            "3 Mira climbs again",
+            "people in this scene",
+            "was  Mira Castellan: want: to be left alone",
+            "now  Mira Castellan: want: to keep the light",
+        ],
+        "{:#?}",
+        session.screen()
+    );
+    // Any key closes it.
+    session.keys("\x1b");
+    assert!(!session.shows("stale scenes"));
+}
+
+/// `c` compares a scene's current version with the newest of its others,
+/// on the right, and names who wrote each; `c` in the versions compares
+/// the one under the cursor, and `:compare v1 v2` any two. (TEXT-006,
+/// TEXT-003)
+#[test]
+fn c_compares_two_versions_of_a_scene_word_by_word() {
+    let mut session = Session::made(|story| {
+        let fall = story.add_event_near(None, true, "The stair gives way").unwrap();
+        story
+            .save_prose(&fall, "The stair gave way under her.", AUTHOR, "")
+            .unwrap();
+        story
+            .save_prose(&fall, "The old stair gave way under Mira.", "agent", "claude-code")
+            .unwrap();
+        story.save_prose(&fall, "The stair held.", AUTHOR, "").unwrap();
+    });
+    session.keys(":compare v1 v2\n");
+    assert_eq!(
+        session.status(),
+        ":compare v2 v3 compares two versions of the scene under the cursor in Draft"
+    );
+    session.keys("gtgtjj");
+    assert!(session.shows("The stair held."));
+
+    // The current version, v3, against the agent's before it: the two
+    // named as the versions list names them, then the words, wrapped to
+    // the pane, then how many went and came.
+    session.keys("c");
+    let pane = |session: &mut Session| -> Vec<String> {
+        session
+            .panes()
+            .iter()
+            .skip(2)
+            .filter_map(|line| Some(line.rsplit_once("││")?.1.trim_end_matches('│').trim_end().to_string()))
+            .filter(|line| !line.is_empty())
+            .collect()
+    };
+    assert_eq!(
+        pane(&mut session),
+        [
+            " v2 · claude-code · 7 words",
+            " → v3 · you · 3 words · current",
+            " The old stair gave way under",
+            " Mira. held.",
+            " 5 words out, 1 in · c the prose",
+        ],
+        "{:#?}",
+        session.screen()
+    );
+    assert_eq!(
+        session.status(),
+        "Enter read · c the prose · e write · v versions · ? keys"
+    );
+    session.keys("c");
+    assert!(session.lists("v3 · you · 3 words · e edits it"));
+
+    // The versions name who wrote each; c there compares the one under
+    // the cursor with the current one.
+    session.keys("v");
+    assert!(session.shows("v2 · claude-code · 7 words"));
+    assert!(session.shows("v3 · you · 3 words · current"));
+    session.keys("jjc");
+    assert_eq!(
+        pane(&mut session),
+        [
+            " v1 · you · 6 words",
+            " → v3 · you · 3 words · current",
+            " The stair gave way under her.",
+            " held.",
+            " 4 words out, 1 in · c the prose",
+        ]
+    );
+
+    // Any two by number; one moves on to its prose when the cursor leaves.
+    session.keys(":compare v1 v2\n");
+    assert!(session.lists("→ v2 · claude-code · 7 words"));
+    assert!(session.lists("1 word out, 2 in · c the prose"));
+    session.keys(":compare v9\n");
+    assert_eq!(session.status(), "this scene has no v9: v lists its versions");
+    session.keys("kj");
+    assert!(session.lists("v3 · you · 3 words · e edits it"));
+}
+
+/// `:compare d1 d2` lists the scenes two drafts hold another version of,
+/// and what changed in the story between the states they were made in;
+/// `:compare d1` is against the book as it stands, and `c` in the list of
+/// drafts is too. (TEXT-008)
+#[test]
+fn drafts_are_compared_scene_by_scene_with_the_story_behind_them() {
+    let mut session = Session::made(|story| {
+        let world = story.world().unwrap();
+        let character = world.kind_by_key("character").unwrap().id.clone();
+        let want = world.field_by_key(&character, "want").unwrap().id.clone();
+        let event = world.kind_by_key("event").unwrap().id.clone();
+        let who = world.field_by_key(&event, "who").unwrap().id.clone();
+        let mira = story.add_object(&character, "Mira Castellan").unwrap();
+        let fall = story.add_event_near(None, true, "The stair gives way").unwrap();
+        let after = story.add_event_near(Some(&fall), true, "Mira climbs again").unwrap();
+        story.set_text(&fall, &who, Side::Both, "Mira Castellan").unwrap();
+        story
+            .save_prose(&fall, "The stair gave way under her.", AUTHOR, "")
+            .unwrap();
+        story.make_state_version("the cast").unwrap();
+        story.make_draft("first").unwrap();
+        story.set_text(&mira, &want, Side::Both, "to keep the light").unwrap();
+        story
+            .save_prose(&fall, "The stair gave way under Mira.", AUTHOR, "")
+            .unwrap();
+        story.save_prose(&after, "She climbed.", AUTHOR, "").unwrap();
+        story.make_state_version("").unwrap();
+        story.make_draft("").unwrap();
+    });
+    session.keys(":compare d1 d2\n");
+    assert_eq!(
+        session.boxed("draft 1 against draft 2"),
+        [
+            " draft 1 · first · 6 words",
+            " draft 2 · 8 words",
+            "",
+            " 2 scenes hold another version:",
+            "   1 The stair gives way: v1 (you) → v2 (you)",
+            "   2 Mira climbs again: no prose → v1 (you)",
+            "",
+            " the story, state 1 → state 2:",
+            "   Mira Castellan · want: — → to keep the light",
+        ],
+        "{:#?}",
+        session.screen()
+    );
+
+    session.keys("\x1b:compare d1\n");
+    assert!(session.shows("draft 1 against the book as it stands"));
+    assert!(session.shows("the book as it stands · 8 words"));
+    assert!(session.shows("the story, state 1 → now:"));
+
+    // From the list of drafts: the newest holds the book as it stands.
+    session.keys("\x1b:drafts\nc");
+    assert!(session.shows("draft 2 against the book as it stands"));
+    assert!(session.shows("every scene holds the same version in both"));
+    assert!(session.shows("the story has not changed since state 2"));
+    session.keys("\x1b:compare d7\n");
+    assert_eq!(session.status(), "there is no draft 7");
 }
 
 // ---- the author's own fields and kinds (D-031) ----

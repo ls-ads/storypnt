@@ -6,6 +6,10 @@
 //!
 //! A brief is read here too, line by line as written rather than as prose:
 //! its lines and indents carry its shape. (GEN-002)
+//!
+//! So is a comparison of two versions of a scene: the words taken out
+//! struck through, those put in marked, in the newer version's paragraphs.
+//! (TEXT-006)
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -13,13 +17,13 @@ use ratatui::style::{Modifier, Style};
 
 use super::text;
 use super::theme::Theme;
+use crate::diff::{self, Piece, Token};
 use crate::prose::{self, Block, Span};
 
 #[derive(Default)]
 pub struct Pager {
     text: String,
-    /// The text is read line by line as written, not as prose.
-    plain: bool,
+    reads: Reads,
     /// A line under the text: which version this is, and its length.
     pub footer: String,
     /// A line above the footer, in a warning colour: why a scene is stale.
@@ -33,6 +37,18 @@ pub struct Pager {
     width: usize,
 }
 
+/// How the text is read.
+#[derive(Default)]
+enum Reads {
+    #[default]
+    Prose,
+    /// Line by line as written: a brief.
+    Plain,
+    /// Two versions compared, under a heading that names them; the text
+    /// is the newer.
+    Compared { heading: String, pieces: Vec<Piece> },
+}
+
 impl Pager {
     /// Show `text` as prose. The place read to is kept when it is the
     /// same text.
@@ -41,7 +57,7 @@ impl Pager {
             self.top = 0;
         }
         self.text = text;
-        self.plain = false;
+        self.reads = Reads::Prose;
         self.footer = footer;
         self.note = String::new();
     }
@@ -49,11 +65,40 @@ impl Pager {
     /// Show `text` line by line as it is written: a brief.
     pub fn load_plain(&mut self, text: String, footer: String) {
         self.load(text, footer);
-        self.plain = true;
+        self.reads = Reads::Plain;
+    }
+
+    /// Show two versions compared, from the top, under `heading`, a line
+    /// or more that names them; `newer` is what `y` copies.
+    pub fn load_compared(&mut self, heading: &str, pieces: Vec<Piece>, newer: String, footer: String) {
+        self.load(newer, footer);
+        self.top = 0;
+        let heading = heading.lines().map(|line| format!("# {line}")).collect::<Vec<_>>();
+        self.reads = Reads::Compared {
+            heading: heading.join("\n"),
+            pieces,
+        };
+    }
+
+    /// The text set out for a pane `width` columns wide, as it is read.
+    fn lay_out(&self, width: usize) -> Vec<Shown> {
+        match &self.reads {
+            Reads::Prose => lay_out(&self.text, width),
+            Reads::Plain => lay_out_plain(&self.text, width),
+            Reads::Compared { heading, pieces } => {
+                let mut lines = lay_out_plain(heading, width);
+                lines.push(Shown::blank());
+                lines.extend(lay_out_compared(pieces, width));
+                lines
+            }
+        }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.text.trim().is_empty()
+        match &self.reads {
+            Reads::Compared { .. } => false,
+            _ => self.text.trim().is_empty(),
+        }
     }
 
     pub fn text(&self) -> &str {
@@ -84,12 +129,7 @@ impl Pager {
     /// The words of each line as last drawn: what `/` searches while
     /// reading. A line's number is where `go_to` takes it.
     pub fn search_lines(&self) -> Vec<String> {
-        let lines = if self.plain {
-            lay_out_plain(&self.text, self.width.max(1))
-        } else {
-            lay_out(&self.text, self.width.max(1))
-        };
-        lines
+        self.lay_out(self.width.max(1))
             .into_iter()
             .map(|line| line.runs.into_iter().map(|(words, _)| words).collect())
             .collect()
@@ -125,11 +165,7 @@ impl Pager {
                 Style::new().fg(theme.overlay),
             );
         } else {
-            let lines = if self.plain {
-                lay_out_plain(&self.text, room)
-            } else {
-                lay_out(&self.text, room)
-            };
+            let lines = self.lay_out(room);
             self.total = lines.len();
             self.height = height;
             self.width = room;
@@ -143,7 +179,7 @@ impl Pager {
                     Set::Heading => theme.blue,
                 };
                 let mut x = area.x + 1 + line.indent as u16;
-                for (words, emphasis) in &line.runs {
+                for (words, look) in &line.runs {
                     let left = (area.x + 1 + room as u16).saturating_sub(x) as usize;
                     let style = Style::new().fg(colour);
                     let style = if line.set == Set::Heading {
@@ -151,10 +187,13 @@ impl Pager {
                     } else {
                         style
                     };
-                    let style = if *emphasis {
-                        style.add_modifier(Modifier::ITALIC)
-                    } else {
-                        style
+                    let style = match look {
+                        Look::Plain => style,
+                        Look::Emphasis => style.add_modifier(Modifier::ITALIC),
+                        // Struck through as well as coloured, so the
+                        // difference is there without colour too.
+                        Look::Gone => style.fg(theme.red).add_modifier(Modifier::CROSSED_OUT),
+                        Look::New => style.fg(theme.green).add_modifier(Modifier::UNDERLINED),
                     };
                     (x, _) = buf.set_stringn(x, y, words, left, style);
                 }
@@ -182,13 +221,25 @@ pub enum Set {
     Heading,
 }
 
+/// How a run of words looks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Look {
+    Plain,
+    /// In italics.
+    Emphasis,
+    /// Taken out, in a comparison.
+    Gone,
+    /// Put in, in a comparison.
+    New,
+}
+
 /// One line as the pane shows it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shown {
     /// Columns in from the left of the pane.
     pub indent: usize,
-    /// Runs of words, each in italics or not.
-    pub runs: Vec<(String, bool)>,
+    /// Runs of words, each with how it looks.
+    pub runs: Vec<(String, Look)>,
     pub set: Set,
 }
 
@@ -229,13 +280,13 @@ pub fn lay_out(text: &str, width: usize) -> Vec<Shown> {
             lines.push(Shown::blank());
         }
         match block {
-            Block::Paragraph(spans) => lines.extend(fill(&spans, width, 0, Set::Plain)),
+            Block::Paragraph(spans) => lines.extend(fill(words(&spans), width, 0, Set::Plain)),
             Block::Quote(paragraphs) => {
                 for (n, spans) in paragraphs.iter().enumerate() {
                     if n > 0 {
                         lines.push(Shown::blank());
                     }
-                    lines.extend(fill(spans, width, QUOTE_INDENT.min(width / 2), Set::Quoted));
+                    lines.extend(fill(words(spans), width, QUOTE_INDENT.min(width / 2), Set::Quoted));
                 }
             }
             Block::Verse(verse) => {
@@ -243,7 +294,7 @@ pub fn lay_out(text: &str, width: usize) -> Vec<Shown> {
                     if spans.is_empty() {
                         lines.push(Shown::blank());
                     } else {
-                        lines.extend(fill(spans, width, VERSE_INDENT.min(width / 2), Set::Plain));
+                        lines.extend(fill(words(spans), width, VERSE_INDENT.min(width / 2), Set::Plain));
                     }
                 }
             }
@@ -251,7 +302,7 @@ pub fn lay_out(text: &str, width: usize) -> Vec<Shown> {
                 let shown = text::fit(SCENE_BREAK, width);
                 lines.push(Shown {
                     indent: width.saturating_sub(text::width(&shown)) / 2,
-                    runs: vec![(shown, false)],
+                    runs: vec![(shown, Look::Plain)],
                     set: Set::Break,
                 });
             }
@@ -283,16 +334,53 @@ pub fn lay_out_plain(text: &str, width: usize) -> Vec<Shown> {
             text: words.to_string(),
             emphasis: false,
         }];
-        lines.extend(fill(&spans, width, indent, set));
+        lines.extend(fill(self::words(&spans), width, indent, set));
     }
+    lines
+}
+
+/// Two versions compared, for a pane `width` columns wide: the newer
+/// version's paragraphs, with the words taken out and put in among the
+/// words kept. A paragraph break taken out or put in is shown as `¶`, so
+/// paragraphs joined or split can be seen; the lines follow the newer.
+/// What prose marks as emphasis is shown with its marks, as written.
+pub fn lay_out_compared(pieces: &[Piece], width: usize) -> Vec<Shown> {
+    let width = width.max(1);
+    let look = |change: diff::Change| match change {
+        diff::Change::Same => Look::Plain,
+        diff::Change::Gone => Look::Gone,
+        diff::Change::New => Look::New,
+    };
+    let mut lines = Vec::new();
+    let mut words: Vec<Vec<(String, Look)>> = Vec::new();
+    let flush = |words: &mut Vec<Vec<(String, Look)>>, lines: &mut Vec<Shown>| {
+        lines.extend(fill(std::mem::take(words), width, 0, Set::Plain));
+    };
+    for piece in pieces {
+        match (&piece.token, piece.change) {
+            (Token::Word(word), change) => words.push(vec![(text::clean(word, usize::MAX), look(change))]),
+            (Token::Paragraph, diff::Change::Gone) => words.push(vec![("¶".to_string(), Look::Gone)]),
+            (Token::Line, diff::Change::Gone) => words.push(vec![("/".to_string(), Look::Gone)]),
+            (Token::Paragraph, change) => {
+                if change == diff::Change::New {
+                    words.push(vec![("¶".to_string(), Look::New)]);
+                }
+                flush(&mut words, &mut lines);
+                lines.push(Shown::blank());
+            }
+            (Token::Line, _) => flush(&mut words, &mut lines),
+        }
+    }
+    flush(&mut words, &mut lines);
     lines
 }
 
 /// The words of a run of spans, each word its own runs: a word can be
 /// partly in italics (`*un*done`).
-fn words(spans: &[Span]) -> Vec<Vec<(String, bool)>> {
-    let mut words: Vec<Vec<(String, bool)>> = vec![Vec::new()];
+fn words(spans: &[Span]) -> Vec<Vec<(String, Look)>> {
+    let mut words: Vec<Vec<(String, Look)>> = vec![Vec::new()];
     for span in spans {
+        let look = if span.emphasis { Look::Emphasis } else { Look::Plain };
         for (n, piece) in span.text.split(' ').enumerate() {
             if n > 0 {
                 words.push(Vec::new());
@@ -300,7 +388,7 @@ fn words(spans: &[Span]) -> Vec<Vec<(String, bool)>> {
             if !piece.is_empty()
                 && let Some(word) = words.last_mut()
             {
-                word.push((piece.to_string(), span.emphasis));
+                word.push((piece.to_string(), look));
             }
         }
     }
@@ -308,50 +396,54 @@ fn words(spans: &[Span]) -> Vec<Vec<(String, bool)>> {
     words
 }
 
-/// Add words to a line's runs, joining them to the last run if that reads
-/// the same way.
-fn add(runs: &mut Vec<(String, bool)>, words: &str, emphasis: bool) {
+/// Add words to a line's runs, joining them to the last run if that looks
+/// the same.
+fn add(runs: &mut Vec<(String, Look)>, words: &str, look: Look) {
     match runs.last_mut() {
-        Some((last, same)) if *same == emphasis => last.push_str(words),
-        _ => runs.push((words.to_string(), emphasis)),
+        Some((last, same)) if *same == look => last.push_str(words),
+        _ => runs.push((words.to_string(), look)),
     }
 }
 
-/// Spans wrapped at spaces into lines `width` wide, set in by `indent`.
-fn fill(spans: &[Span], width: usize, indent: usize, set: Set) -> Vec<Shown> {
+/// Words wrapped at spaces into lines `width` wide, set in by `indent`.
+fn fill(words: Vec<Vec<(String, Look)>>, width: usize, indent: usize, set: Set) -> Vec<Shown> {
     let room = width.saturating_sub(indent).max(1);
-    let line_of = |runs: Vec<(String, bool)>| Shown { indent, runs, set };
+    let line_of = |runs: Vec<(String, Look)>| Shown { indent, runs, set };
     let mut lines = Vec::new();
-    let mut runs: Vec<(String, bool)> = Vec::new();
+    let mut runs: Vec<(String, Look)> = Vec::new();
     let mut used = 0;
-    for word in words(spans) {
+    for word in words {
         let word_width: usize = word.iter().map(|(piece, _)| text::width(piece)).sum();
         if used > 0 && used + 1 + word_width > room {
             lines.push(line_of(std::mem::take(&mut runs)));
             used = 0;
         }
         if used > 0 {
-            // The space between two words in italics is in italics too.
-            let emphasis = runs.last().is_some_and(|(_, last)| *last) && word[0].1;
-            add(&mut runs, " ", emphasis);
+            // The space between two words in italics is in italics too,
+            // and between two taken out, taken out.
+            let look = match runs.last() {
+                Some((_, last)) if *last == word[0].1 => *last,
+                _ => Look::Plain,
+            };
+            add(&mut runs, " ", look);
             used += 1;
         }
         if used == 0 && word_width > room {
             // A word wider than the whole line is cut across lines, in the
-            // way its start reads.
-            let emphasis = word[0].1;
+            // way its start looks.
+            let look = word[0].1;
             let mut rest: String = word.iter().map(|(piece, _)| piece.as_str()).collect();
             while text::width(&rest) > room {
                 let piece = text::fit_exact(&rest, room);
                 rest = rest[piece.len()..].to_string();
-                lines.push(line_of(vec![(piece, emphasis)]));
+                lines.push(line_of(vec![(piece, look)]));
             }
             used = text::width(&rest);
-            add(&mut runs, &rest, emphasis);
+            add(&mut runs, &rest, look);
             continue;
         }
-        for (piece, emphasis) in &word {
-            add(&mut runs, piece, *emphasis);
+        for (piece, look) in &word {
+            add(&mut runs, piece, *look);
         }
         used += word_width;
     }
@@ -399,13 +491,43 @@ mod tests {
         assert_eq!(
             lines[0].runs,
             [
-                ("She had ".to_string(), false),
-                ("never".to_string(), true),
-                (" been ".to_string(), false),
-                ("un".to_string(), true),
-                ("done.".to_string(), false),
+                ("She had ".to_string(), Look::Plain),
+                ("never".to_string(), Look::Emphasis),
+                (" been ".to_string(), Look::Plain),
+                ("un".to_string(), Look::Emphasis),
+                ("done.".to_string(), Look::Plain),
             ]
         );
+    }
+
+    #[test]
+    fn a_comparison_marks_what_was_taken_out_and_put_in_in_the_newer_paragraphs() {
+        let pieces = diff::compare(
+            "The stair gave way under her.\n\nShe fell.",
+            "The old stair held.\n\nShe fell. She rose.",
+        );
+        let lines = lay_out_compared(&pieces, 40);
+        assert_eq!(
+            words_of(&lines),
+            ["The old stair gave way under her. held.", "", "She fell. She rose."]
+        );
+        assert_eq!(
+            lines[0].runs,
+            [
+                ("The ".to_string(), Look::Plain),
+                ("old".to_string(), Look::New),
+                (" stair ".to_string(), Look::Plain),
+                ("gave way under her.".to_string(), Look::Gone),
+                (" ".to_string(), Look::Plain),
+                ("held.".to_string(), Look::New),
+            ]
+        );
+        assert_eq!(lines[2].runs[1], ("She rose.".to_string(), Look::New));
+        // A paragraph split shows where; verse keeps its lines.
+        let split = lay_out_compared(&diff::compare("One. Two.", "One.\n\nTwo."), 40);
+        assert_eq!(words_of(&split), ["One. ¶", "", "Two."]);
+        let verse = lay_out_compared(&diff::compare("| a\n| b", "| a\n| c"), 40);
+        assert_eq!(words_of(&verse), ["| a", "| b c"]);
     }
 
     #[test]

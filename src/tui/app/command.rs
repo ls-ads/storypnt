@@ -1,18 +1,19 @@
 //! The `:` line: the few things done by name rather than by a key.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use super::{App, Goal, View};
+use crate::compile;
 use crate::model::Id;
 use crate::plot;
-use crate::tools::DefinitionTarget;
+use crate::tools::{DefinitionTarget, Difference, DraftsCompared, SceneLine};
 use crate::tui::overlay::{Overlay, Pick, Picker};
 use crate::tui::text;
 use crate::world::{World, thousands};
 
 /// Every command, for the message that answers one not known.
 const COMMANDS: &str = ":version :versions :compare :draft :drafts :branches :kind :define :knows :content \
-                        :files :export :direct :world :plot :draft-view :review :q";
+                        :stale :files :export :direct :world :plot :draft-view :review :q";
 
 impl App {
     pub(super) fn run_command(&mut self, typed: &str) {
@@ -59,6 +60,7 @@ impl App {
             "branches" => self.list_branches(),
             "knows" => self.show_knowing(),
             "content" => self.list_content(),
+            "stale" => self.list_stale(),
             other => self.message = Some((format!("not a command: {other} · the commands are {COMMANDS}"), true)),
         }
     }
@@ -127,14 +129,28 @@ impl App {
     }
 
     /// `:compare 2`, or `:compare 2 3`: what differs between two state
-    /// versions, or between one and now.
+    /// versions, or between one and now. `v2 v3` compares two versions of
+    /// the scene under the cursor, and `d1 d2` two drafts of the book.
     fn compare(&mut self, rest: &str) {
-        let numbers: Vec<i64> = rest.split_whitespace().filter_map(|word| word.parse().ok()).collect();
+        let words: Vec<&str> = rest.split_whitespace().collect();
+        let marked = |mark: char| -> Option<Vec<i64>> {
+            if words.is_empty() {
+                return None;
+            }
+            words.iter().map(|word| word.strip_prefix(mark)?.parse().ok()).collect()
+        };
+        if let Some(numbers) = marked('v') {
+            return self.compare_numbered(&numbers);
+        }
+        if let Some(numbers) = marked('d') {
+            return self.compare_drafts(&numbers);
+        }
+        let numbers: Vec<i64> = words.iter().filter_map(|word| word.parse().ok()).collect();
         let (from, to) = match numbers.as_slice() {
-            [from] => (*from, None),
-            [from, to] => (*from, Some(*to)),
+            [from] if words.len() == 1 => (*from, None),
+            [from, to] if words.len() == 2 => (*from, Some(*to)),
             _ => {
-                self.say(":compare 2 shows what changed since state 2; :compare 2 3 between two");
+                self.say(":compare 2 [3] states · v2 [v3] a scene's versions · d1 [d2] drafts, against now if one");
                 return;
             }
         };
@@ -147,15 +163,45 @@ impl App {
         if found.is_empty() {
             lines.push("nothing differs".to_string());
         }
-        for difference in found {
-            let what = if difference.field.is_empty() {
-                difference.object.clone()
-            } else {
-                format!("{} · {}", difference.object, difference.field)
-            };
-            lines.push(format!("{what}: {} → {}", difference.before, difference.after));
-        }
+        lines.extend(found.iter().map(difference_line));
         self.overlay = Some(Overlay::from_lines(format!("state {from} against {to_name}"), lines));
+    }
+
+    /// `:compare d1 d2`, or `:compare d1` against the book as it stands:
+    /// which scenes hold another version, and what changed in the story
+    /// between them. (TEXT-008)
+    fn compare_drafts(&mut self, numbers: &[i64]) {
+        let (from, to) = match numbers {
+            [from] => (*from, None),
+            [from, to] => (*from, Some(*to)),
+            _ => {
+                self.say(":compare d1 compares draft 1 with the book as it stands; :compare d1 d2 two drafts");
+                return;
+            }
+        };
+        let compared = match self.story.compare_drafts(from, to) {
+            Ok(compared) => compared,
+            Err(error) => return self.message = Some((error, true)),
+        };
+        let title = match to {
+            Some(to) => format!("draft {from} against draft {to}"),
+            None => format!("draft {from} against the book as it stands"),
+        };
+        let lines = drafts_lines(&self.world, &compared);
+        self.overlay = Some(Overlay::from_lines(title, lines));
+    }
+
+    /// `c` in the list of drafts: the one under the cursor against the book
+    /// as it stands.
+    pub(super) fn compare_picked_draft(&mut self) {
+        let Some((picker, _)) = self.picker.take() else { return };
+        if let Some(number) = picker
+            .picked()
+            .and_then(|pick| pick.value.as_deref())
+            .and_then(|value| value.parse().ok())
+        {
+            self.compare_drafts(&[number]);
+        }
     }
 
     fn list_drafts(&mut self) {
@@ -183,7 +229,10 @@ impl App {
             })
             .collect();
         self.open_picker(
-            Picker::one("drafts of the book · Enter goes back to one", options),
+            Picker::one(
+                "drafts of the book · Enter goes back to one · c compares it with now",
+                options,
+            ),
             Goal::BookDraft,
         );
     }
@@ -246,6 +295,27 @@ impl App {
             format!("who knows what at {}", world.name(&event)),
             lines,
         ));
+    }
+
+    /// `:stale`: every scene whose brief reads differently now from the
+    /// one its prose was written from, in the order the book tells them,
+    /// each with all that changed: what would be written again, and why.
+    /// (GEN-013, TEXT-004)
+    fn list_stale(&mut self) {
+        let scenes = match self.story.scene_lines() {
+            Ok(scenes) => scenes,
+            Err(error) => return self.message = Some((error, true)),
+        };
+        let title = match scenes.iter().filter(|scene| !scene.stale.is_empty()).count() {
+            0 => {
+                self.say("no scene is stale: all the prose was written from the briefs as they read now");
+                return;
+            }
+            1 => "1 stale scene · what its brief says now".to_string(),
+            count => format!("{count} stale scenes, in the order the book tells them · what their briefs say now"),
+        };
+        let lines = stale_lines(&self.world, &scenes);
+        self.overlay = Some(Overlay::from_lines(title, lines));
     }
 
     /// `:content`: the book's content notes, topic by topic: the most each
@@ -315,6 +385,144 @@ impl App {
             Goal::Chapter,
         );
     }
+}
+
+/// The number the Draft view gives each scene, in reading order: 2.1 for
+/// the first scene of chapter 2, a plain count for a scene in no chapter.
+fn scene_numbers<'a>(world: &World, slots: impl IntoIterator<Item = &'a plot::Slot>) -> Vec<String> {
+    let chapters: HashMap<Id, usize> = plot::chapters(world)
+        .into_iter()
+        .enumerate()
+        .map(|(at, id)| (id, at + 1))
+        .collect();
+    let mut counted: HashMap<Option<Id>, usize> = HashMap::new();
+    slots
+        .into_iter()
+        .map(|slot| {
+            let chapter = slot.chapter.clone().filter(|id| world.contains(id));
+            let count = counted.entry(chapter.clone()).or_default();
+            *count += 1;
+            match chapter.as_ref().and_then(|id| chapters.get(id)) {
+                Some(chapter) => format!("{chapter}.{count}"),
+                None => count.to_string(),
+            }
+        })
+        .collect()
+}
+
+/// One difference between two states as a line: `Mira · want: a → b`.
+fn difference_line(difference: &Difference) -> String {
+    let what = if difference.field.is_empty() {
+        difference.object.clone()
+    } else {
+        format!("{} · {}", difference.object, difference.field)
+    };
+    format!("{what}: {} → {}", difference.before, difference.after)
+}
+
+/// `:compare d1 d2` as lines to read: the two drafts, the scenes that hold
+/// another version, then what changed in the story between them.
+fn drafts_lines(world: &World, compared: &DraftsCompared) -> Vec<String> {
+    let draft = |number: i64, label: &str, words: i64| {
+        let label = if label.is_empty() {
+            String::new()
+        } else {
+            format!(" · {label}")
+        };
+        format!("draft {number}{label} · {} words", thousands(words))
+    };
+    let mut lines = vec![draft(compared.from.number, &compared.from.label, compared.words.0)];
+    lines.push(match &compared.to {
+        Some(to) => draft(to.number, &to.label, compared.words.1),
+        None => format!("the book as it stands · {} words", thousands(compared.words.1)),
+    });
+    lines.push(String::new());
+
+    let book = compile::Book::new(world);
+    let numbers: HashMap<&Id, String> = book
+        .scenes()
+        .iter()
+        .zip(scene_numbers(world, book.scenes()))
+        .filter_map(|(slot, number)| Some((slot.scene.as_ref()?, number)))
+        .collect();
+    lines.push(match compared.scenes.len() {
+        0 => "every scene holds the same version in both".to_string(),
+        1 => "1 scene holds another version:".to_string(),
+        count => format!("{count} scenes hold another version:"),
+    });
+    let version = |version: Option<&crate::tools::VersionRow>| match version {
+        Some(version) => format!("v{} ({})", version.number, super::draft::written_by(version)),
+        None => "no prose".to_string(),
+    };
+    for scene in &compared.scenes {
+        let name = match numbers.get(&scene.scene) {
+            Some(number) => format!("{number} {}", world.name(&scene.scene)),
+            None if world.contains(&scene.scene) => format!("{}, no longer in the book", world.name(&scene.scene)),
+            None => "a scene since deleted".to_string(),
+        };
+        lines.push(format!(
+            "  {name}: {} → {}",
+            version(scene.before.as_ref()),
+            version(scene.after.as_ref())
+        ));
+    }
+    lines.push(String::new());
+
+    let state = |number: i64| format!("state {number}");
+    let (from_state, to_state) = (
+        compared.from.state_version,
+        compared.to.as_ref().map(|to| to.state_version),
+    );
+    let to_named = to_state.map_or_else(|| "now".to_string(), state);
+    match &compared.story {
+        None => {
+            let early = if from_state == 0 {
+                compared.from.number
+            } else {
+                compared.to.as_ref().map_or(0, |to| to.number)
+            };
+            lines.push(format!(
+                "what changed in the story between them is not known: draft {early} was made before any state version"
+            ));
+        }
+        Some(found) if found.is_empty() => lines.push(match to_state {
+            Some(_) => format!("the story is the same in both: {}", state(from_state)),
+            None => format!("the story has not changed since {}", state(from_state)),
+        }),
+        Some(found) => {
+            lines.push(format!("the story, {} → {to_named}:", state(from_state)));
+            lines.extend(
+                found
+                    .iter()
+                    .map(|difference| format!("  {}", difference_line(difference))),
+            );
+        }
+    }
+    lines
+}
+
+/// `:stale` as lines to read: each stale scene under the number the
+/// Draft view gives it, then each section of its brief that reads
+/// differently now, with what it said and what it says.
+fn stale_lines(world: &World, scenes: &[SceneLine]) -> Vec<String> {
+    let numbers = scene_numbers(world, scenes.iter().map(|scene| &scene.slot));
+    let mut lines = Vec::new();
+    for (scene, number) in scenes.iter().zip(numbers) {
+        let Some(id) = scene.slot.id() else { continue };
+        if scene.stale.is_empty() {
+            continue;
+        }
+        if !lines.is_empty() {
+            lines.push(String::new());
+        }
+        lines.push(format!("{number} {}", world.name(id)));
+        for change in &scene.stale {
+            lines.push(format!("  {}", change.heading.to_lowercase()));
+            lines.extend(change.gone.iter().map(|line| format!("    was  {line}")));
+            lines.extend(change.new.iter().map(|line| format!("    now  {line}")));
+        }
+    }
+    lines
 }
 
 /// The chapter an event or scene is in, or the chapter itself.

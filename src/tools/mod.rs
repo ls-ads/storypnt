@@ -14,6 +14,7 @@
 //!   reject. Agents reach it only through `policy`.
 
 mod check;
+mod compare;
 mod define;
 mod edit;
 mod export;
@@ -33,6 +34,7 @@ use crate::world::{Object, World};
 pub use crate::history::{Branch, Receipt, Touched};
 pub use crate::store::{DraftRow, VersionRow};
 pub use check::Checked;
+pub use compare::{DraftsCompared, SceneCompared};
 pub use define::DefinitionTarget;
 pub use export::{Exported, Files, export_place, ready_to_write, write_export};
 pub use order::Order;

@@ -797,6 +797,13 @@ impl App {
                 }
                 self.finish_picker();
             }
+            // `c` compares the version or the draft under the cursor.
+            (KeyCode::Char('c'), Chord::Plain) if matches!(self.picker, Some((_, Goal::SceneVersion { .. }))) => {
+                self.compare_picked_version();
+            }
+            (KeyCode::Char('c'), Chord::Plain) if matches!(self.picker, Some((_, Goal::BookDraft))) => {
+                self.compare_picked_draft();
+            }
             (KeyCode::Enter, _) => self.finish_picker(),
             (KeyCode::Esc, _) | (KeyCode::Char('q'), Chord::Plain) | (KeyCode::Char('c'), Chord::Ctrl) => {
                 self.picker = None;
@@ -1373,8 +1380,8 @@ Everywhere
   g-  g+           every state the story was in, across branches
   ma  'a           mark what is under the cursor as a; go back to it
   :                a command: :version :versions :compare :draft :drafts
-                   :branches :kind :define :knows :content :files
-                   :export
+                   :branches :kind :define :knows :content :stale
+                   :files :export
   ?                this list
   q                quit; every change is already saved";
 

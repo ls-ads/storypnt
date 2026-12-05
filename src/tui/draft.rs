@@ -16,7 +16,7 @@ use crate::content;
 use crate::model::Id;
 use crate::plot;
 use crate::targets::{self, Level, Target, Targets};
-use crate::tools::SceneLine;
+use crate::tools::{SceneLine, VersionRow};
 use crate::world::{World, thousands};
 
 /// One line of the manuscript tree.
@@ -71,13 +71,23 @@ pub struct DraftPane {
 }
 
 /// What the pane on the right shows for a scene.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Shows {
     Prose,
     /// What a writer is told for it. (GEN-002)
     Brief,
     /// What the checks find in it. (CHECK-001, CHECK-002)
     Findings,
+    /// Two of its versions compared. (TEXT-006)
+    Compared(Box<Compared>),
+}
+
+/// Two versions of one scene, the older first.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Compared {
+    pub scene: Id,
+    pub older: VersionRow,
+    pub newer: VersionRow,
 }
 
 impl DraftPane {

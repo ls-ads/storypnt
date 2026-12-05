@@ -141,6 +141,20 @@ This project follows [Semantic Versioning](https://semver.org/).
   headings, scenes are parted by scene breaks, and scenes with no prose
   yet are left out and counted. A book of 500,000 words exports in about
   55 ms.
+- Comparing versions: `c` in Draft shows a scene's current version against
+  the newest of its others, word by word, the words taken out struck
+  through and those put in underlined; `c` in the list of versions compares
+  the one under the cursor, and `:compare v1 v3` any two. A paragraph left
+  alone is passed over whole, and a word two rewritten sentences happen to
+  share is not shown as kept. Two versions of a 10,000-word scene are
+  compared in about 10 ms.
+- Comparing drafts: `:compare d1 d2`, or `:compare d1` against the book as
+  it stands (`c` in the list of drafts), lists the scenes that hold
+  another version and what changed in the story between the states the
+  drafts were made in.
+- `:stale` lists every stale scene in the order the book tells them, each
+  with every line of its brief that reads differently now: what it said,
+  and what it says.
 
 ### Changed
 
@@ -153,6 +167,8 @@ This project follows [Semantic Versioning](https://semver.org/).
   no key pressed.
 - A part's sentence and paragraph targets reach the briefs of its scenes;
   before, only the scene's, its chapter's and the book's did.
+- The list of a scene's versions names the agent or model that wrote each,
+  not only that one did.
 
 ### Fixed
 

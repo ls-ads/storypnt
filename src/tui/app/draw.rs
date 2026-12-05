@@ -305,6 +305,9 @@ impl App {
         if self.draft.reading && self.draft.shows == Shows::Findings {
             return "j k scroll · x the prose · Tab back · ? keys".to_string();
         }
+        if self.draft.reading && matches!(self.draft.shows, Shows::Compared(_)) {
+            return "j k scroll · c the prose · Tab back · ? keys".to_string();
+        }
         if self.draft.reading {
             return "j k scroll · e edit in your editor · b brief · Tab back · ? keys".to_string();
         }
@@ -330,6 +333,9 @@ impl App {
             }
             Some(DraftRow::Scene(..)) if self.draft.shows == Shows::Findings => {
                 "Enter read · x the prose · e write · v versions · ? keys".to_string()
+            }
+            Some(DraftRow::Scene(..)) if matches!(self.draft.shows, Shows::Compared(_)) => {
+                "Enter read · c the prose · e write · v versions · ? keys".to_string()
             }
             Some(DraftRow::Scene(..)) => "Enter read · e write · b brief · v versions · s final · ? keys".to_string(),
             _ if movable => "J K move · Enter fold · l h open, close · ? keys".to_string(),
