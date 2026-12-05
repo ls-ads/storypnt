@@ -1,0 +1,187 @@
+//! Versions: numbered versions of the state, versions of each scene's
+//! prose, and numbered drafts of the whole book. (D-029, D-014, WORLD-010,
+//! TEXT-002, TEXT-008)
+
+mod common;
+
+use common::Folder;
+use storypnt::model::{Id, Side};
+use storypnt::tools::{AUTHOR, Story, count_words};
+
+fn story_with_mira(folder: &Folder) -> (Story, Id, Id) {
+    let mut story = Story::create(&folder.file("s.storypnt")).unwrap();
+    let world = story.world().unwrap();
+    let character = world.kind_by_key("character").unwrap();
+    let want = world.field_by_key(&character.id, "want").unwrap().id.clone();
+    let mira = story.add_object(&character.id, "Mira Castellan").unwrap();
+    (story, mira, want)
+}
+
+fn want_of(story: &mut Story, mira: &Id) -> String {
+    story.world().unwrap().text(mira, "want").unwrap_or("").to_string()
+}
+
+#[test]
+fn state_versions_are_numbered_and_made_only_when_something_changed() {
+    let folder = Folder::new();
+    let (mut story, mira, want) = story_with_mira(&folder);
+    assert_eq!(story.state_name().unwrap(), None);
+    assert_eq!(story.make_state_version("the cast").unwrap(), Some(1));
+    assert_eq!(story.state_name().unwrap().as_deref(), Some("state 1"));
+    // Nothing has changed: no new version.
+    assert_eq!(story.make_state_version("again").unwrap(), None);
+
+    story.set_text(&mira, &want, Side::Both, "to find her brother").unwrap();
+    assert_eq!(story.state_name().unwrap().as_deref(), Some("state 1+"));
+    assert_eq!(story.make_state_version("").unwrap(), Some(2));
+    let versions = story.state_versions().unwrap();
+    let labels: Vec<(i64, &str)> = versions.iter().map(|v| (v.number, v.label.as_str())).collect();
+    assert_eq!(labels, [(1, "the cast"), (2, "")]);
+    assert!(versions.iter().all(|version| version.who == AUTHOR));
+}
+
+#[test]
+fn two_states_are_compared_field_by_field() {
+    let folder = Folder::new();
+    let (mut story, mira, want) = story_with_mira(&folder);
+    story.make_state_version("").unwrap();
+    story.set_text(&mira, &want, Side::Both, "to find her brother").unwrap();
+    let place = story.world().unwrap().kind_by_key("place").unwrap().id.clone();
+    story.add_object(&place, "The Salt Stair").unwrap();
+    story.make_state_version("").unwrap();
+
+    let found = story.compare_states(1, Some(2)).unwrap();
+    let lines: Vec<String> = found
+        .iter()
+        .map(|d| format!("{} | {} | {} → {}", d.object, d.field, d.before, d.after))
+        .collect();
+    assert!(
+        lines.contains(&"Mira Castellan | want | — → to find her brother".to_string()),
+        "{lines:?}"
+    );
+    assert!(
+        lines.contains(&"The Salt Stair |  | not there → there".to_string()),
+        "{lines:?}"
+    );
+    // Against now, when nothing has changed since: nothing differs.
+    assert!(story.compare_states(2, None).unwrap().is_empty());
+    assert!(story.compare_states(9, None).is_err());
+}
+
+#[test]
+fn going_back_to_a_state_is_one_change_that_undo_takes_back() {
+    let folder = Folder::new();
+    let (mut story, mira, want) = story_with_mira(&folder);
+    story.set_text(&mira, &want, Side::Both, "to go home").unwrap();
+    story.make_state_version("").unwrap();
+    story.set_text(&mira, &want, Side::Both, "to find her brother").unwrap();
+    let place = story.world().unwrap().kind_by_key("place").unwrap().id.clone();
+    let stair = story.add_object(&place, "The Salt Stair").unwrap();
+
+    assert_eq!(story.go_to_state(1).unwrap(), 2);
+    assert_eq!(want_of(&mut story, &mira), "to go home");
+    assert!(!story.world().unwrap().contains(&stair));
+    // The versions after it are not lost, and the move is undoable.
+    let receipt = story.undo().unwrap().unwrap();
+    assert_eq!(receipt.text, "go back to state 1");
+    assert_eq!(want_of(&mut story, &mira), "to find her brother");
+    assert!(story.world().unwrap().contains(&stair));
+    assert!(story.go_to_state(7).is_err());
+}
+
+#[test]
+fn saved_prose_is_kept_as_versions_and_any_can_be_made_current_again() {
+    let folder = Folder::new();
+    let (mut story, _, _) = story_with_mira(&folder);
+    let event = story.add_event_near(None, true, "Mira finds the letter").unwrap();
+    assert_eq!(story.prose(&event).unwrap(), None);
+
+    // Saving prose for an event gives it a scene of its own.
+    let first = story
+        .save_prose(&event, "The letter was in the drawer.", AUTHOR, "")
+        .unwrap()
+        .unwrap();
+    assert_eq!((first.number, first.words), (1, 6));
+    let second = story
+        .save_prose(&event, "The letter was in the drawer, under the bills.", AUTHOR, "")
+        .unwrap()
+        .unwrap();
+    assert_eq!(second.number, 2);
+    // The same words again are not a new version.
+    assert_eq!(
+        story
+            .save_prose(&event, "The letter was in the drawer, under the bills.", AUTHOR, "")
+            .unwrap(),
+        None
+    );
+
+    let scene = second.scene.clone();
+    let world = story.world().unwrap();
+    assert!(world.is_kind(&scene, "scene"));
+    assert_eq!(world.references(&scene, "tells"), std::slice::from_ref(&event));
+    let (current, text) = story.prose(&scene).unwrap().unwrap();
+    assert_eq!(current.number, 2);
+    assert!(text.ends_with("under the bills."));
+
+    // Version 1 made current again: the text comes back, nothing is lost,
+    // and undo puts version 2 back.
+    assert!(story.make_current(&scene, &first.id).unwrap());
+    let (current, text) = story.prose(&event).unwrap().unwrap();
+    assert_eq!((current.number, text.as_str()), (1, "The letter was in the drawer."));
+    assert_eq!(story.scene_versions(&scene).unwrap().len(), 2);
+    story.undo().unwrap();
+    assert_eq!(story.prose(&scene).unwrap().unwrap().0.number, 2);
+    // A version of another scene cannot be made this one's.
+    let other = story.add_event_near(None, true, "Oswin lies").unwrap();
+    let theirs = story.save_prose(&other, "He lied.", AUTHOR, "").unwrap().unwrap();
+    assert!(story.make_current(&scene, &theirs.id).is_err());
+    // Prose belongs to scenes and events only.
+    let character = story.world().unwrap().kind_by_key("character").unwrap().id.clone();
+    let bram = story.add_object(&character, "Bram").unwrap();
+    assert!(story.save_prose(&bram, "Words.", AUTHOR, "").is_err());
+}
+
+#[test]
+fn a_draft_of_the_book_remembers_the_version_each_scene_had() {
+    let folder = Folder::new();
+    let (mut story, _, _) = story_with_mira(&folder);
+    let a = story.add_event_near(None, true, "a").unwrap();
+    let b = story.add_event_near(None, true, "b").unwrap();
+    story.save_prose(&a, "One two three.", AUTHOR, "").unwrap();
+    story.save_prose(&b, "Four five.", AUTHOR, "").unwrap();
+    assert_eq!(story.make_draft("first").unwrap(), 1);
+    let drafts = story.drafts().unwrap();
+    assert_eq!(
+        (drafts[0].number, drafts[0].words, drafts[0].label.as_str()),
+        (1, 5, "first")
+    );
+
+    story.save_prose(&a, "One two three, rewritten.", AUTHOR, "").unwrap();
+    story.save_prose(&b, "Four five, rewritten.", AUTHOR, "").unwrap();
+    assert_eq!(story.make_draft("").unwrap(), 2);
+    assert_eq!(story.restore_draft(1).unwrap(), 2);
+    assert_eq!(story.prose(&a).unwrap().unwrap().1, "One two three.");
+    assert_eq!(story.prose(&b).unwrap().unwrap().1, "Four five.");
+    // Restoring is one change; undo goes back to the rewritten versions.
+    story.undo().unwrap();
+    assert_eq!(story.prose(&a).unwrap().unwrap().1, "One two three, rewritten.");
+    assert!(story.restore_draft(5).is_err());
+}
+
+#[test]
+fn the_book_lists_its_scenes_in_order_with_their_current_prose() {
+    let folder = Folder::new();
+    let (mut story, _, _) = story_with_mira(&folder);
+    let a = story.add_event_near(None, true, "a").unwrap();
+    let _b = story.add_event_near(None, true, "b").unwrap();
+    story.save_prose(&a, "Words here.", AUTHOR, "").unwrap();
+    let lines = story.scene_lines().unwrap();
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0].version.as_ref().map(|v| v.words), Some(2));
+    assert_eq!(lines[1].version, None);
+}
+
+#[test]
+fn words_are_counted_as_a_reader_counts_them() {
+    assert_eq!(count_words("Mira's well-worn coat, torn — and the stair."), 7);
+}

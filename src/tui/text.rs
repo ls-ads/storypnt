@@ -69,9 +69,33 @@ pub fn fit(text: &str, max_width: usize) -> String {
     fitted
 }
 
+/// The longest start of `text` that fits `max_width` columns, with no `…`:
+/// for breaking a word too long for its line. Never empty when `text` is
+/// not, so that breaking always gets somewhere.
+pub fn fit_exact(text: &str, max_width: usize) -> String {
+    let mut fitted = String::new();
+    let mut used = 0;
+    for (grapheme, columns) in graphemes(text) {
+        if used + columns > max_width && !fitted.is_empty() {
+            break;
+        }
+        fitted.push_str(grapheme);
+        used += columns;
+    }
+    fitted
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fit_exact_takes_whole_graphemes_and_always_takes_one() {
+        assert_eq!(fit_exact("abcdef", 4), "abcd");
+        assert_eq!(fit_exact("日本語", 3), "日");
+        assert_eq!(fit_exact("日本語", 1), "日");
+        assert_eq!(fit_exact("", 4), "");
+    }
 
     #[test]
     fn clean_replaces_control_characters_and_stops_at_the_limit() {

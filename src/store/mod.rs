@@ -6,8 +6,11 @@
 //! writes.
 
 mod builtin;
+mod define;
 mod rows;
 mod schema;
+mod upgrade;
+mod versions;
 
 use std::fs::OpenOptions;
 use std::path::Path;
@@ -15,12 +18,24 @@ use std::time::Duration;
 
 use rusqlite::{Connection, OpenFlags};
 
-pub use rows::{Change, State, What};
+pub use builtin::{CONTENT, TOPICS};
+pub use rows::{Change, Edit, ObjectRow, ValueRow, What, now};
 pub use schema::FORMAT;
+pub use versions::{DraftRow, NewVersion, Picture, Slot, StateVersionRow, VersionRow, differences};
 
 /// An open story file.
 pub struct Store {
     conn: Connection,
+    /// Said once, after opening: the file was upgraded, and where the copy
+    /// of it as it was is kept.
+    notice: Option<String>,
+}
+
+/// The name a new story's own object is given: the file's name, less
+/// any ending such as `.storypnt`. Only the name, never the folder it is in. (FILE-004)
+fn title_from(path: &Path) -> String {
+    path.file_stem()
+        .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned())
 }
 
 /// Turn a database error into a message a person can act on.
@@ -67,12 +82,14 @@ impl Store {
     fn fill_new_file(path: &Path) -> Result<Store, String> {
         let mut store = Store {
             conn: Self::connect(path)?,
+            notice: None,
         };
+        let title = title_from(path);
         // The tables go in before write-ahead logging is switched on, so the
         // finished file is complete on disk by itself from its first moment.
         store.transaction(|store| {
             store.conn.execute_batch(schema::TABLES).map_err(failed)?;
-            store.seed_built_in_kinds()?;
+            store.seed_built_in(&title)?;
             store.write_identity()?;
             store
                 .conn
@@ -117,7 +134,7 @@ impl Store {
                 schema::FORMAT
             ));
         }
-        if format < schema::FORMAT {
+        if format < 1 {
             return Err(format!(
                 "{shown} has story format {format}, which this storypnt cannot read"
             ));
@@ -130,9 +147,37 @@ impl Store {
             ));
         }
 
-        let store = Store { conn };
+        let mut store = Store { conn, notice: None };
+        if format < schema::FORMAT {
+            store.upgrade(path, format)?;
+        }
         store.prepare_for_work()?;
         Ok(store)
+    }
+
+    /// Bring an older story up to this format, having first kept a copy of
+    /// it as it was. (FILE-003)
+    fn upgrade(&mut self, path: &Path, format: i32) -> Result<(), String> {
+        let copy = upgrade::copy_path(path, format);
+        self.keep_copy(&copy)?;
+        if let Err(error) = self.upgrade_from_1(&title_from(path)) {
+            // The story was left as it was, so the copy is not needed.
+            let _ = std::fs::remove_file(&copy);
+            return Err(error);
+        }
+        let kept = copy
+            .file_name()
+            .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+        self.notice = Some(format!(
+            "upgraded to story format {}; the file as it was is kept as {kept}",
+            schema::FORMAT
+        ));
+        Ok(())
+    }
+
+    /// What there is to say about opening the story, once.
+    pub fn take_notice(&mut self) -> Option<String> {
+        self.notice.take()
     }
 
     fn connect(path: &Path) -> Result<Connection, String> {

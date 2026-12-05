@@ -1,78 +1,185 @@
-//! A story file made on one machine opens on another. (FILE-002)
+//! Story files made by earlier storypnt, and on other machines, open here.
+//! (FILE-002, FILE-003)
 //!
-//! `tests/fixtures/format-1.storypnt` was made by storypnt on Windows and is
-//! kept in the repository as it was written. CI opens it on Linux and macOS
+//! `tests/fixtures/` keeps one story for each format, each made by storypnt
+//! on Windows and kept as it was written. CI opens them on Linux and macOS
 //! too, which is as close as a test can come to carrying a story from one
 //! computer to another.
 //!
-//! It also pins the format. If a change to the code stops this file opening,
-//! the format number should have gone up and an upgrade been written.
+//! They also pin the formats. If a change to the code stops one opening, the
+//! format number should have gone up and an upgrade been written.
 
 mod common;
 
 use std::path::Path;
 
 use common::Folder;
-use storypnt::model::{Id, Value};
-use storypnt::tools::Story;
+use rusqlite::{Connection, OpenFlags};
+use storypnt::model::{Id, Side, Value};
+use storypnt::plot;
+use storypnt::tools::{AUTHOR, Story};
 
-const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/format-1.storypnt");
+const FORMAT_1: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/format-1.storypnt");
+const FORMAT_2: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/format-2.storypnt");
 
-fn object(story: &Story, kind_key: &str, name: &str) -> Id {
-    let kinds = story.kinds().unwrap();
-    let kind = kinds.into_iter().find(|kind| kind.key == kind_key).unwrap();
-    let entries = story.entries(&kind.id).unwrap();
-    entries.into_iter().find(|entry| entry.name == name).unwrap().id
-}
-
-fn field(story: &Story, object: &Id, key: &str) -> Id {
-    let sheet = story.sheet(object).unwrap().unwrap();
-    sheet
-        .rows
+fn object(story: &mut Story, kind_key: &str, name: &str) -> Id {
+    let world = story.world().unwrap();
+    let kind = world.kind_by_key(kind_key).unwrap();
+    world
+        .entries(&kind.id)
         .into_iter()
-        .find(|row| row.field.key == key)
+        .find(|entry| entry.name == name)
         .unwrap()
-        .field
         .id
 }
 
-fn shown(story: &Story, object: &Id, key: &str) -> String {
-    let sheet = story.sheet(object).unwrap().unwrap();
-    sheet.rows.iter().find(|row| row.field.key == key).unwrap().text()
+fn field(story: &mut Story, object: &Id, key: &str) -> Id {
+    let world = story.world().unwrap();
+    let kind = world.kind_of(object).unwrap();
+    world.field_by_key(&kind.id, key).unwrap().id.clone()
+}
+
+/// What `object` holds for `key` (on `side`), as a person would read it.
+fn shown_on(story: &mut Story, object: &Id, key: &str, side: Side) -> String {
+    let sheet = story.world().unwrap().sheet(object).unwrap();
+    let row = sheet
+        .rows
+        .into_iter()
+        .find(|row| row.field.key == key && row.side == side);
+    row.unwrap().shown
+}
+
+fn shown(story: &mut Story, object: &Id, key: &str) -> String {
+    shown_on(story, object, key, Side::Both)
+}
+
+fn format_of(path: &Path) -> i64 {
+    Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .unwrap()
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap()
+}
+
+#[test]
+fn a_format_1_story_is_upgraded_with_its_old_self_kept_and_nothing_lost() {
+    // Work on a copy: the fixture must stay exactly as it was made.
+    let folder = Folder::new();
+    let path = folder.file("carried.storypnt");
+    std::fs::copy(FORMAT_1, &path).unwrap();
+    let mut story = Story::open(&path).unwrap();
+    assert_eq!(
+        story.take_notice().as_deref(),
+        Some("upgraded to story format 2; the file as it was is kept as carried.format-1.storypnt")
+    );
+    // Said once.
+    assert_eq!(story.take_notice(), None);
+
+    let mira = object(&mut story, "character", "Mira Castellan");
+    let stair = object(&mut story, "place", "The Salt Stair");
+    assert_eq!(shown(&mut story, &mira, "want"), "to find her brother");
+    assert_eq!(shown(&mut story, &mira, "role"), "protagonist");
+    assert_eq!(shown(&mut story, &mira, "agency"), "7");
+    assert_eq!(shown(&mut story, &mira, "honesty"), "9");
+    assert_eq!(shown(&mut story, &stair, "mood"), "grey, and listening");
+    assert_eq!(shown(&mut story, &stair, "danger"), "6");
+    // What format 2 added is there too: the story's own object, named for
+    // the file, and a character starts static.
+    let world = story.world().unwrap();
+    assert_eq!(world.story().map(|it| world.name(&it.id)), Some("carried"));
+    assert_eq!(shown(&mut story, &mira, "over_time"), "static");
+
+    // The history came too. The last change made on the other machine had
+    // been undone there, and redo still brings it back here...
+    assert_eq!(shown(&mut story, &mira, "warmth"), "");
+    assert_eq!(story.redo().unwrap().unwrap().text, "warmth on Mira Castellan");
+    assert_eq!(shown(&mut story, &mira, "warmth"), "3");
+    // ...and undo walks back through the changes before it.
+    story.undo().unwrap();
+    assert_eq!(story.undo().unwrap().unwrap().text, "danger on The Salt Stair");
+    assert_eq!(shown(&mut story, &stair, "danger"), "");
+
+    story.close().unwrap();
+    assert_eq!(folder.names(), ["carried.format-1.storypnt", "carried.storypnt"]);
+    // The copy is the story as it was, still format 1; the story is format 2
+    // and opens again without another upgrade.
+    assert_eq!(format_of(&folder.file("carried.format-1.storypnt")), 1);
+    assert_eq!(format_of(&path), 2);
+    let mut again = Story::open(&path).unwrap();
+    assert_eq!(again.take_notice(), None);
+    again.close().unwrap();
+    assert_eq!(folder.names().len(), 2);
 }
 
 #[test]
 fn a_story_made_on_another_machine_opens_here_with_nothing_lost() {
-    // Work on a copy: the fixture must stay exactly as it was made.
     let folder = Folder::new();
     let path = folder.file("carried.storypnt");
-    std::fs::copy(FIXTURE, &path).unwrap();
+    std::fs::copy(FORMAT_2, &path).unwrap();
     let mut story = Story::open(&path).unwrap();
+    assert_eq!(story.take_notice(), None);
 
-    let mira = object(&story, "character", "Mira Castellan");
-    let stair = object(&story, "place", "The Salt Stair");
-    assert_eq!(shown(&story, &mira, "want"), "to find her brother");
-    assert_eq!(shown(&story, &mira, "role"), "protagonist");
-    assert_eq!(shown(&story, &mira, "agency"), "7");
-    assert_eq!(shown(&story, &mira, "honesty"), "9");
-    assert_eq!(shown(&story, &stair, "mood"), "grey, and listening");
-    assert_eq!(shown(&story, &stair, "danger"), "6");
+    let mira = object(&mut story, "character", "Mira Castellan");
+    let oswin = object(&mut story, "character", "Oswin Hale");
+    assert_eq!(shown(&mut story, &mira, "want"), "to find her brother");
+    assert_eq!(shown(&mut story, &mira, "over_time"), "dynamic");
+    assert_eq!(shown(&mut story, &mira, "warmth"), "3");
 
-    // The history came too. The last change made on the other machine had
-    // been undone there, and redo still brings it back here...
-    assert_eq!(shown(&story, &mira, "warmth"), "");
-    assert_eq!(story.redo().unwrap().unwrap().text, "warmth on Mira Castellan");
-    assert_eq!(shown(&story, &mira, "warmth"), "3");
-    // ...and undo walks back through the changes before it.
-    story.undo().unwrap();
-    assert_eq!(story.undo().unwrap().unwrap().text, "danger on The Salt Stair");
-    assert_eq!(shown(&story, &stair, "danger"), "");
+    // A relationship, held each way.
+    let world = story.world().unwrap();
+    let pair = world.relationships_of(&mira)[0].clone();
+    assert_eq!(world.relationships_of(&oswin), std::slice::from_ref(&pair));
+    assert_eq!(shown_on(&mut story, &pair, "trust", Side::AB), "2");
+    assert_eq!(shown_on(&mut story, &pair, "trust", Side::BA), "8");
+
+    // The plot: two chapters, three events, an impact that moves a field.
+    let world = story.world().unwrap();
+    let told: Vec<&str> = plot::telling(&world).iter().map(|id| world.name(id)).collect();
+    assert_eq!(
+        told,
+        [
+            "The stair gives way",
+            "Oswin lies about the letter",
+            "Mira finds the letter"
+        ]
+    );
+    let lie = object(&mut story, "event", "Oswin lies about the letter");
+    let found = object(&mut story, "event", "Mira finds the letter");
+    let warmth = field(&mut story, &mira, "warmth");
+    let world = story.world().unwrap();
+    let told = plot::telling(&world);
+    let before = plot::standing(&world, &mira, &lie, &told);
+    let after = plot::standing(&world, &mira, &found, &told);
+    assert_eq!(before[&(warmth.clone(), Side::Both)].value, Some(Value::Number(3)));
+    assert_eq!(after[&(warmth.clone(), Side::Both)].value, Some(Value::Number(1)));
+    assert_eq!(after[&(warmth, Side::Both)].moved_by, Some(found.clone()));
+    // Who knows what.
+    let knowing = plot::knowing(&world, &found, &told);
+    assert_eq!(knowing.reader.len(), 1);
+    assert_eq!(world.name(&knowing.reader[0]), "Oswin burned the first letter");
+
+    // Prose, in versions, and a draft of the book.
+    let (version, text) = story.prose(&found).unwrap().unwrap();
+    assert_eq!(version.number, 2);
+    assert_eq!(version.writer, AUTHOR);
+    assert!(text.starts_with("The letter was in the drawer"));
+    assert_eq!(story.drafts().unwrap().len(), 1);
+    // State versions: the newest is 2, and something has changed since.
+    assert_eq!(story.state_versions().unwrap().len(), 2);
+    assert_eq!(story.state_name().unwrap().as_deref(), Some("state 2+"));
+    // The history is a tree: an undone change was left on a branch of its
+    // own, and is still there to go back to.
+    let branches = story.branches().unwrap();
+    assert_eq!(branches.len(), 2);
+    let other = branches.iter().find(|branch| !branch.current).unwrap();
+    assert_eq!(other.end.label, "want on Mira Castellan");
+    story.go_to_change(other.end.seq).unwrap();
+    assert_eq!(shown(&mut story, &mira, "want"), "to go home");
 
     story.close().unwrap();
     assert_eq!(folder.names(), ["carried.storypnt"]);
 }
 
-/// Makes the fixture. Run once, by hand, on purpose:
+/// Makes the format 2 fixture. Run once, by hand, on purpose:
 ///
 ///     cargo test --test fixture -- --ignored
 ///
@@ -81,27 +188,75 @@ fn a_story_made_on_another_machine_opens_here_with_nothing_lost() {
 #[test]
 #[ignore = "makes the fixture file; run by hand when a new format needs one"]
 fn make_the_fixture() {
-    let mut story = Story::create(Path::new(FIXTURE)).unwrap();
-    let kinds = story.kinds().unwrap();
-    let kind = |key: &str| kinds.iter().find(|kind| kind.key == key).unwrap().id.clone();
-
-    let mira = story.add_object(&kind("character"), "Mira Castellan").unwrap();
+    let mut story = Story::create(Path::new(FORMAT_2)).unwrap();
+    let world = story.world().unwrap();
+    let kind = |key: &str| world.kind_by_key(key).unwrap().id.clone();
     let set = |story: &mut Story, object: &Id, key: &str, text: &str| {
         let field = field(story, object, key);
-        story.set_text(object, &field, text).unwrap();
+        story.set_text(object, &field, Side::Both, text).unwrap();
     };
-    set(&mut story, &mira, "want", "to find her brother");
-    set(&mut story, &mira, "role", "protagonist");
-    set(&mut story, &mira, "agency", "7");
-    set(&mut story, &mira, "honesty", "9");
 
-    let stair = story.add_object(&kind("place"), "The Salt Stair").unwrap();
-    set(&mut story, &stair, "mood", "grey, and listening");
-    set(&mut story, &stair, "danger", "6");
-
-    // Leave one change undone, so the file carries a redo.
-    let warmth = field(&story, &mira, "warmth");
-    story.set_value(&mira, &warmth, Some(Value::Number(3))).unwrap();
+    let mira = story.add_object(&kind("character"), "Mira Castellan").unwrap();
+    let oswin = story.add_object(&kind("character"), "Oswin Hale").unwrap();
+    // An undone change, then another: the first is left on a branch.
+    set(&mut story, &mira, "want", "to go home");
     story.undo().unwrap();
+    set(&mut story, &mira, "want", "to find her brother");
+    set(&mut story, &mira, "over_time", "dynamic");
+    set(&mut story, &mira, "warmth", "3");
+    story.make_state_version("the cast").unwrap();
+
+    let pair = story.add_relationship(&mira, &oswin).unwrap();
+    let trust = field(&mut story, &pair, "trust");
+    story.set_text(&pair, &trust, Side::AB, "2").unwrap();
+    story.set_text(&pair, &trust, Side::BA, "8").unwrap();
+
+    let one = story.add_object(&kind("chapter"), "The Stair").unwrap();
+    let two = story.add_object(&kind("chapter"), "Letters").unwrap();
+    let fall = story.add_event_near(None, true, "The stair gives way").unwrap();
+    set(&mut story, &fall, "chapter", "The Stair");
+    let lie = story
+        .add_event_near(Some(&fall), true, "Oswin lies about the letter")
+        .unwrap();
+    let found = story.add_event_near(Some(&lie), true, "Mira finds the letter").unwrap();
+    for event in [&lie, &found] {
+        let chapter = field(&mut story, event, "chapter");
+        story
+            .set_value(event, &chapter, Side::Both, Some(Value::Text(two.0.clone())))
+            .unwrap();
+    }
+    let _ = one;
+    let impact = story
+        .add_joined("impact", &[("event", &found), ("target", &mira)])
+        .unwrap();
+    set(&mut story, &impact, "amount", "-2");
+    let warmth = field(&mut story, &mira, "warmth");
+    let on = field(&mut story, &impact, "field");
+    story
+        .set_value(&impact, &on, Side::Both, Some(Value::Text(warmth.0.clone())))
+        .unwrap();
+    set(&mut story, &impact, "change", "-2");
+
+    let fact = story
+        .add_object(&kind("fact"), "Oswin burned the first letter")
+        .unwrap();
+    let known = story.add_joined("knowledge", &[("fact", &fact)]).unwrap();
+    set(&mut story, &known, "reader", "yes");
+    set(&mut story, &known, "since", "Oswin lies about the letter");
+
+    story
+        .save_prose(&found, "The letter was in the drawer, under the bills.", AUTHOR, "")
+        .unwrap();
+    story
+        .save_prose(
+            &found,
+            "The letter was in the drawer, under the bills, folded twice.",
+            AUTHOR,
+            "",
+        )
+        .unwrap();
+    story.make_draft("first look").unwrap();
+    story.make_state_version("the plot").unwrap();
+    set(&mut story, &oswin, "fear", "being found out");
     story.close().unwrap();
 }

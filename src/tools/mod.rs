@@ -1,0 +1,286 @@
+//! Everything that can be done to a story, in one place.
+//!
+//! Every face of the program (the terminal view, the command line, and
+//! agents later) reads and changes a story through `Story`, and nothing else
+//! touches the file. A change and its record in the history are committed
+//! together or not at all, so there is never a change without a record, and
+//! never one that undo cannot reach. (SAFE-001, WORLD-006)
+//!
+//! - `edit`: objects and their values.
+//! - `define`: kinds and fields of the author's own, and their definitions.
+//! - `order`: moving events, chapters and parts.
+//! - `versions`: state versions, prose versions and drafts.
+
+mod define;
+mod edit;
+mod order;
+mod versions;
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::Arc;
+
+use crate::history::{self, Recorder};
+use crate::model::Id;
+use crate::store::{ObjectRow, Store};
+use crate::world::{Object, World};
+
+pub use crate::history::{Branch, Receipt, Touched};
+pub use crate::store::{DraftRow, VersionRow};
+pub use define::DefinitionTarget;
+pub use order::Order;
+pub use versions::{Difference, SceneLine, StateVersion, count_words};
+
+/// An open story.
+pub struct Story {
+    store: Store,
+    /// Who changes made through this `Story` are recorded as.
+    who: String,
+    /// The world as last read, and the file's data version then. Changes
+    /// made here bring it up to date (or clear it); changes made by another
+    /// process change the data version, which `world` notices.
+    cache: Option<(Arc<World>, i64)>,
+    /// Set when a change started a new branch of the history: how many
+    /// undone changes it left on the old one.
+    branched: Option<usize>,
+}
+
+/// Who made a change, when the author made it. Never a person's or a
+/// machine's name: the file must carry nothing that says whose computer it
+/// was written on. (FILE-004)
+pub const AUTHOR: &str = "author";
+
+/// An object as stored, with nothing in it yet.
+fn object_from(row: ObjectRow) -> Object {
+    Object {
+        id: row.id,
+        kind: row.kind,
+        position: row.position,
+        locked: row.locked,
+        values: Default::default(),
+        held: Default::default(),
+    }
+}
+
+impl Story {
+    /// Make a new story file. Never replaces an existing file.
+    pub fn create(path: &Path) -> Result<Story, String> {
+        Store::create(path).map(Story::with)
+    }
+
+    pub fn open(path: &Path) -> Result<Story, String> {
+        Store::open(path).map(Story::with)
+    }
+
+    fn with(store: Store) -> Story {
+        Story {
+            store,
+            who: AUTHOR.to_string(),
+            cache: None,
+            branched: None,
+        }
+    }
+
+    /// Record changes made from here on as made by `who` (an agent's name).
+    pub fn act_as(&mut self, who: &str) {
+        self.who = who.to_string();
+    }
+
+    /// Close the story, leaving one file behind. (FILE-006)
+    pub fn close(self) -> Result<(), String> {
+        self.store.close()
+    }
+
+    /// What there is to say about opening the story (an upgrade), once.
+    pub fn take_notice(&mut self) -> Option<String> {
+        self.store.take_notice()
+    }
+
+    /// Set when the last change started a new branch of the history: how
+    /// many undone changes are kept on the branch it left. Said once.
+    pub fn take_branch_notice(&mut self) -> Option<usize> {
+        self.branched.take()
+    }
+
+    // ---- reading ----
+
+    /// The story as it stands. Cheap when the story is as the last call
+    /// left it; read afresh when anything has, here or elsewhere.
+    pub fn world(&mut self) -> Result<Arc<World>, String> {
+        let version = self.store.data_version()?;
+        if let Some((world, seen)) = &self.cache
+            && *seen == version
+        {
+            return Ok(world.clone());
+        }
+        let world = Arc::new(self.read_world()?);
+        self.cache = Some((world.clone(), version));
+        Ok(world)
+    }
+
+    /// Whether another process has changed the story since it was last read.
+    pub fn changed_elsewhere(&self) -> Result<bool, String> {
+        let version = self.store.data_version()?;
+        Ok(self.cache.as_ref().is_some_and(|(_, seen)| *seen != version))
+    }
+
+    fn read_world(&self) -> Result<World, String> {
+        let kinds = self.store.kinds()?;
+        let fields = self.store.fields()?;
+        let mut objects: HashMap<Id, Object> = self
+            .store
+            .objects()?
+            .into_iter()
+            .map(|row| (row.id.clone(), object_from(row)))
+            .collect();
+        // Values and holds of deleted objects come too, and are left here.
+        for row in self.store.values()? {
+            if let Some(object) = objects.get_mut(&row.object) {
+                object.set(row.field, row.side, row.value);
+            }
+        }
+        for (object, field) in self.store.held()? {
+            if let Some(object) = objects.get_mut(&object) {
+                object.held.insert(field);
+            }
+        }
+        Ok(World::new(kinds, fields, objects.into_values().collect()))
+    }
+
+    /// One object as the file holds it now, or `None` if it is not in the
+    /// story: deleted, or its making undone.
+    fn read_object(&self, id: &Id) -> Result<Option<Object>, String> {
+        let Some(row) = self.store.object(id)? else {
+            return Ok(None);
+        };
+        if row.deleted {
+            return Ok(None);
+        }
+        let mut object = object_from(row);
+        for row in self.store.values_of(id)? {
+            object.set(row.field, row.side, row.value);
+        }
+        object.held.extend(self.store.held_of(id)?);
+        Ok(Some(object))
+    }
+
+    /// Bring the world kept from the last read up to date after a change
+    /// made here, an undo or a redo, by reading again only the objects it
+    /// touched. On a big story that is many times quicker than reading
+    /// everything, which a single keystroke cannot wait for. (PERF-004)
+    /// Where that cannot be done, the next read reads everything.
+    fn after_writing(&mut self, touched: &Touched) {
+        if touched.objects.is_empty() && !touched.definitions {
+            return;
+        }
+        let Some((world, seen)) = self.cache.take() else {
+            return;
+        };
+        if touched.definitions {
+            return;
+        }
+        let fresh: Result<Vec<(Id, Option<Object>)>, String> = touched
+            .objects
+            .iter()
+            .map(|id| Ok((id.clone(), self.read_object(id)?)))
+            .collect();
+        if let Ok(fresh) = fresh {
+            // `seen` stays as it was: a change from another process since
+            // then still makes the next read read everything.
+            self.cache = Some((Arc::new(world.with_objects(fresh)), seen));
+        }
+    }
+
+    /// Make one change: `work` edits through the recorder and gives back
+    /// what to return and the words for the change. All of it is committed
+    /// as one change, or none of it is.
+    fn change<T>(
+        &mut self,
+        work: impl FnOnce(&mut Recorder<'_>, &World) -> Result<(T, String), String>,
+    ) -> Result<T, String> {
+        let world = self.world()?;
+        let who = self.who.clone();
+        let (value, committed) = self.store.transaction(|store| {
+            let mut recorder = Recorder::new(store);
+            let (value, label) = work(&mut recorder, &world)?;
+            let committed = recorder.commit(&who, &label)?;
+            Ok((value, committed))
+        })?;
+        if let Some(committed) = committed {
+            self.after_writing(&committed.touched);
+            if committed.branched > 0 {
+                self.branched = Some(committed.branched);
+            }
+        }
+        Ok(value)
+    }
+
+    // ---- the history (D-033) ----
+
+    /// Take back the current change. `None` when there is nothing to undo.
+    /// Works on changes from earlier sessions too.
+    pub fn undo(&mut self) -> Result<Option<Receipt>, String> {
+        let undone = self.store.transaction(history::undo);
+        self.after_moving(undone.as_ref().map(|receipt| receipt.iter().collect()));
+        undone
+    }
+
+    /// Go forward along the branch visited last, if there is anywhere to go.
+    pub fn redo(&mut self) -> Result<Option<Receipt>, String> {
+        let redone = self.store.transaction(history::redo);
+        self.after_moving(redone.as_ref().map(|receipt| receipt.iter().collect()));
+        redone
+    }
+
+    /// After a move through the history: what the steps taken touched is
+    /// read again. A move that failed was rolled back, but everything is
+    /// read again then too, to be sure.
+    fn after_moving(&mut self, steps: Result<Vec<&Receipt>, &String>) {
+        match steps {
+            Ok(steps) => {
+                let mut touched = Touched::default();
+                for step in steps {
+                    touched.objects.extend(step.touched.objects.iter().cloned());
+                    touched.definitions |= step.touched.definitions;
+                }
+                self.after_writing(&touched);
+            }
+            Err(_) => self.cache = None,
+        }
+    }
+
+    /// How many changes redo would bring back from here: the `↶` badge.
+    pub fn redoable(&self) -> Result<usize, String> {
+        Ok(history::redo_path(&self.store, self.store.head()?)?.len())
+    }
+
+    /// Step to the state the story was in just before or after this one,
+    /// by when it was in them, whatever branch they are on (`g-` and `g+`). Gives back
+    /// what was undone and redone on the way; empty at either end.
+    pub fn step_in_time(&mut self, forwards: bool) -> Result<Vec<Receipt>, String> {
+        let head = self.store.head()?;
+        let newest = self.store.newest_seq()?;
+        let target = if forwards { head + 1 } else { head - 1 };
+        if target < 0 || target > newest {
+            return Ok(Vec::new());
+        }
+        self.go_to_change(target)
+    }
+
+    /// Go to the state just after change `seq`, wherever it is in the tree.
+    pub fn go_to_change(&mut self, seq: i64) -> Result<Vec<Receipt>, String> {
+        let steps = self.store.transaction(|store| history::goto(store, seq));
+        self.after_moving(steps.as_ref().map(|steps| steps.iter().collect()));
+        steps
+    }
+
+    /// Where every branch of the history ends.
+    pub fn branches(&self) -> Result<Vec<Branch>, String> {
+        history::branches(&self.store)
+    }
+
+    /// The change the story stands at, 0 before the first.
+    pub fn head(&self) -> Result<i64, String> {
+        self.store.head()
+    }
+}

@@ -1,13 +1,14 @@
-//! The tables of a story file, format 1.
+//! The tables of a story file, format 2.
 //!
 //! The format is meant to be read by other programs too, so it is kept plain:
 //! every table is `STRICT`, which makes SQLite turn away a value of the wrong
 //! type; settings are columns and rows rather than packed text; and every id
-//! is random text.
+//! is random text. Until the format has a public guide of its own (FILE-007),
+//! the comments on each table below are that guide.
 
 /// The number stored in the file's `user_version`. It rises whenever these
 /// tables change, and a file with a higher number is refused. (FILE-003)
-pub const FORMAT: i32 = 1;
+pub const FORMAT: i32 = 2;
 
 /// Stored in the file's `application_id`, so a story can be told from any
 /// other SQLite database: the four letters `spnt`.
@@ -17,35 +18,58 @@ pub const APPLICATION_ID: i32 = 0x7370_6E74;
 pub const NEW_ID: &str = "lower(hex(randomblob(8)))";
 
 pub const TABLES: &str = "
--- A kind of thing the story holds: character, place.
+-- A kind of thing the story holds: character, place, event, scene.
+--   folded: starts folded in the World list (kinds that are mostly edited
+--           from somewhere else, such as an event's impacts).
+--   single: the story holds exactly one (the story itself).
 CREATE TABLE kind (
     id        TEXT PRIMARY KEY,
     key       TEXT NOT NULL UNIQUE,
     label     TEXT NOT NULL,
     plural    TEXT NOT NULL,
     position  INTEGER NOT NULL,
-    built_in  INTEGER NOT NULL CHECK (built_in IN (0, 1))
+    built_in  INTEGER NOT NULL CHECK (built_in IN (0, 1)),
+    folded    INTEGER NOT NULL DEFAULT 0 CHECK (folded IN (0, 1)),
+    single    INTEGER NOT NULL DEFAULT 0 CHECK (single IN (0, 1)),
+    deleted   INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1))
 ) STRICT;
 
--- An attribute every object of a kind has. low, high and step are set for a
--- dial and NULL otherwise.
+-- An attribute every object of a kind has.
+--   low, high, step: a dial's range, NULL for every other type.
+--   target:   for a ref or refs, the kind it points at (NULL: any kind).
+--   each_way: held once per direction, A to B and B to A (relationships).
+--   content:  for a content dial, which one (sex, violence, …).
+--   ceiling:  a content dial's ceiling rather than its level.
+--   hidden:   kept by storypnt and not shown on the sheet (an order).
+--   start:    the value a new object starts with, NULL for none.
 CREATE TABLE field (
     id        TEXT PRIMARY KEY,
     kind_id   TEXT NOT NULL REFERENCES kind(id),
     key       TEXT NOT NULL,
     label     TEXT NOT NULL,
     hint      TEXT NOT NULL,
-    type      TEXT NOT NULL CHECK (type IN ('line', 'dial', 'choice')),
+    type      TEXT NOT NULL CHECK (type IN
+                ('line', 'prose', 'dial', 'number', 'choice', 'tags', 'ref', 'refs', 'flag',
+                 'when', 'field', 'order')),
     is_name   INTEGER NOT NULL CHECK (is_name IN (0, 1)),
     position  INTEGER NOT NULL,
     built_in  INTEGER NOT NULL CHECK (built_in IN (0, 1)),
     low       INTEGER,
     high      INTEGER,
     step      INTEGER,
+    target    TEXT REFERENCES kind(id),
+    each_way  INTEGER NOT NULL DEFAULT 0 CHECK (each_way IN (0, 1)),
+    content   TEXT,
+    ceiling   INTEGER NOT NULL DEFAULT 0 CHECK (ceiling IN (0, 1)),
+    hidden    INTEGER NOT NULL DEFAULT 0 CHECK (hidden IN (0, 1)),
+    start     ANY,
+    deleted   INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1)),
     UNIQUE (kind_id, key),
     CHECK (is_name = 0 OR type = 'line'),
     CHECK ((type = 'dial') = (low IS NOT NULL AND high IS NOT NULL AND step IS NOT NULL)),
-    CHECK (type <> 'dial' OR (low < high AND step > 0))
+    CHECK (type <> 'dial' OR (low < high AND step > 0)),
+    CHECK (target IS NULL OR type IN ('ref', 'refs')),
+    CHECK (content IS NULL OR type = 'dial')
 ) STRICT;
 
 -- Each kind has at most one field that names its objects.
@@ -61,57 +85,232 @@ CREATE TABLE band (
     CHECK (low <= high)
 ) STRICT;
 
--- One option of a choice field.
+-- One option of a choice field. A removed option is hidden, so an object
+-- that still holds it can say so.
 CREATE TABLE choice (
     id        TEXT PRIMARY KEY,
     field_id  TEXT NOT NULL REFERENCES field(id),
     label     TEXT NOT NULL,
-    position  INTEGER NOT NULL
+    position  INTEGER NOT NULL,
+    deleted   INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1))
 ) STRICT;
 
 -- One thing in the story. Deleting sets the flag; the row and its values
 -- stay, so nothing is ever removed and a delete can always be undone.
+-- locked: models and agents must leave it alone. (WORLD-007)
 CREATE TABLE object (
     id        TEXT PRIMARY KEY,
     kind_id   TEXT NOT NULL REFERENCES kind(id),
     position  INTEGER NOT NULL,
     created   INTEGER NOT NULL,
-    deleted   INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1))
+    deleted   INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1)),
+    locked    INTEGER NOT NULL DEFAULT 0 CHECK (locked IN (0, 1))
 ) STRICT;
 
 CREATE INDEX object_by_kind ON object(kind_id, position);
 
--- What one object holds for one field: text for a line, a whole number for a
--- dial, the id of a choice row for a choice. No row means never set.
+-- What one object holds for one field. No row means never set.
+--   side: '' for most fields; 'ab' or 'ba' for a field held each way.
+--   value: text for line, prose, when and tags (labels joined by ', ');
+--          a whole number for dial, number, flag (0 or 1) and order; the
+--          option's id for a choice; an object's id for a ref; ids joined
+--          by single spaces for refs; a field's id for a field.
 CREATE TABLE value (
     object_id TEXT NOT NULL REFERENCES object(id),
     field_id  TEXT NOT NULL REFERENCES field(id),
+    side      TEXT NOT NULL DEFAULT '' CHECK (side IN ('', 'ab', 'ba')),
     value     ANY NOT NULL,
+    PRIMARY KEY (object_id, field_id, side)
+) STRICT;
+
+-- A single field held static on a dynamic object: events cannot change it.
+CREATE TABLE held (
+    object_id TEXT NOT NULL REFERENCES object(id),
+    field_id  TEXT NOT NULL REFERENCES field(id),
     PRIMARY KEY (object_id, field_id)
 ) STRICT;
 
--- Every change ever made, oldest first. seq orders the log in this copy of
--- the story; id is the change's identity across copies.
---   what:  add (object made, field_id and after hold its name),
---          delete (object hidden), set (one value changed: before, after).
---   state: applied; undone (still there for redo); discarded (was undone,
---          and then a newer change closed off the way back to it).
+-- The history, a tree. Each change is one thing the author (or an agent,
+-- or a run) did, made on the change that was current: its parent. Undo
+-- goes to the parent; redo to the child visited last. Nothing is removed.
+--   seq:     orders the changes as they were made, on this copy.
+--   id:      the change's identity across copies.
+--   label:   the change in a few words, as the screen reports it.
+--   visited: rises each time the change becomes the current one, so redo
+--            knows which branch was last walked.
 CREATE TABLE change (
     seq       INTEGER PRIMARY KEY,
     id        TEXT NOT NULL UNIQUE,
+    parent    INTEGER REFERENCES change(seq),
     at        INTEGER NOT NULL,
     who       TEXT NOT NULL,
-    what      TEXT NOT NULL CHECK (what IN ('add', 'delete', 'set')),
-    object_id TEXT NOT NULL REFERENCES object(id),
-    field_id  TEXT REFERENCES field(id),
-    before    ANY,
-    after     ANY,
-    state     TEXT NOT NULL CHECK (state IN ('applied', 'undone', 'discarded'))
+    label     TEXT NOT NULL,
+    state     TEXT NOT NULL CHECK (state IN ('applied', 'undone')),
+    visited   INTEGER NOT NULL
 ) STRICT;
 
-CREATE INDEX change_undone ON change(seq) WHERE state = 'undone';
+CREATE INDEX change_by_parent ON change(parent);
 
--- Facts about the file itself: the story's own id, what made it.
+-- The edits one change is made of, in the order they were made.
+--   add, delete:  an object shown or hidden (add: field and after hold its name).
+--   set:          one value, from before to after.
+--   hold:         a field held static on one object, or let go (0 or 1).
+--   lock:         an object locked or unlocked (0 or 1).
+--   kind, field, choice: a kind, field or option added or taken away
+--                 (before and after are 1 for shown, 0 for hidden).
+--   define:       a field's definition rewritten: label, hint, range,
+--                 bands and options, as text (see store::define).
+-- object_id is the object for the first four; the kind, field or option
+-- for the rest.
+CREATE TABLE edit (
+    change_seq INTEGER NOT NULL REFERENCES change(seq),
+    n          INTEGER NOT NULL,
+    what       TEXT NOT NULL CHECK (what IN
+                 ('add', 'delete', 'set', 'hold', 'lock', 'kind', 'field', 'choice', 'define')),
+    object_id  TEXT NOT NULL,
+    field_id   TEXT,
+    side       TEXT NOT NULL DEFAULT '',
+    before     ANY,
+    after      ANY,
+    PRIMARY KEY (change_seq, n)
+) STRICT;
+
+-- A scene's prose, one row per version. Versions are never changed or
+-- removed (D-014); which one is current is the scene's `current` value,
+-- so undo reaches it like any other change.
+--   writer:   author, model or agent; name says which model or agent.
+--   brief:    what the writer was given, word for word ('' for the author).
+--   fingerprint: of the brief, to tell when a scene has gone stale.
+--   based_on: the version this one was made from, if any.
+--   cost:     what it cost, in millionths of a dollar.
+-- The prose and the brief come last: SQLite reads a row's columns in
+-- order, so a long text before the others would be read through to list
+-- versions without their prose.
+CREATE TABLE version (
+    id            TEXT PRIMARY KEY,
+    scene_id      TEXT NOT NULL REFERENCES object(id),
+    number        INTEGER NOT NULL,
+    writer        TEXT NOT NULL CHECK (writer IN ('author', 'model', 'agent')),
+    name          TEXT NOT NULL,
+    made          INTEGER NOT NULL,
+    state_version INTEGER NOT NULL,
+    fingerprint   TEXT NOT NULL,
+    based_on      TEXT,
+    words         INTEGER NOT NULL,
+    tokens_in     INTEGER NOT NULL DEFAULT 0,
+    tokens_out    INTEGER NOT NULL DEFAULT 0,
+    cost          INTEGER NOT NULL DEFAULT 0,
+    text          TEXT NOT NULL,
+    brief         TEXT NOT NULL,
+    UNIQUE (scene_id, number)
+) STRICT;
+
+-- Numbered versions of the whole state (D-029). Each stores only what
+-- changed since the version before, which is enough to rebuild it exactly.
+--   head: the change that was current when it was made (0: none yet).
+CREATE TABLE state_version (
+    number    INTEGER PRIMARY KEY,
+    label     TEXT NOT NULL,
+    made      INTEGER NOT NULL,
+    who       TEXT NOT NULL,
+    head      INTEGER NOT NULL
+) STRICT;
+
+-- One difference from the version before.
+--   what: value (object, field, side: the value, NULL for cleared),
+--         object (1 shown, 0 hidden), held (1 held static, 0 not).
+CREATE TABLE state_delta (
+    number    INTEGER NOT NULL REFERENCES state_version(number),
+    what      TEXT NOT NULL CHECK (what IN ('value', 'object', 'held')),
+    object_id TEXT NOT NULL,
+    field_id  TEXT NOT NULL DEFAULT '',
+    side      TEXT NOT NULL DEFAULT '',
+    value     ANY,
+    PRIMARY KEY (number, what, object_id, field_id, side)
+) STRICT;
+
+-- Numbered versions of the whole book (D-029): for each scene, the
+-- version the book had of it. cost in millionths of a dollar.
+CREATE TABLE draft (
+    number        INTEGER PRIMARY KEY,
+    label         TEXT NOT NULL,
+    made          INTEGER NOT NULL,
+    state_version INTEGER NOT NULL,
+    words         INTEGER NOT NULL,
+    cost          INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE draft_scene (
+    draft      INTEGER NOT NULL REFERENCES draft(number),
+    scene_id   TEXT NOT NULL REFERENCES object(id),
+    version_id TEXT NOT NULL REFERENCES version(id),
+    PRIMARY KEY (draft, scene_id)
+) STRICT;
+
+-- Changes an agent or a run proposes, waiting for the author (D-017).
+-- When applied they become an ordinary change, made by `who`.
+--   state: waiting, applied, rejected.
+CREATE TABLE proposal (
+    seq        INTEGER PRIMARY KEY,
+    id         TEXT NOT NULL UNIQUE,
+    at         INTEGER NOT NULL,
+    who        TEXT NOT NULL,
+    label      TEXT NOT NULL,
+    state      TEXT NOT NULL CHECK (state IN ('waiting', 'applied', 'rejected')),
+    change_seq INTEGER REFERENCES change(seq)
+) STRICT;
+
+-- The edits a proposal would make, in the same shape as `edit`.
+CREATE TABLE proposal_edit (
+    proposal_seq INTEGER NOT NULL REFERENCES proposal(seq),
+    n            INTEGER NOT NULL,
+    what         TEXT NOT NULL CHECK (what IN ('add', 'delete', 'set')),
+    object_id    TEXT NOT NULL,
+    field_id     TEXT,
+    side         TEXT NOT NULL DEFAULT '',
+    before       ANY,
+    after        ANY,
+    PRIMARY KEY (proposal_seq, n)
+) STRICT;
+
+-- A model run (M3): a list of steps, saved as it goes so it can resume.
+--   state: planned, running, stopped, done, failed.
+--   limits and spending in tokens and millionths of a dollar.
+CREATE TABLE run (
+    seq          INTEGER PRIMARY KEY,
+    id           TEXT NOT NULL UNIQUE,
+    started      INTEGER NOT NULL,
+    model        TEXT NOT NULL,
+    scope        TEXT NOT NULL,
+    state        TEXT NOT NULL CHECK (state IN ('planned', 'running', 'stopped', 'done', 'failed')),
+    limit_tokens INTEGER NOT NULL,
+    limit_cost   INTEGER NOT NULL,
+    tokens_in    INTEGER NOT NULL DEFAULT 0,
+    tokens_out   INTEGER NOT NULL DEFAULT 0,
+    cost         INTEGER NOT NULL DEFAULT 0,
+    estimate     INTEGER NOT NULL DEFAULT 0,
+    note         TEXT NOT NULL DEFAULT ''
+) STRICT;
+
+-- One step of a run: draft, revise, seam, extract or check one scene.
+--   state: waiting, done, failed, skipped.
+CREATE TABLE run_step (
+    run_seq    INTEGER NOT NULL REFERENCES run(seq),
+    n          INTEGER NOT NULL,
+    job        TEXT NOT NULL,
+    scene_id   TEXT NOT NULL,
+    model      TEXT NOT NULL,
+    state      TEXT NOT NULL CHECK (state IN ('waiting', 'done', 'failed', 'skipped')),
+    tokens_in  INTEGER NOT NULL DEFAULT 0,
+    tokens_out INTEGER NOT NULL DEFAULT 0,
+    cost       INTEGER NOT NULL DEFAULT 0,
+    version_id TEXT,
+    note       TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (run_seq, n)
+) STRICT;
+
+-- Facts about the file itself: the story's own id, what made it, and
+-- `head`, the change that is current (0 before the first).
 CREATE TABLE meta (
     key       TEXT PRIMARY KEY,
     value     TEXT NOT NULL

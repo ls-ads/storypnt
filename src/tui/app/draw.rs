@@ -1,41 +1,35 @@
-//! How the World view looks: the top line, the two panes, the line at the
-//! bottom, and whatever is open over them.
+//! How the screen looks: the top line, the view, the line at the bottom,
+//! and whatever is open over them.
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Style;
-use ratatui::widgets::{Block, Clear, Padding, Paragraph};
 
-use super::{App, Focus, HELP_SHEET, HELP_TREE, Pending, Picker, Prompt};
-use crate::model::Shape;
+use super::{App, Focus, Pending, Prompt, View};
+use crate::model::{Id, Shape};
+use crate::tui::draft::Row as DraftRow;
+use crate::tui::overlay::pane;
+use crate::tui::plot::{Column, Line as PlotLine, with_words};
 use crate::tui::text;
 use crate::tui::theme::Theme;
 use crate::tui::tree::Row;
+use crate::world::thousands;
 
 impl App {
     pub fn draw(&mut self, frame: &mut Frame) {
-        let [top, panes, bottom] =
+        let [top, main, bottom] =
             Layout::vertical([Constraint::Length(1), Constraint::Min(1), Constraint::Length(1)]).areas(frame.area());
-        let tree_width = (panes.width / 3).clamp(22, 34).min(panes.width);
-        let [tree_area, sheet_area] =
-            Layout::horizontal([Constraint::Length(tree_width), Constraint::Min(1)]).areas(panes);
-
         self.draw_top(frame, top);
-
-        let in_tree = self.focus == Focus::Tree;
-        let inner = draw_frame(frame, tree_area, "world", in_tree, &self.theme);
-        self.tree.draw(inner, frame.buffer_mut(), in_tree, &self.theme);
-
-        let title = self.sheet.title();
-        let inner = draw_frame(frame, sheet_area, &title, !in_tree, &self.theme);
-        self.sheet.draw(inner, frame.buffer_mut(), !in_tree, &self.theme);
-
-        if self.help {
-            let content = if in_tree { HELP_TREE } else { HELP_SHEET };
-            draw_overlay(frame, panes, "keys", content, &self.theme);
+        match self.view {
+            View::World => self.draw_world(frame, main),
+            View::Plot => self.draw_plot(frame, main),
+            View::Draft => self.draw_draft(frame, main),
         }
-        if let Some(picker) = &self.picker {
-            draw_picker(frame, panes, picker, &self.theme);
+        if let Some(overlay) = &mut self.overlay {
+            overlay.draw(frame, main, &self.theme);
+        }
+        if let Some((picker, _)) = &self.picker {
+            picker.draw(frame, main, &self.theme);
         }
         match &self.prompt {
             Some(prompt) => draw_prompt(frame, bottom, prompt, &self.theme),
@@ -43,15 +37,79 @@ impl App {
         }
     }
 
-    /// The top line: which view this is, and which story.
+    fn draw_world(&mut self, frame: &mut Frame, area: Rect) {
+        let tree_width = (area.width / 3).clamp(22, 34).min(area.width);
+        let [tree_area, sheet_area] =
+            Layout::horizontal([Constraint::Length(tree_width), Constraint::Min(1)]).areas(area);
+        let in_tree = self.world_view.focus == Focus::Tree;
+        let inner = pane(frame, tree_area, "world", in_tree, &self.theme);
+        self.world_view
+            .tree
+            .draw(inner, frame.buffer_mut(), in_tree, &self.theme);
+        let title = self.world_view.sheet.title();
+        let inner = pane(frame, sheet_area, &title, !in_tree, &self.theme);
+        self.world_view
+            .sheet
+            .draw(inner, frame.buffer_mut(), !in_tree, &self.theme);
+    }
+
+    fn draw_plot(&mut self, frame: &mut Frame, area: Rect) {
+        // The lower pane takes six lines inside its border, fewer on a
+        // short screen, so the events keep most of the room.
+        let lower = if area.height >= 20 { 8 } else { (area.height / 3).max(3) };
+        let [upper_area, lower_area] = Layout::vertical([Constraint::Min(3), Constraint::Length(lower)]).areas(area);
+        let on_events = !self.plot.on_impacts;
+        let title = self.plot.title();
+        let inner = pane(frame, upper_area, &title, on_events, &self.theme);
+        self.plot.draw(inner, frame.buffer_mut(), true, &self.theme);
+        let title = self.plot.detail_title();
+        let inner = pane(frame, lower_area, &title, !on_events, &self.theme);
+        self.plot
+            .draw_detail(inner, frame.buffer_mut(), !on_events, &self.theme);
+    }
+
+    fn draw_draft(&mut self, frame: &mut Frame, area: Rect) {
+        let tree_width = (area.width * 11 / 20).clamp(30.min(area.width), 70.max(area.width / 2));
+        let [tree_area, page_area] =
+            Layout::horizontal([Constraint::Length(tree_width.min(area.width)), Constraint::Min(1)]).areas(area);
+        let reading = self.draft.reading;
+        let inner = pane(frame, tree_area, "draft", !reading, &self.theme);
+        self.draft.draw(inner, frame.buffer_mut(), !reading, &self.theme);
+        let title = self.draft.row().map_or_else(String::new, |row| self.draft.name(row));
+        let inner = pane(frame, page_area, &title, reading, &self.theme);
+        let empty = match self.draft.row() {
+            Some(DraftRow::Scene(..)) => "Not written yet. e writes it in your editor.",
+            _ => "",
+        };
+        self.draft.pager.draw(inner, frame.buffer_mut(), empty, &self.theme);
+    }
+
+    /// The top line: the views, the one on screen lit; at the right, the
+    /// newest state version and the story's name.
     fn draw_top(&self, frame: &mut Frame, area: Rect) {
         if area.width == 0 || area.height == 0 {
             return;
         }
         let buf = frame.buffer_mut();
         let width = area.width as usize;
-        let (x, _) = buf.set_stringn(area.x, area.y, " 1 World ", width, self.theme.badge(self.theme.mauve));
-        let title = text::clean(&self.title, 200);
+        let mut x = area.x;
+        for (at, view) in View::ALL.iter().enumerate() {
+            let label = format!(" {} {} ", at + 1, view.label());
+            let room = area.right().saturating_sub(x) as usize;
+            if room == 0 {
+                break;
+            }
+            let style = if *view == self.view {
+                self.theme.badge(self.theme.mauve)
+            } else {
+                Style::new().fg(self.theme.overlay)
+            };
+            x = buf.set_stringn(x, area.y, label, room.min(width), style).0;
+        }
+        let mut title = text::clean(&self.title, 200);
+        if let Some(state) = &self.state_name {
+            title = format!("{state} · {title}");
+        }
         let room = (area.right().saturating_sub(x) as usize).saturating_sub(2);
         let title = text::fit(&title, room);
         let title_width = text::width(&title) as u16;
@@ -63,7 +121,7 @@ impl App {
 
     /// The bottom line: the latest message, or a hint for what the cursor is
     /// on. Keys typed so far for a count or a two-key command show at the
-    /// right, as vim shows them.
+    /// right, as vim shows them, and `↶3` while there is something to redo.
     fn draw_status(&self, frame: &mut Frame, area: Rect) {
         if area.width == 0 || area.height == 0 {
             return;
@@ -72,11 +130,25 @@ impl App {
             Some(Pending::G(Some(line))) => format!("{line}g"),
             Some(Pending::G(None)) => "g".to_string(),
             Some(Pending::D) => "d".to_string(),
+            Some(Pending::Z) => "z".to_string(),
             Some(Pending::Window) => "^W".to_string(),
+            Some(Pending::Mark) => "m".to_string(),
+            Some(Pending::GoToMark) => "'".to_string(),
             None => self.count.clone(),
         };
-        let typed_width = text::width(&typed) + 2;
-        let room = (area.width as usize).saturating_sub(1 + typed_width);
+        let badge = if self.redoable > 0 {
+            format!("↶{}", self.redoable)
+        } else {
+            String::new()
+        };
+        let right = [typed.as_str(), badge.as_str()]
+            .iter()
+            .filter(|part| !part.is_empty())
+            .copied()
+            .collect::<Vec<_>>()
+            .join("  ");
+        let right_width = if right.is_empty() { 0 } else { text::width(&right) + 2 };
+        let room = (area.width as usize).saturating_sub(1 + right_width);
 
         let (note, colour) = match &self.message {
             Some((message, true)) => (text::clean(message, 400), self.theme.red),
@@ -91,136 +163,151 @@ impl App {
             room,
             Style::new().fg(colour),
         );
-        if !typed.is_empty() && (area.width as usize) > typed_width {
-            let x = area.right() - typed_width as u16 + 1;
-            buf.set_stringn(x, area.y, typed, typed_width, Style::new().fg(self.theme.text));
+        if !right.is_empty() && (area.width as usize) > right_width {
+            let x = area.right() - right_width as u16 + 1;
+            let colour = if typed.is_empty() {
+                self.theme.peach
+            } else {
+                self.theme.text
+            };
+            buf.set_stringn(x, area.y, right, right_width, Style::new().fg(colour));
         }
     }
 
     /// One line saying what the thing under the cursor is and which keys act
     /// on it, so the screen itself teaches the keys. (NAV-007)
     fn hint(&self) -> String {
-        match self.focus {
-            Focus::Tree => match self.tree.row() {
-                Some(Row::Kind(_)) => {
-                    let label = self.tree.kind().map_or("", |kind| kind.label.as_str());
-                    format!("a add a {label} · Enter fold · j k move · ? keys")
-                }
-                Some(Row::Object(..)) => "Enter its sheet · a add · dd delete · u undo · ? keys".to_string(),
-                None => "? keys".to_string(),
-            },
-            Focus::Sheet => match self.sheet.row() {
-                Some(row) => {
-                    let keys = match row.field.shape {
-                        Shape::Line => "Enter edit",
-                        Shape::Dial(_) => "h l change · Enter type a number",
-                        Shape::Choice(_) => "Enter choose",
-                    };
-                    let about = if row.field.hint.is_empty() {
-                        row.field.label.clone()
-                    } else {
-                        format!("{}: {}", row.field.label, row.field.hint)
-                    };
-                    format!("{} · {keys} · Tab list · ? keys", text::clean(&about, 200))
-                }
-                None => "? keys".to_string(),
-            },
+        match self.view {
+            View::World => self.world_hint(),
+            View::Plot => self.plot_hint(),
+            View::Draft => self.draft_hint(),
         }
     }
-}
 
-/// Draw a pane's border and title, and return the area inside it.
-fn draw_frame(frame: &mut Frame, area: Rect, title: &str, focused: bool, theme: &Theme) -> Rect {
-    let colour = if focused { theme.mauve } else { theme.surface2 };
-    let room = (area.width as usize).saturating_sub(4);
-    let block = Block::bordered()
-        .title(format!(" {} ", text::fit(title, room)))
-        .border_style(Style::new().fg(colour));
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
-    inner
-}
-
-/// Draw a box of text over the middle of `area`.
-fn draw_overlay(frame: &mut Frame, area: Rect, title: &str, content: &str, theme: &Theme) {
-    let lines = content.lines().count() as u16;
-    let widest = content.lines().map(text::width).max().unwrap_or(0) as u16;
-    let boxed = centred(area, widest + 4, lines + 2);
-    if boxed.width == 0 || boxed.height == 0 {
-        return;
-    }
-    let block = Block::bordered()
-        .title(format!(" {title} "))
-        .border_style(Style::new().fg(theme.mauve))
-        .padding(Padding::horizontal(1));
-    let paragraph = Paragraph::new(content).style(Style::new().fg(theme.text)).block(block);
-    frame.render_widget(Clear, boxed);
-    frame.render_widget(paragraph, boxed);
-}
-
-/// Draw the list a choice is picked from, over the middle of `area`.
-fn draw_picker(frame: &mut Frame, area: Rect, picker: &Picker, theme: &Theme) {
-    let widest = picker
-        .options
-        .iter()
-        .map(|(_, label)| text::width(label))
-        .max()
-        .unwrap_or(0);
-    let footer = "j k move · Enter choose · Esc leave";
-    let width = widest.max(text::width(footer)).max(text::width(&picker.title)) as u16 + 4;
-    let boxed = centred(area, width, picker.options.len() as u16 + 4);
-    if boxed.width < 3 || boxed.height < 3 {
-        return;
-    }
-    let block = Block::bordered()
-        .title(format!(" {} ", text::clean(&picker.title, 200)))
-        .border_style(Style::new().fg(theme.mauve));
-    let inner = block.inner(boxed);
-    frame.render_widget(Clear, boxed);
-    frame.render_widget(block, boxed);
-
-    let buf = frame.buffer_mut();
-    let room = inner.width.saturating_sub(2) as usize;
-    // The last two lines inside the box are a gap and the footer.
-    let rows = inner.height.saturating_sub(2) as usize;
-    // Keep the cursor in view when the list is taller than the screen.
-    let top = picker.cursor.saturating_sub(rows.saturating_sub(1));
-    for (line, (option, label)) in picker.options.iter().enumerate().skip(top).take(rows) {
-        let y = inner.y + (line - top) as u16;
-        if line == picker.cursor {
-            buf.set_style(Rect::new(inner.x, y, inner.width, 1), theme.cursor_style(true));
+    fn world_hint(&self) -> String {
+        match self.world_view.focus {
+            Focus::Tree => {
+                // The story itself is one of a kind: nothing to add or delete.
+                let single = self.world_view.tree.kind().is_some_and(|kind| kind.single);
+                match self.world_view.tree.row() {
+                    Some(Row::Kind(_)) if single => "Enter fold · j k move · gt next view · ? keys".to_string(),
+                    Some(Row::Kind(_)) => {
+                        let label = self.world_view.tree.kind().map_or("", |kind| kind.label.as_str());
+                        format!("a add a {label} · Enter fold · gt next view · ? keys")
+                    }
+                    Some(Row::Object(..)) if single => "Enter its sheet · j k move · gt next view · ? keys".to_string(),
+                    Some(Row::Object(..)) => {
+                        "Enter its sheet · a add · dd delete · u undo · gt next view · ? keys".to_string()
+                    }
+                    None => "? keys".to_string(),
+                }
+            }
+            Focus::Sheet => {
+                if let Some(link) = self.world_view.sheet.link() {
+                    return format!("{} · Enter or gd go there · ? keys", text::clean(&link.label, 100));
+                }
+                match self.world_view.sheet.row() {
+                    Some(row) => {
+                        let keys = match row.field.shape {
+                            Shape::Line | Shape::When | Shape::Tags | Shape::Number => "Enter edit",
+                            Shape::Prose => "e your editor",
+                            Shape::Dial(_) => "h l change · Enter type a number",
+                            Shape::Choice(_) | Shape::Field => "Enter choose",
+                            Shape::Ref(_) => "Enter choose · gd go there",
+                            Shape::Refs(_) => "Enter tick · gd go there",
+                            Shape::Flag => "Space turn over",
+                            Shape::Order => "",
+                        };
+                        let held = if row.held { " · static (s)" } else { "" };
+                        // At a point in the story, the event that last moved
+                        // the value comes first: on the sheet's line it is
+                        // often cut at 80 columns.
+                        let about = match (&row.moved_by, row.field.hint.is_empty()) {
+                            (Some(event), _) => format!("{}: last changed by {event}", row.field.label),
+                            (None, true) => row.field.label.clone(),
+                            (None, false) => format!("{}: {}", row.field.label, row.field.hint),
+                        };
+                        format!("{}{held} · {keys} · ? keys", text::clean(&about, 200))
+                    }
+                    None => "? keys".to_string(),
+                }
+            }
         }
-        let colour = if option.is_some() { theme.text } else { theme.overlay };
-        buf.set_stringn(
-            inner.x + 1,
-            y,
-            text::fit(&text::clean(label, 200), room),
-            room,
-            Style::new().fg(colour),
-        );
     }
-    if inner.height >= 2 {
-        let y = inner.bottom() - 1;
-        buf.set_stringn(
-            inner.x + 1,
-            y,
-            text::fit(footer, room),
-            room,
-            Style::new().fg(theme.overlay),
-        );
-    }
-}
 
-/// A box of the given size in the middle of `area`, shrunk to fit inside it.
-fn centred(area: Rect, width: u16, height: u16) -> Rect {
-    let width = width.min(area.width);
-    let height = height.min(area.height);
-    Rect::new(
-        area.x + (area.width - width) / 2,
-        area.y + (area.height - height) / 2,
-        width,
-        height,
-    )
+    fn plot_hint(&self) -> String {
+        if self.plot.on_impacts {
+            return "a add · h l worse, better · e words · f a field it changes · dd remove · Esc back".to_string();
+        }
+        if !self.plot.cut.is_empty() {
+            return "p put after · P before · Esc let go".to_string();
+        }
+        match self.plot.line() {
+            Some(PlotLine::Event(event)) => {
+                let selected = if self.plot.anchor.is_some() {
+                    "selecting · "
+                } else {
+                    ""
+                };
+                let column = match self.plot.column() {
+                    Column::Dial(at) => {
+                        let key = self.plot.dial_key(at);
+                        // A level a ceiling caps names that ceiling. (D-035)
+                        if let Some((own, to, by)) = event.held(at) {
+                            return format!("h l {key} · {own} held to {to} by {by} · Tab column · ? keys");
+                        }
+                        // The cells show bare numbers, so the words for the
+                        // one lit are said here, and `o new` gives way to
+                        // them. (WORLD-004)
+                        if let Some(said) = self.dial_said(&event.id, key) {
+                            return format!("{selected}J K move · h l {key} {said} · Tab column · i impacts · ? keys");
+                        }
+                        format!("h l {key}")
+                    }
+                    Column::Lane(lane) => {
+                        let arc = self.plot.lane(lane).map_or("", |id| self.world.name(id));
+                        format!("Space on or off {}", text::fit(arc, 20))
+                    }
+                };
+                format!("{selected}J K move · {column} · Tab column · i impacts · o new · ? keys")
+            }
+            Some(PlotLine::Chapter(_)) => "J K move the chapter · zc zo fold · Enter fold · ? keys".to_string(),
+            None => "o add the first event · ? keys".to_string(),
+        }
+    }
+
+    /// An event's dial as it stands, with the words for it: `7, strained`.
+    fn dial_said(&self, event: &Id, key: &str) -> Option<String> {
+        let value = self.world.number(event, key)?;
+        Some(with_words(&self.world, "event", key, value))
+    }
+
+    fn draft_hint(&self) -> String {
+        if self.draft.reading {
+            return "j k scroll · e edit in your editor · Tab back · ? keys".to_string();
+        }
+        let movable = matches!(
+            self.draft.row(),
+            Some(DraftRow::Chapter(Some(_), _)) | Some(DraftRow::Part(Some(_)))
+        );
+        // Where the targets just below a level sum to more or less than its own,
+        // that comes first, as the author's numbers win and it is theirs to
+        // fix; the keys shorten to leave it room at 80 columns.
+        if let Some(gap) = self.draft.gap() {
+            let (amount, way) = if gap > 0 { (gap, "short") } else { (-gap, "over") };
+            let keys = if movable {
+                "J K move · Enter fold · ? keys"
+            } else {
+                "j k move · ? keys"
+            };
+            return format!("targets below: {} words {way} · {keys}", thousands(amount));
+        }
+        match self.draft.row() {
+            Some(DraftRow::Scene(..)) => "Enter read · e write · v versions · s final · ? keys".to_string(),
+            _ if movable => "J K move · Enter fold · l h open, close · ? keys".to_string(),
+            _ => "j k move · ? keys".to_string(),
+        }
+    }
 }
 
 fn draw_prompt(frame: &mut Frame, area: Rect, prompt: &Prompt, theme: &Theme) {

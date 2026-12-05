@@ -1,20 +1,35 @@
 //! The terminal view, driven one key at a time against a screen held in
 //! memory, so the checks cover what an author would press and see.
+//!
+//! A new story opens on the World view with the cursor on the story's own
+//! line, under its kind:
+//!
+//! ```text
+//! 0 ▾ Story            3 ▾ Relationships     ...
+//! 1     tides          4 ▾ Places
+//! 2 ▾ Characters       5 ▾ Groups
+//! ```
+//!
+//! so `4G` is the first character, once there is one, and `Session::with_two_objects`
+//! leaves the tree as Story, tides, Characters, Mira Castellan,
+//! Relationships, Places, The Salt Stair, and on.
 
 mod common;
 
 use std::path::PathBuf;
+use std::time::Instant;
 
 use common::Folder;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::CellWidth;
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
-use ratatui::style::Color;
+use ratatui::style::{Color, Modifier};
 use rusqlite::Connection;
-use storypnt::tools::Story;
-use storypnt::tui::App;
+use storypnt::model::{Id, Side, Value};
+use storypnt::tools::{AUTHOR, DefinitionTarget, Story};
 use storypnt::tui::theme::Theme;
+use storypnt::tui::{App, EditRequest, Request, View};
 
 /// One author at one terminal with one story.
 struct Session {
@@ -45,6 +60,16 @@ impl Session {
         Session::start(story, title, path, (width, height), folder)
     }
 
+    /// A story made by `build`, through the calls an agent makes, then
+    /// opened at 80×24.
+    fn made(build: impl FnOnce(&mut Story)) -> Session {
+        let folder = Folder::new();
+        let path = folder.file("tides.storypnt");
+        let mut story = Story::create(&path).unwrap();
+        build(&mut story);
+        Session::start(story, "tides", path, (80, 24), folder)
+    }
+
     fn start(story: Story, title: &str, path: PathBuf, size: (u16, u16), folder: Folder) -> Session {
         let app = App::new(story, title.to_string(), Theme::catppuccin_mocha()).unwrap();
         let terminal = Terminal::new(TestBackend::new(size.0, size.1)).unwrap();
@@ -71,15 +96,16 @@ impl Session {
         Session::start(story, "tides", self.path, self.size, self.folder)
     }
 
+    /// One key, arriving as the terminal sends it.
     fn press(&mut self, code: KeyCode, modifiers: KeyModifiers) {
-        self.app.on_key(KeyEvent::new(code, modifiers));
+        self.app.on_input(&[Event::Key(KeyEvent::new(code, modifiers))]);
     }
 
-    /// Type `text`, one key per character. `\n` is Enter, `\t` is Tab and
+    /// Type `text`, one key at a time. `\n` is Enter, `\t` is Tab and
     /// `\x1b` is Esc. A capital letter arrives with Shift, as from a keyboard.
     fn keys(&mut self, text: &str) {
         for c in text.chars() {
-            self.app.on_key(key(c));
+            self.app.on_input(&[Event::Key(key(c))]);
         }
     }
 
@@ -103,6 +129,30 @@ impl Session {
         self.press(KeyCode::Char(c), KeyModifiers::ALT);
     }
 
+    /// What the main loop was asked to hand to the editor: there must be one.
+    fn take_edit(&mut self) -> EditRequest {
+        match self.app.take_request() {
+            Some(Request::Edit(request)) => request,
+            Some(Request::Copy(text)) => panic!("asked to copy {text:?}, not to edit"),
+            None => panic!("nothing was handed to the editor"),
+        }
+    }
+
+    /// The editor opens, the author writes `text`, saves and quits.
+    fn write_in_editor(&mut self, text: &str) {
+        let request = self.take_edit();
+        self.app.edited(request, Ok(text.to_string()));
+    }
+
+    /// What the main loop was asked to put on the clipboard, if anything.
+    fn copied(&mut self) -> Option<String> {
+        match self.app.take_request() {
+            Some(Request::Copy(text)) => Some(text),
+            Some(Request::Edit(_)) => panic!("asked to edit, not to copy"),
+            None => None,
+        }
+    }
+
     /// Draw, and give back the screen as lines of text.
     fn screen(&mut self) -> Vec<String> {
         self.terminal.draw(|frame| self.app.draw(frame)).unwrap();
@@ -123,7 +173,7 @@ impl Session {
         lines
     }
 
-    /// Everything but the bottom line: the top line and the two panes.
+    /// Everything but the bottom line: the top line and the panes.
     fn panes(&mut self) -> Vec<String> {
         let mut screen = self.screen();
         screen.pop();
@@ -140,29 +190,50 @@ impl Session {
         self.panes().iter().any(|line| line.contains(needle))
     }
 
-    /// The one line of the panes that contains `needle`.
+    /// The lines inside the panes that contain `needle`, top to bottom. The
+    /// lines a pane's border is drawn on, which carry its title, are left
+    /// out.
+    fn lines_with(&mut self, needle: &str) -> Vec<String> {
+        self.panes()
+            .into_iter()
+            .skip(1)
+            .filter(|line| !line.contains('┌') && !line.contains('└'))
+            .filter(|line| line.contains(needle))
+            .collect()
+    }
+
+    /// The one line inside the panes that contains `needle`.
     fn line(&mut self, needle: &str) -> String {
-        let panes = self.panes();
-        let all = panes.join("\n");
-        let mut found = panes.iter().filter(|line| line.contains(needle));
-        let line = found
-            .next()
-            .unwrap_or_else(|| panic!("no line shows {needle:?}:\n{all}"));
-        assert!(found.next().is_none(), "more than one line shows {needle:?}:\n{all}");
-        line.clone()
+        let found = self.lines_with(needle);
+        let all = self.panes().join("\n");
+        assert_eq!(found.len(), 1, "{} lines show {needle:?}:\n{all}", found.len());
+        found[0].clone()
     }
 
-    /// The bottom line: the hint, the latest message, or the prompt.
+    /// The bottom line, split into what it says on the left (the hint, the
+    /// latest message, or the prompt) and what sits at its right: keys typed
+    /// so far, and the redo badge.
+    fn bottom(&mut self) -> (String, String) {
+        let line = self.screen().last().unwrap().trim().to_string();
+        match line.find("   ") {
+            Some(at) => (line[..at].trim_end().to_string(), line[at..].trim().to_string()),
+            None => (line, String::new()),
+        }
+    }
+
     fn status(&mut self) -> String {
-        self.screen().last().unwrap().trim().to_string()
+        self.bottom().0
     }
 
-    /// Add a character and a place, leaving the cursor on the place.
+    fn right(&mut self) -> String {
+        self.bottom().1
+    }
+
+    /// A story with one character and one place, the cursor on the place.
     fn with_two_objects() -> Session {
         let mut session = Session::new();
-        session.keys("aMira Castellan\n");
-        session.keys("ja");
-        session.keys("The Salt Stair\n");
+        session.keys("jaMira Castellan\n");
+        session.keys("2jaThe Salt Stair\n");
         session
     }
 }
@@ -174,23 +245,58 @@ fn key(c: char) -> KeyEvent {
         '\n' => KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
         '\t' => KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE),
         '\x1b' => KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
-        c if c.is_uppercase() || c == '?' => KeyEvent::new(KeyCode::Char(c), KeyModifiers::SHIFT),
+        c if c.is_uppercase() || "?@:".contains(c) => KeyEvent::new(KeyCode::Char(c), KeyModifiers::SHIFT),
         c => KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE),
     }
+}
+
+/// The ids an agent would need to build a story with events in chapters.
+struct Outline {
+    chapter_kind: Id,
+    chapter: Id,
+    magnitude: Id,
+}
+
+fn outline(story: &mut Story) -> Outline {
+    let world = story.world().unwrap();
+    let event = world.kind_by_key("event").unwrap().id.clone();
+    Outline {
+        chapter_kind: world.kind_by_key("chapter").unwrap().id.clone(),
+        chapter: world.field_by_key(&event, "chapter").unwrap().id.clone(),
+        magnitude: world.field_by_key(&event, "magnitude").unwrap().id.clone(),
+    }
+}
+
+fn in_chapter(story: &mut Story, ids: &Outline, event: &Id, chapter: &Id) {
+    story
+        .set_value(event, &ids.chapter, Side::Both, Some(Value::Text(chapter.0.clone())))
+        .unwrap();
 }
 
 // ---- first sight ----
 
 #[test]
-fn a_new_story_shows_its_kinds_and_says_how_to_begin() {
+fn a_new_story_opens_on_its_own_sheet_and_lists_every_kind() {
     let mut session = Session::new();
     let screen = session.screen();
-    assert!(screen[0].contains("1 World"));
+    assert!(screen[0].starts_with(" 1 World  2 Plot  3 Draft "), "{}", screen[0]);
     assert!(screen[0].trim_end().ends_with("tides"));
+    assert!(session.shows("tides · story"));
+    assert!(session.line("Story").contains(" 1 "));
     assert!(session.line("Characters").contains(" 0 "));
     assert!(session.line("Places").contains(" 0 "));
+    // Topics come with the story, ready for content notes, folded away.
+    assert!(session.line("Topics").contains("▸ Topics"));
+    assert!(session.line("Topics").contains(" 11 "));
+    assert_eq!(session.status(), "Enter its sheet · j k move · gt next view · ? keys");
+
+    // On an empty kind, the sheet says how to begin.
+    session.keys("j");
     assert!(session.shows("Press a to add"));
-    assert_eq!(session.status(), "a add a character · Enter fold · j k move · ? keys");
+    assert_eq!(
+        session.status(),
+        "a add a character · Enter fold · gt next view · ? keys"
+    );
 }
 
 // ---- the first session, start to finish ----
@@ -200,29 +306,29 @@ fn an_author_fills_a_story_quits_reopens_and_undoes() {
     let mut session = Session::new();
 
     // A character, then a place.
-    session.keys("a");
+    session.keys("ja");
     assert_eq!(session.status(), "new character:");
     session.keys("Mira Castellan\n");
     assert_eq!(session.status(), "added character Mira Castellan");
     assert!(session.shows("Mira Castellan · character"));
-    session.keys("ja");
+    session.keys("2ja");
     assert_eq!(session.status(), "new place:");
     session.keys("The Salt Stair\n");
     assert!(session.shows("The Salt Stair · place"));
     assert!(session.line("Characters").contains(" 1 "));
 
     // Back to the character, and into her sheet.
-    session.keys("ggj\n");
+    session.keys("4G\n");
     assert!(session.status().starts_with("name: what the story calls them"));
 
     // A line.
-    session.keys("6G");
+    session.keys("10G");
     assert!(session.status().starts_with("want: "));
     session.keys("\nto find her brother\n");
     assert!(session.line("want").contains("to find her brother"));
 
     // A dial, by count and by single steps.
-    session.keys("12G");
+    session.keys("19G");
     assert!(session.status().starts_with("agency: "));
     session.keys("7l");
     assert!(session.line("agency").contains("███████░░░   7  makes things happen"));
@@ -230,7 +336,7 @@ fn an_author_fills_a_story_quits_reopens_and_undoes() {
     assert!(session.line("agency").contains("██████░░░░   6  acts when pushed"));
 
     // A choice.
-    session.keys("2G\n");
+    session.keys("3G\n");
     assert!(session.shows("protagonist"));
     assert!(session.shows("(not set)"));
     session.keys("j\n");
@@ -244,14 +350,16 @@ fn an_author_fills_a_story_quits_reopens_and_undoes() {
     let mut session = session.reopen();
     assert!(session.shows("Mira Castellan"));
     assert!(session.shows("The Salt Stair"));
-    session.keys("j");
+    session.keys("4G");
     assert!(session.line("want").contains("to find her brother"));
     assert!(session.line("agency").contains("6  acts when pushed"));
     assert!(session.line("role").contains("protagonist"));
 
-    // Undo walks back through the last session's changes, newest first.
+    // Undo walks back through the last session's changes, newest first,
+    // and the badge counts what redo would bring back.
     session.keys("u");
     assert_eq!(session.status(), "undone: role on Mira Castellan");
+    assert_eq!(session.right(), "↶1");
     assert!(session.line("role").contains("—"));
     session.keys("u");
     assert!(session.line("agency").contains("7  makes things happen"));
@@ -268,6 +376,7 @@ fn an_author_fills_a_story_quits_reopens_and_undoes() {
     session.ctrl('r');
     assert!(session.line("want").contains("to find her brother"));
     assert!(session.line("agency").contains("6  acts when pushed"));
+    assert_eq!(session.right(), "↶1");
 
     // All the way back, the story is empty again, and says when it is.
     session.keys("9u");
@@ -283,30 +392,31 @@ fn an_author_fills_a_story_quits_reopens_and_undoes() {
 fn vim_motions_move_the_cursor_in_the_list() {
     let mut session = Session::with_two_objects();
     session.keys("gg");
-    assert!(session.status().starts_with("a add a character"));
+    assert!(session.status().starts_with("Enter fold · j k move"));
     session.keys("G");
+    assert!(session.status().starts_with("a add a content note"));
+    session.keys("7G");
     assert!(session.shows("The Salt Stair · place"));
     session.keys("k");
     assert!(session.status().starts_with("a add a place"));
     session.keys("2k");
-    assert!(session.status().starts_with("a add a character"));
-    session.keys("2G");
     assert!(session.shows("Mira Castellan · character"));
     session.keys("3j");
     assert!(session.shows("The Salt Stair · place"));
+    // Half of the twenty lines that fit: up past the top, then down ten.
     session.ctrl('u');
-    assert!(session.status().starts_with("a add a character"));
+    assert!(session.status().starts_with("Enter fold · j k move"));
     session.ctrl('d');
-    assert!(session.shows("The Salt Stair · place"));
+    assert!(session.status().starts_with("a add a scenario"));
     // The arrow keys work as j and k do.
     session.press(KeyCode::Up, KeyModifiers::NONE);
-    assert!(session.status().starts_with("a add a place"));
+    assert!(session.status().starts_with("a add a lore"));
 }
 
 #[test]
 fn a_kind_folds_and_unfolds() {
     let mut session = Session::with_two_objects();
-    session.keys("gg");
+    session.keys("3G");
     assert!(session.shows("▾ Characters"));
     session.keys("h");
     assert!(session.shows("▸ Characters"));
@@ -346,39 +456,38 @@ fn tab_and_ctrl_w_move_between_the_panes() {
 #[test]
 fn a_sheet_with_nothing_on_it_cannot_take_the_focus() {
     let mut session = Session::new();
-    session.keys("\t");
+    session.keys("k\t");
     assert_eq!(
         session.status(),
         "move to an object first: its sheet opens on the right"
     );
     // Keys still go to the list.
     session.keys("j");
-    assert!(session.status().starts_with("a add a place"));
+    assert!(session.shows("tides · story"));
 }
 
 #[test]
 fn the_sheet_moves_by_field_with_the_same_motions() {
     let mut session = Session::with_two_objects();
-    session.keys("\t");
-    session.keys("G");
+    session.keys("\tG");
     assert!(session.status().starts_with("strangeness: "));
     session.keys("gg");
     assert!(session.status().starts_with("name: "));
     session.keys("2j");
-    assert!(session.status().starts_with("mood: "));
-    session.keys("k");
     assert!(session.status().starts_with("sort: "));
+    session.keys("k");
+    assert!(session.status().starts_with("part of: "));
 }
 
 #[test]
 fn a_half_typed_command_shows_and_esc_drops_it() {
     let mut session = Session::with_two_objects();
     session.keys("12");
-    assert!(session.status().ends_with("12"));
+    assert_eq!(session.right(), "12");
     session.keys("\x1b");
-    assert!(!session.status().ends_with("12"));
+    assert_eq!(session.right(), "");
     session.keys("d");
-    assert!(session.status().ends_with("d"));
+    assert_eq!(session.right(), "d");
     // Any key but the second d cancels the delete.
     session.keys("j");
     assert!(session.shows("The Salt Stair"));
@@ -389,14 +498,14 @@ fn a_half_typed_command_shows_and_esc_drops_it() {
 #[test]
 fn a_count_before_gg_goes_to_that_line() {
     let mut session = Session::with_two_objects();
-    session.keys("4g");
-    assert!(session.status().ends_with("4g"));
+    session.keys("7g");
+    assert_eq!(session.right(), "7g");
     session.keys("g");
     assert!(session.shows("The Salt Stair · place"));
-    session.keys("2gg");
+    session.keys("4gg");
     assert!(session.shows("Mira Castellan · character"));
     // In the sheet, a count counts fields.
-    session.keys("\t12gg");
+    session.keys("\t19gg");
     assert!(session.status().starts_with("agency: "));
 }
 
@@ -426,7 +535,7 @@ fn ctrl_or_alt_with_a_letter_is_not_that_letter() {
 #[test]
 fn a_paste_goes_into_a_prompt_as_one_line() {
     let mut session = Session::new();
-    session.keys("a");
+    session.keys("ja");
     session.paste("Mira\r\nCastellan\n");
     assert_eq!(session.status(), "new character: Mira Castellan");
     session.keys("\n");
@@ -458,7 +567,7 @@ fn keys_that_come_with_an_enter_that_answers_a_prompt_are_not_run() {
         "added place The Glass Yard; ignored the 3 keys that came with Enter"
     );
     // The same after a choice from the picker.
-    session.burst("ggj\t2G\nj\nq");
+    session.burst("4G\t3G\nj\nq");
     assert!(session.line("role").contains("protagonist"));
     assert_eq!(session.status(), "ignored the key that came with Enter");
     assert!(!session.app.quit);
@@ -473,7 +582,7 @@ fn keys_that_come_with_an_enter_that_answers_a_prompt_are_not_run() {
     assert!(!session.app.quit);
     // Keys that arrive together with no Enter among them all count.
     session.burst("3j");
-    assert!(session.status().starts_with("age: "));
+    assert!(session.status().starts_with("pronouns: "));
 }
 
 #[test]
@@ -489,7 +598,7 @@ fn nothing_after_q_is_acted_on() {
 #[test]
 fn dd_deletes_the_object_and_u_brings_it_back_with_its_values() {
     let mut session = Session::with_two_objects();
-    session.keys("\t2j\ngrey, and listening\n\t");
+    session.keys("\t4j\ngrey, and listening\n\t");
     session.keys("dd");
     assert_eq!(session.status(), "deleted place The Salt Stair (u brings it back)");
     assert!(!session.lists("The Salt Stair"));
@@ -502,11 +611,17 @@ fn dd_deletes_the_object_and_u_brings_it_back_with_its_values() {
 }
 
 #[test]
-fn dd_on_a_kind_deletes_nothing() {
+fn dd_on_a_kind_or_on_the_story_itself_deletes_nothing() {
     let mut session = Session::with_two_objects();
-    session.keys("ggdd");
+    session.keys("3Gdd");
     assert_eq!(session.status(), "move to an object to delete it");
     assert!(session.lists("Mira Castellan"));
+    session.keys("2Gdd");
+    assert_eq!(session.status(), "the story itself cannot be deleted");
+    assert!(session.shows("tides · story"));
+    // Nor can a second story be added.
+    session.keys("a");
+    assert_eq!(session.status(), "a story has only one story: Enter opens its sheet");
 }
 
 #[test]
@@ -520,13 +635,9 @@ fn the_prompt_edits_in_the_middle_of_a_line_and_esc_leaves_it_alone() {
     }
     session.keys("Long \n");
     assert!(session.shows("The Salt Long Stair · place"));
-    // The list on the left shows the new name too.
-    let shown = session
-        .panes()
-        .iter()
-        .filter(|line| line.contains("The Salt Long Stair"))
-        .count();
-    assert_eq!(shown, 2);
+    // The list on the left shows the new name too (cut to fit), and so does
+    // the sheet.
+    assert_eq!(session.lines_with("The Salt Long Sta").len(), 2);
 
     session.keys("\nsomething else entirely\x1b");
     assert!(session.shows("The Salt Long Stair · place"));
@@ -542,7 +653,7 @@ fn a_name_cannot_be_emptied_and_a_new_object_needs_one() {
     assert!(session.shows("The Salt Stair · place"));
 
     session.keys("\ta\n");
-    assert_eq!(session.status(), "the name cannot be empty");
+    assert_eq!(session.status(), "a new place needs a name");
     assert!(session.line("Places").contains(" 1 "));
 }
 
@@ -611,9 +722,43 @@ fn h_and_l_on_a_field_that_is_not_a_dial_change_nothing_and_say_why() {
 }
 
 #[test]
+fn tags_a_flag_a_time_and_references_each_change_with_their_own_control() {
+    let mut session = Session::with_two_objects();
+    // Tags: typed on one line, a label given twice kept once.
+    session.keys("4G\t2G\n");
+    session.ctrl('u');
+    session.keys("Mira, the Castellan girl, mira\n");
+    assert!(session.line("aliases").contains("Mira, the Castellan girl"));
+    // A flag turns over with Space.
+    session.keys("6G ");
+    assert!(session.line("adult").contains("yes"));
+    session.keys(" ");
+    assert!(session.line("adult").contains("no"));
+
+    // An event's time is a line; where is one place, who several people.
+    session.keys("gtoThe stair gives way\n\n");
+    assert!(session.shows("The stair gives way · event"));
+    session.keys("3G\nthe night of the storm\n");
+    assert!(session.line("when").contains("the night of the storm"));
+    session.keys("4G\n");
+    assert!(session.shows("(not set)"));
+    session.keys("j\n");
+    assert!(session.line("where").contains("The Salt Stair"));
+    session.keys("5G\n");
+    assert!(session.shows("Space tick · Enter take · Esc leave"));
+    session.keys(" \n");
+    assert!(session.line("who").contains("Mira Castellan"));
+    // A reference is followed with gd, and Ctrl-o comes back.
+    session.keys("4Ggd");
+    assert!(session.shows("The Salt Stair · place"));
+    session.ctrl('o');
+    assert!(session.shows("The stair gives way · event"));
+}
+
+#[test]
 fn the_picker_opens_on_what_is_held_and_can_clear_it() {
     let mut session = Session::with_two_objects();
-    session.keys("ggj\tj\n");
+    session.keys("4G\t3G\n");
     // G goes to the last choice; Esc leaves without choosing.
     session.keys("G\x1b");
     assert!(session.line("role").contains("—"));
@@ -631,7 +776,7 @@ fn the_picker_opens_on_what_is_held_and_can_clear_it() {
 fn undo_goes_to_what_it_changed() {
     let mut session = Session::with_two_objects();
     // Change the character, then move away to the place.
-    session.keys("ggj\t6G\nto be believed\n\tG");
+    session.keys("4G\t10G\nto be believed\n\t7G");
     assert!(session.shows("The Salt Stair · place"));
     session.keys("u");
     assert_eq!(session.status(), "undone: want on Mira Castellan");
@@ -641,16 +786,45 @@ fn undo_goes_to_what_it_changed() {
     assert!(session.status().starts_with("want: "));
 }
 
+// ---- the history's branches (D-033) ----
+
 #[test]
-fn redo_is_out_of_reach_once_something_else_has_changed() {
+fn changing_with_something_undone_branches_and_g_minus_reaches_the_old_branch() {
     let mut session = Session::with_two_objects();
     session.keys("u");
     assert!(!session.lists("The Salt Stair"));
-    session.keys("aThe Glass Yard\n");
+    assert_eq!(session.right(), "↶1");
+
+    // The new change is made on a branch of its own, and the screen says so,
+    // after what the change itself says.
+    session.keys("6GaThe Glass Yard\n");
+    assert_eq!(
+        session.status(),
+        "added place The Glass Yard · new branch · the change is kept · g- reaches them"
+    );
+    assert_eq!(session.right(), "");
     session.ctrl('r');
     assert_eq!(session.status(), "nothing to redo");
-    assert!(!session.lists("The Salt Stair"));
+
+    // g- and g+ walk the states the story passed through, oldest first.
+    session.keys("g-");
+    assert_eq!(session.status(), "back in time: add place The Salt Stair");
+    assert!(session.lists("The Salt Stair"));
+    assert!(!session.lists("The Glass Yard"));
+    session.keys("g+");
     assert!(session.lists("The Glass Yard"));
+    assert!(!session.lists("The Salt Stair"));
+    session.keys("g+");
+    assert_eq!(session.status(), "that is the newest state");
+
+    // :branches shows the end of every branch, and Enter goes to one.
+    session.keys(":branches\n");
+    assert!(session.shows("where each branch ends"));
+    assert!(session.shows("add place The Salt Stair · 1 change of its own"));
+    assert!(session.shows("add place The Glass Yard · here"));
+    session.keys("g\n");
+    assert!(session.status().starts_with("went to the end of that branch"));
+    assert!(session.lists("The Salt Stair"));
 }
 
 // ---- help and quitting (NAV-005) ----
@@ -668,22 +842,29 @@ fn question_mark_lists_the_keys_of_the_pane_in_focus() {
         "Tab",
         "dd",
         "u  Ctrl-r",
-        "?",
-        "q ",
+        "gt  gT  2gt",
     ] {
         assert!(session.shows(key), "the list's help does not show {key}");
     }
     assert!(session.shows("add one of the kind under the cursor"));
-    assert!(session.shows("Any key closes this."));
-    session.keys("j");
-    assert!(!session.shows("Any key closes this."));
+    // It is taller than the screen: j scrolls it, and any other key closes it.
+    assert!(session.shows("j k scroll · any other key closes this"));
+    assert!(!session.shows("quit; every change is already saved"));
+    session.ctrl('d');
+    assert!(session.shows("quit; every change is already saved"));
+    session.keys("\x1b");
+    assert!(!session.shows("any other key closes this"));
     // The key that closed the help did nothing else.
     assert!(session.shows("The Salt Stair · place"));
 
     session.keys("\t?");
     assert!(session.shows("turn a dial up, down"));
-    assert!(session.shows("Any key closes this."));
     assert!(!session.shows("add one of the kind"));
+    session.keys("\x1bgt?");
+    assert!(session.shows("keys · plot"));
+    assert!(session.shows("the content dials in place of magnitude and tension"));
+    session.keys("\x1bgt?");
+    assert!(session.shows("keys · draft"));
 }
 
 #[test]
@@ -743,7 +924,7 @@ fn text_from_the_story_cannot_break_out_of_its_row() {
     let mut session = Session::new();
     // A very long name, and one with wide characters and an escape in it.
     let long = "x".repeat(300);
-    session.keys(&format!("a{long}\n"));
+    session.keys(&format!("ja{long}\n"));
     session.keys("a");
     session.keys("東京の港 ");
     session.press(KeyCode::Char('\u{1b}'), KeyModifiers::NONE);
@@ -767,7 +948,7 @@ fn text_made_of_several_code_points_is_measured_as_it_is_drawn() {
     let title = "❤️".repeat(20);
     for width in 1..=60 {
         let mut session = Session::titled(&title, width, 10);
-        session.keys("a");
+        session.keys("ja");
         session.paste("👨‍👩‍👧 Fam\u{301}ily ❤️❤️❤️❤️❤️❤️❤️❤️❤️❤️");
         session.screen();
         session.keys("\n");
@@ -779,7 +960,7 @@ fn text_made_of_several_code_points_is_measured_as_it_is_drawn() {
 
     // Backspace takes back a whole family, not one of its code points.
     let mut session = Session::new();
-    session.keys("a");
+    session.keys("ja");
     session.paste("Nell 👨‍👩‍👧");
     session.press(KeyCode::Backspace, KeyModifiers::NONE);
     assert_eq!(session.status(), "new character: Nell");
@@ -788,11 +969,11 @@ fn text_made_of_several_code_points_is_measured_as_it_is_drawn() {
 #[test]
 fn an_object_with_no_name_and_a_choice_no_longer_offered_still_show() {
     let mut session = Session::with_two_objects();
-    session.keys("ggj\t2G\nj\n");
+    session.keys("4G\t3G\nj\n");
     assert!(session.line("role").contains("protagonist"));
 
     // Places lose their name field, and roles lose protagonist. storypnt
-    // itself does neither yet, but the file allows both.
+    // itself does neither, but the file allows both.
     let mut session = session.reopen_after(|file| {
         file.execute_batch(
             "UPDATE field SET is_name = 0
@@ -801,41 +982,1070 @@ fn an_object_with_no_name_and_a_choice_no_longer_offered_still_show() {
         )
         .unwrap();
     });
-    assert!(session.lists("(no name)"));
-    session.keys("j");
+    assert!(session.lists("(unnamed)"));
+    session.keys("4G");
     assert!(session.line("role").contains("(not one of the choices)"));
 }
 
 #[test]
-fn every_field_of_a_character_fits_on_an_80_by_24_terminal() {
+fn a_place_fits_on_an_80_by_24_terminal_and_a_character_scrolls() {
     let mut session = Session::with_two_objects();
-    session.keys("ggj");
-    for label in ["name", "role", "want", "fear", "arc", "agency", "humour"] {
-        assert!(session.shows(label), "{label} is off the screen");
+    for label in ["part of", "description", "mood", "rules", "danger", "strangeness"] {
+        assert!(session.lists(label), "{label} is off the screen");
     }
+    // A character has more fields than fit: the sheet follows the cursor.
+    session.keys("4G\t");
+    assert!(session.lists("pronouns"));
+    assert!(!session.lists("notes"));
+    session.keys("G");
+    assert!(session.lists("notes"));
+    assert!(!session.lists("pronouns"));
+    session.keys("gg");
+    assert!(session.lists("pronouns"));
 }
 
 #[test]
 fn a_sheet_taller_than_the_pane_scrolls_to_keep_the_cursor_in_view() {
     let mut session = Session::sized(80, 12);
-    session.keys("aMira Castellan\n\t");
-    assert!(!session.shows("humour"));
+    session.keys("jaMira Castellan\n\t");
+    assert!(!session.lists("notes"));
+    // The last field brings the summary below it into view too.
     session.keys("G");
-    assert!(session.shows("humour"));
-    assert!(!session.shows("pronouns"));
+    assert!(session.lists("notes"));
+    assert!(session.lists("knows 0 facts"));
+    assert!(!session.lists("pronouns"));
     session.keys("gg");
-    assert!(session.shows("pronouns"));
+    assert!(session.lists("pronouns"));
 }
 
 #[test]
 fn no_terminal_size_makes_it_fall_over() {
     for (width, height) in [(1, 1), (3, 2), (10, 3), (20, 5), (40, 10), (200, 60)] {
         let mut session = Session::sized(width, height);
-        session.keys("aMira Castellan\n\tG7l?");
+        session.keys("jaMira Castellan\n\tG7l?");
         session.screen();
-        session.keys("j2G\n");
+        session.keys("\x1bj2G\n");
         session.screen();
         session.keys("\x1b\n");
         session.screen();
+        // Every view, with something in it.
+        session.keys("\x1bgtoThe stair gives way\n");
+        session.screen();
+        session.keys("ia\n2h\x1b\tC");
+        session.screen();
+        session.keys("gtjj\n");
+        session.screen();
+        session.keys("e");
+        session.write_in_editor("She fell.\n\nShe did not fall far.");
+        session.screen();
     }
+}
+
+// ---- the views (NAV-001) ----
+
+#[test]
+fn gt_and_a_count_reach_each_view_and_the_top_line_lights_the_one_shown() {
+    let mut session = Session::new();
+    assert_eq!(session.app.view(), View::World);
+    session.keys("gt");
+    assert_eq!(session.app.view(), View::Plot);
+    assert!(session.shows("No events yet."));
+    assert_eq!(session.status(), "o add the first event · ? keys");
+    session.keys("gt");
+    assert_eq!(session.app.view(), View::Draft);
+    session.keys("gt");
+    assert_eq!(session.app.view(), View::World);
+    session.keys("gT");
+    assert_eq!(session.app.view(), View::Draft);
+    session.keys("2gt");
+    assert_eq!(session.app.view(), View::Plot);
+    session.keys("4gt");
+    assert_eq!(session.status(), "there is no view 4: the views are 1 to 3");
+    assert_eq!(session.app.view(), View::Plot);
+
+    // The view on screen is the one lit on the top line.
+    session.screen();
+    let theme = Theme::catppuccin_mocha();
+    let buffer = session.terminal.backend().buffer().clone();
+    let top: String = (0..20).map(|x| buffer[(x, 0)].symbol().to_string()).collect();
+    let plot = top.find("Plot").unwrap() as u16;
+    let world = top.find("World").unwrap() as u16;
+    assert_eq!(buffer[(plot, 0)].bg, theme.mauve);
+    assert_eq!(buffer[(world, 0)].bg, Color::Reset);
+
+    // The views can be named on the : line too.
+    session.keys(":world\n");
+    assert_eq!(session.app.view(), View::World);
+    session.keys(":3\n");
+    assert_eq!(session.app.view(), View::Draft);
+}
+
+// ---- the plot (PLOT-001 to PLOT-004) ----
+
+#[test]
+fn an_event_is_added_moved_tuned_and_given_an_impact_in_the_plot() {
+    let mut session = Session::with_two_objects();
+    session.keys("gto");
+    assert_eq!(session.status(), "new event:");
+    session.keys("The stair gives way\n");
+    assert_eq!(session.status(), "added · h l magnitude · Tab tension · i impacts");
+    assert!(session.shows("plot · telling order · 1 event"));
+
+    // o adds after the event under the cursor, and J K move it.
+    session.keys("o");
+    assert_eq!(session.status(), "new event after The stair gives way:");
+    session.keys("Mira finds the letter\n");
+    assert!(
+        session
+            .line("Mira finds the letter")
+            .contains(" 2  Mira finds the letter")
+    );
+    session.keys("K");
+    assert!(
+        session
+            .line("Mira finds the letter")
+            .contains(" 1  Mira finds the letter")
+    );
+    session.keys("u");
+    assert_eq!(session.status(), "undone: move Mira finds the letter earlier");
+    assert!(
+        session
+            .line("Mira finds the letter")
+            .contains(" 2  Mira finds the letter")
+    );
+
+    // h l turn the dial lit in the heading; Tab moves to the next one.
+    session.keys("3l");
+    assert!(session.line("Mira finds the letter").contains("███░░░░░░░"));
+    session.keys("\t7l");
+    assert!(session.line("Mira finds the letter").contains("▅ 7"));
+    // The cell shows a number; the line at the bottom gives its words.
+    assert_eq!(
+        session.status(),
+        "J K move · h l tension 7, gripping · Tab column · i impacts · ? keys"
+    );
+
+    // i: the impacts, in the pane below.
+    session.keys("i");
+    assert_eq!(session.status(), "no impacts yet: a adds one");
+    session.keys("a");
+    assert!(session.shows("an impact on"));
+    assert!(session.shows("Mira Castellan · character"));
+    session.keys("\n");
+    assert_eq!(
+        session.status(),
+        "h l worse or better off · e what changes · f a field it changes"
+    );
+    session.keys("2h");
+    assert!(session.shows("Mira Castellan  −2"));
+    session.keys("eloses her footing\n");
+    assert!(session.shows("Mira Castellan  −2  loses her footing"));
+    // A static character's fields are not for events to change.
+    session.keys("f");
+    assert_eq!(
+        session.status(),
+        "Mira Castellan is static: set their over time to dynamic first"
+    );
+    session.keys("\x1b");
+    assert!(session.status().starts_with("J K move"));
+
+    // dd cuts the event, impacts and all; P puts it back before another.
+    session.keys("dd");
+    assert_eq!(
+        session.status(),
+        "cut the event · p puts after the cursor, P before · u undoes"
+    );
+    assert!(!session.lists("Mira finds the letter"));
+    session.keys("j");
+    assert_eq!(session.status(), "p put after · P before · Esc let go");
+    session.keys("P");
+    assert!(
+        session
+            .line("Mira finds the letter")
+            .contains(" 1  Mira finds the letter")
+    );
+    assert!(session.shows("Mira Castellan  −2  loses her footing"));
+
+    // t shows story time; C the content dials.
+    session.keys("t");
+    assert_eq!(
+        session.status(),
+        "story time: as it happens · J K now move events in time"
+    );
+    assert!(session.shows("plot · story time · 2 events"));
+    session.keys("C");
+    assert!(session.shows("viol"));
+    assert!(!session.shows("magnitude"));
+
+    // Enter: the event's whole sheet, in World.
+    session.keys("\n");
+    assert_eq!(session.app.view(), View::World);
+    assert!(session.shows("Mira finds the letter · event"));
+    // Its impacts are listed after its fields, below the fold at 80 by 24.
+    session.keys("G");
+    assert!(session.shows("impact: Mira Castellan  −2  loses her footing"));
+}
+
+#[test]
+fn the_plot_shows_arcs_world_events_techniques_causes_time_and_dials() {
+    let mut session = Session::made(|story| {
+        let world = story.world().unwrap();
+        let kind = |key: &str| world.kind_by_key(key).unwrap().id.clone();
+        let field = |kind_key: &str, key: &str| world.field_by_key(&kind(kind_key), key).unwrap().id.clone();
+        let mira = story.add_object(&kind("character"), "Mira Castellan").unwrap();
+        story
+            .set_text(&mira, &field("character", "over_time"), Side::Both, "dynamic")
+            .unwrap();
+        story.add_object(&kind("arc"), "Home").unwrap();
+        let mut events = Vec::new();
+        for summary in [
+            "The stair gives way",
+            "Mira climbs out",
+            "The storm breaks",
+            "Mira finds the letter",
+        ] {
+            events.push(story.add_event_near(None, true, summary).unwrap());
+        }
+        story
+            .set_text(&events[2], &field("event", "scope"), Side::Both, "world")
+            .unwrap();
+        let irony = story.add_object(&kind("technique"), "The letter's secret").unwrap();
+        for (key, value) in [
+            ("sort", "dramatic irony"),
+            ("starts", "Mira climbs out"),
+            ("ends", "Mira finds the letter"),
+        ] {
+            story
+                .set_text(&irony, &field("technique", key), Side::Both, value)
+                .unwrap();
+        }
+    });
+    session.keys("gt");
+    assert!(session.shows("home"));
+
+    // An arc is a lane: Space puts the event on it, and the lane runs on
+    // between the first and the last.
+    session.keys(" jj ");
+    assert!(session.line("The stair gives way").contains("●"));
+    assert!(session.line("Mira climbs out").contains("│"));
+    // A world event says so; a technique shows on the events it spans.
+    let storm = session.line("The storm breaks");
+    assert!(
+        storm.contains("●") && storm.contains("world") && storm.contains("irony"),
+        "{storm}"
+    );
+    assert!(!session.line("The stair gives way").contains("irony"));
+
+    // c: what caused this event, ticked from the others.
+    session.keys("jc");
+    assert!(session.shows("Mira finds the letter was caused by"));
+    session.keys("j \n");
+    session.keys("\n");
+    assert_eq!(session.app.view(), View::World);
+    assert!(session.line("caused by").contains("Mira climbs out"));
+
+    // v takes a run of events, and J moves them together.
+    session.keys("2gtggvjJ");
+    assert!(session.line("The storm breaks").contains(" 1  The storm breaks"));
+    assert!(session.line("Mira climbs out").contains(" 3  Mira climbs out"));
+    session.keys("\x1b");
+
+    // Put first in story time, the last event is told out of its time.
+    session.keys("tG3K");
+    assert!(session.line("Mira finds the letter").contains(" 1"));
+    session.keys("t");
+    assert!(session.line("Mira finds the letter").contains("↶"));
+
+    // An impact that moves a dynamic character's dial draws that dial
+    // across the book, under the fortune line.
+    session.keys("3Gia\nf");
+    session.keys(&"j".repeat(18));
+    session.keys("\n+2\n\x1b");
+    let dials = session.lines_with("Mira     warmth ");
+    assert_eq!(dials.len(), 1, "{:?}", session.panes());
+}
+
+#[test]
+fn chapters_fold_in_the_plot_and_move_as_a_whole() {
+    let mut session = Session::made(|story| {
+        let ids = outline(story);
+        let stair = story.add_object(&ids.chapter_kind, "The Stair").unwrap();
+        let letter = story.add_object(&ids.chapter_kind, "The Letter").unwrap();
+        for (summary, chapter) in [
+            ("The stair gives way", &stair),
+            ("Mira climbs out", &stair),
+            ("Mira finds the letter", &letter),
+        ] {
+            let event = story.add_event_near(None, true, summary).unwrap();
+            in_chapter(story, &ids, &event, chapter);
+        }
+    });
+    session.keys("gt");
+    assert!(session.shows("▾ 1  The Stair  2 events"));
+    assert_eq!(
+        session.status(),
+        "J K move the chapter · zc zo fold · Enter fold · ? keys"
+    );
+    session.keys("zc");
+    assert!(session.shows("▸ 1  The Stair  2 events"));
+    assert!(!session.lists("Mira climbs out"));
+    session.keys("zo");
+    assert!(session.lists("Mira climbs out"));
+    session.keys("zM");
+    assert!(session.shows("▸ 2  The Letter  1 event"));
+    assert!(!session.lists("Mira finds the letter"));
+    session.keys("zR");
+    assert!(session.lists("Mira finds the letter"));
+
+    // J on a chapter's heading moves the chapter, its events with it.
+    session.keys("J");
+    assert!(session.shows("▾ 1  The Letter  1 event"));
+    assert!(session.shows("▾ 2  The Stair  2 events"));
+    session.keys("u");
+    assert!(session.shows("▾ 1  The Stair  2 events"));
+
+    // The Draft view shows the same chapters, numbered the same way.
+    session.keys("gt");
+    assert!(session.shows("1  The Stair"));
+    assert!(session.lists("1.2 Mira climbs out"));
+    // A name longer than the room beside it is cut to fit.
+    assert!(session.lists("2.1 Mira finds"));
+}
+
+#[test]
+fn three_hundred_events_in_thirty_chapters_are_worked_at_80_by_24() {
+    let started = Instant::now();
+    let mut session = Session::made(|story| {
+        let ids = outline(story);
+        for c in 1..=30 {
+            let chapter = story.add_object(&ids.chapter_kind, &format!("Chapter {c}")).unwrap();
+            let mut last: Option<Id> = None;
+            for e in 1..=10 {
+                let summary = format!("Event {c}.{e}");
+                // After the event before it, in its chapter.
+                let event = story.add_event_near(last.as_ref(), true, &summary).unwrap();
+                if last.is_none() {
+                    in_chapter(story, &ids, &event, &chapter);
+                }
+                if e % 3 == 0 {
+                    let magnitude = Some(Value::Number((c + e) % 11));
+                    story.set_value(&event, &ids.magnitude, Side::Both, magnitude).unwrap();
+                }
+                last = Some(event);
+            }
+        }
+    });
+    eprintln!("made 300 events in {:?}", started.elapsed());
+
+    let started = Instant::now();
+    session.keys("gt");
+    assert!(session.shows("plot · telling order · 300 events"));
+    assert!(session.shows("▾ 1  Chapter 1  10 events"));
+    session.keys("G");
+    assert!(session.lists("Event 30.10"));
+    session.keys("gg");
+    assert!(session.lists("Event 1.1"));
+    // Folded, a chapter is one line; G then reaches the last chapter.
+    session.keys("zMG");
+    assert!(session.shows("▸ 30  Chapter 30  10 events · peak magnitude"));
+    session.keys("zR/Event 17.4\n");
+    assert!(session.line("Event 17.4").contains("164  Event 17.4"));
+    // A move among 300 events, and its undo.
+    session.keys("5J");
+    assert!(session.line("Event 17.4").contains("169  Event 17.4"));
+    session.keys("u");
+    assert!(session.line("Event 17.4").contains("164  Event 17.4"));
+    let screen = session.screen();
+    assert_eq!(screen.len(), 24);
+    assert!(screen[1].trim_end().ends_with('┐'));
+    eprintln!("worked the plot of 300 events in {:?}", started.elapsed());
+
+    // The Draft view lists the 300 scenes, in their chapters.
+    session.keys("gtG");
+    assert!(session.lists("30.10 Event 30.10"));
+}
+
+// ---- the draft and the editor (TEXT-001, EDIT-002) ----
+
+#[test]
+fn a_scene_reads_in_the_pane_as_prose_with_italics_a_quote_and_a_scene_break() {
+    let mut session = Session::new();
+    session.keys("gtoThe stair gives way\ngtjje");
+    session.write_in_editor(
+        "She had *never* run so far.\n\n***\n\n> Come to the quay\n> at noon.\n\n| The tide goes out,\n| the tide comes in.\n",
+    );
+    // TEXT-007: the marks are gone, and the words read as they should.
+    let screen = session.screen();
+    let row = |needle: &str| {
+        let y = screen.iter().position(|line| line.contains(needle)).unwrap();
+        let x = screen[y][..screen[y].find(needle).unwrap()].chars().count();
+        (x as u16, y as u16)
+    };
+    assert!(
+        !screen
+            .iter()
+            .any(|line| line.contains("*never*") || line.contains("> Come"))
+    );
+    let buffer = session.terminal.backend().buffer().clone();
+    let (x, y) = row("never");
+    assert!(buffer[(x, y)].modifier.contains(Modifier::ITALIC));
+    let (x, y) = row("She had");
+    assert!(!buffer[(x, y)].modifier.contains(Modifier::ITALIC));
+    // The break is centred in the pane; the quote is set in; verse keeps
+    // its lines.
+    let (break_x, _) = row("*   *   *");
+    let (prose_x, _) = row("She had");
+    assert!(break_x > prose_x + 5, "{break_x} {prose_x}");
+    let (quote_x, _) = row("Come to the quay at noon.");
+    assert_eq!(quote_x, prose_x + 4);
+    assert!(session.shows("The tide goes out,"));
+    assert!(session.shows("the tide comes in."));
+}
+
+#[test]
+fn a_scene_is_written_in_the_editor_read_in_the_pane_and_kept_as_versions() {
+    let mut session = Session::new();
+    session.keys("gtoThe stair gives way\noMira finds the letter\n");
+    session.keys("gt");
+    assert_eq!(session.app.view(), View::Draft);
+    assert!(session.lists("scenes in no chapter"));
+    session.keys("jj");
+    assert_eq!(session.status(), "Enter read · e write · v versions · s final · ? keys");
+    assert!(session.shows("Not written yet."));
+    assert!(session.line("1 The stair gives way").contains("planned"));
+
+    // e hands the scene to the editor; what comes back is version 1.
+    session.keys("e");
+    let request = session.take_edit();
+    assert_eq!((request.text.as_str(), request.suffix), ("", ".md"));
+    session
+        .app
+        .edited(request, Ok("The stair gave way under her.\n".to_string()));
+    assert_eq!(session.status(), "saved as version 1 · 6 words · u takes it back");
+    assert!(session.shows("The stair gave way under her."));
+    assert!(session.shows("v1 · you · 6 words · e edits it"));
+    assert!(session.line("1 The stair gives way").contains("edited"));
+
+    // Enter reads it on the right; e from there edits the same scene.
+    session.keys("\n");
+    assert_eq!(
+        session.status(),
+        "j k scroll · e edit in your editor · Tab back · ? keys"
+    );
+    session.keys("e");
+    session.write_in_editor("The stair gave way under her, and she fell.\n");
+    assert_eq!(session.status(), "saved as version 2 · 9 words · u takes it back");
+    // The same words again are not a new version.
+    session.keys("e");
+    session.write_in_editor("The stair gave way under her, and she fell.\n");
+    assert_eq!(session.status(), "unchanged: nothing to save");
+    // An editor that cannot start changes nothing, and says why.
+    session.keys("e");
+    let request = session.take_edit();
+    session
+        .app
+        .edited(request, Err("could not start the editor vi".to_string()));
+    assert_eq!(session.status(), "could not start the editor vi");
+
+    // v lists the versions; Enter makes one current again.
+    session.keys("\tv");
+    assert!(session.shows("v2 · you · 9 words · current"));
+    session.keys("j\n");
+    assert_eq!(session.status(), "v1 · you · 6 words is current now");
+    assert!(session.shows("The stair gave way under her."));
+    session.keys("u");
+    assert!(session.shows("and she fell."));
+
+    // s marks it final; y copies its prose. Coming after an undo, the
+    // change starts a branch of the history, and the message says so.
+    session.keys("s");
+    assert_eq!(
+        session.status(),
+        "final: done with it · new branch · the change is kept · g- reaches them"
+    );
+    assert!(session.line("1 The stair gives way").contains("final"));
+    session.keys("y");
+    assert_eq!(
+        session.copied().as_deref(),
+        Some("The stair gave way under her, and she fell.")
+    );
+
+    // gs in the plot goes over to the event's scene.
+    session.keys("gTjgs");
+    assert_eq!(session.app.view(), View::Draft);
+    assert!(session.shows("Not written yet."));
+    assert!(session.lists("2 Mira finds the letter"));
+}
+
+#[test]
+fn the_draft_shows_word_targets_shares_of_them_and_where_they_do_not_add_up() {
+    let mut session = Session::made(|story| {
+        let ids = outline(story);
+        let world = story.world().unwrap();
+        let book = world.story().unwrap().id.clone();
+        let words_of = |kind: &str| {
+            let kind = world.kind_by_key(kind).unwrap().id.clone();
+            world.field_by_key(&kind, "words").unwrap().id.clone()
+        };
+        let (book_words, chapter_words, scene_words) = (words_of("story"), words_of("chapter"), words_of("scene"));
+        let stair = story.add_object(&ids.chapter_kind, "The Stair").unwrap();
+        let letter = story.add_object(&ids.chapter_kind, "The Letter").unwrap();
+        let mut events = Vec::new();
+        for (summary, chapter, magnitude) in [
+            ("The stair gives way", &stair, 5),
+            ("Mira climbs out", &letter, 2),
+            ("Mira finds the letter", &letter, 8),
+        ] {
+            let event = story.add_event_near(None, true, summary).unwrap();
+            in_chapter(story, &ids, &event, chapter);
+            let magnitude = Some(Value::Number(magnitude));
+            story.set_value(&event, &ids.magnitude, Side::Both, magnitude).unwrap();
+            events.push(event);
+        }
+        let number = |n: i64| Some(Value::Number(n));
+        story.set_value(&book, &book_words, Side::Both, number(10_000)).unwrap();
+        story
+            .set_value(&stair, &chapter_words, Side::Both, number(3_000))
+            .unwrap();
+        // The first scene is written, and given a target of its own that
+        // leaves its chapter 1,000 short.
+        let written = story
+            .save_prose(&events[0], "The stair gave way.", AUTHOR, "")
+            .unwrap()
+            .unwrap();
+        story
+            .set_value(&written.scene, &scene_words, Side::Both, number(2_000))
+            .unwrap();
+    });
+    session.keys("3gt");
+    assert_eq!(session.app.view(), View::Draft);
+    assert!(session.line("tides").contains("4 / 10,000"));
+    assert!(session.line("1  The Stair").contains("4 / 3,000"));
+    // The Letter has no target: it gets what the book has left, and its
+    // scenes share that by magnitude (weights 3 and 9).
+    assert!(session.line("2  The Letter").contains("0 / ~7,000"));
+    // Names give way to the numbers at 80 columns.
+    assert!(session.line("2.1 Mira climb").contains("0 / ~1,750"));
+    assert!(session.line("2.2 Mira finds").contains("0 / ~5,250"));
+    // Where the targets below do not add up, the bottom line says so.
+    session.keys("j");
+    assert_eq!(
+        session.status(),
+        "targets below: 1,000 words short · J K move · Enter fold · ? keys"
+    );
+    session.keys("j");
+    assert_eq!(session.status(), "Enter read · e write · v versions · s final · ? keys");
+}
+
+#[test]
+fn a_prose_field_and_a_definition_are_written_in_the_editor() {
+    let mut session = Session::with_two_objects();
+    // A character's backstory.
+    session.keys("4G\t9G");
+    assert!(
+        session
+            .status()
+            .starts_with("backstory: where they come from · e your editor")
+    );
+    session.keys("e");
+    session.write_in_editor("Born on the quay.\nRaised by the tide.\n");
+    assert_eq!(session.status(), "saved: u takes it back");
+    assert!(session.line("backstory").contains("Born on the quay.  8 words"));
+
+    // E: the field's definition, in the editor.
+    session.keys("19GE");
+    let request = session.take_edit();
+    assert!(request.text.contains("label: agency"), "{}", request.text);
+    assert_eq!(request.suffix, ".txt");
+    let renamed = request.text.replace("label: agency", "label: drive");
+    session.app.edited(request, Ok(renamed));
+    assert_eq!(session.status(), "definition saved: u takes it back");
+    assert!(session.lists("drive"));
+    session.keys("u");
+    assert!(session.lists("agency"));
+
+    // A kind's definition, from the list.
+    session.keys("\t6GE");
+    let request = session.take_edit();
+    assert!(request.text.contains("plural: Places"), "{}", request.text);
+    let renamed = request.text.replace("plural: Places", "plural: Locations");
+    session.app.edited(request, Ok(renamed));
+    assert!(session.line("Locations").contains(" 1 "));
+}
+
+// ---- the author's own fields and kinds (D-031) ----
+
+#[test]
+fn a_field_and_a_kind_of_the_authors_own_are_added_from_the_keyboard() {
+    let mut session = Session::with_two_objects();
+    session.keys("\ta");
+    assert_eq!(session.status(), "new field of every place:");
+    session.keys("swell\n");
+    assert!(session.shows("swell: what it holds"));
+    assert!(session.shows("a number on a scale, with words for each stretch"));
+    session.keys("jj\n");
+    assert_eq!(
+        session.status(),
+        "added the field swell · E sets its range or its options"
+    );
+    assert!(session.line("swell").contains("░░░░░░░░░░"));
+    session.keys("5l");
+    assert!(session.line("swell").contains("5"));
+    // dd removes a field of the author's own, not a built-in one.
+    session.keys("dd");
+    assert_eq!(
+        session.status(),
+        "removed the field swell (u brings it back, values and all)"
+    );
+    session.keys("ggdd");
+    assert_eq!(
+        session.status(),
+        "name is built in and stays; Enter and an empty value clears it"
+    );
+
+    session.keys(":kind ship\n");
+    assert_eq!(
+        session.status(),
+        "added the kind ship: a adds one, and a on its sheet adds fields"
+    );
+    assert!(session.lists("Ships"));
+}
+
+// ---- relationships, change over time and locks (D-030, D-034, WORLD-007) ----
+
+#[test]
+fn a_relationship_is_made_from_two_characters_and_held_each_way() {
+    let mut session = Session::with_two_objects();
+    session.keys("5Ga");
+    assert_eq!(session.status(), "a relationship needs two characters: add them first");
+    session.keys("4GaOswin Hale\n");
+    session.keys("6Ga");
+    assert!(session.shows("relationship between"));
+    session.keys("\n");
+    assert!(session.shows("Mira Castellan and who?"));
+    session.keys("\n");
+    assert_eq!(
+        session.status(),
+        "Mira Castellan ⇄ Oswin Hale · h l set how each sees the other"
+    );
+    assert!(session.shows("Mira Castellan ⇄ Oswin Hale · relationship"));
+
+    // Trust is held each way: one line for each direction.
+    session.keys("8G8l");
+    // At 80 columns the words for the stretch are cut; the number is not.
+    let trust = session.line("trust");
+    assert!(trust.contains("Mira → Oswin  ████████░░   8  a great …"), "{trust}");
+    session.keys("j3l");
+    let theirs = session.lines_with("Oswin → Mira")[0].clone();
+    assert!(theirs.contains("███░░░░░░░   3  wary"), "{theirs}");
+    session.keys("u");
+    assert_eq!(
+        session.status(),
+        "undone: trust Oswin → Mira on Mira Castellan ⇄ Oswin Hale"
+    );
+
+    // Mira's sheet lists the relationship, and gd goes to it.
+    session.keys("\t4G\tG");
+    assert_eq!(session.status(), "⇄ Oswin Hale · Enter or gd go there · ? keys");
+    session.keys("gd");
+    assert!(session.shows("Mira Castellan ⇄ Oswin Hale · relationship"));
+    session.ctrl('o');
+    assert!(session.shows("Mira Castellan · character"));
+}
+
+#[test]
+fn a_dynamic_characters_fields_can_be_held_static_and_an_object_locked() {
+    let mut session = Session::with_two_objects();
+    session.keys("4G\t19Gs");
+    assert_eq!(
+        session.status(),
+        "Mira Castellan is static, so every field already is; make them dynamic first"
+    );
+    // over time: static to dynamic.
+    session.keys("18G\nj\n");
+    assert!(session.line("over time").contains("dynamic"));
+    session.keys("19Gs");
+    assert_eq!(
+        session.status(),
+        "agency is static now: no event changes it (s again lets it change)"
+    );
+    assert!(session.line("agency").contains("≡"));
+    session.keys("j");
+    session.keys("k");
+    assert!(session.status().contains(" · static (s) · "));
+    session.keys("s");
+    assert_eq!(session.status(), "agency changes with events again");
+
+    // L locks the object against models and agents.
+    session.keys("L");
+    assert_eq!(
+        session.status(),
+        "Mira Castellan is locked: models and agents must leave it alone"
+    );
+    assert!(session.shows("Mira Castellan · character · locked"));
+    // The list marks it too, after its name.
+    assert_eq!(session.lines_with("Mira Castellan ⊘").len(), 1);
+    session.keys("L");
+    assert_eq!(session.status(), "Mira Castellan is unlocked");
+}
+
+#[test]
+fn a_dynamic_character_no_impact_touches_is_flagged_on_their_sheet() {
+    let mut session = Session::with_two_objects();
+    // Static, Mira's sheet says nothing of change.
+    session.keys("4G\tG");
+    assert!(session.shows("knows 0 facts · in 0 events"));
+    assert!(!session.shows("no event changes them"));
+    // Dynamic, and no impact on her: the sheet says so.
+    session.keys("18G\nj\nG");
+    assert!(session.shows("dynamic, yet no event changes them"));
+    // An event that moves her warmth takes the note away.
+    session.keys("gtoThe stair gives way\nia\nf");
+    session.keys(&"j".repeat(18));
+    session.keys("\n+2\n");
+    assert!(session.shows("Mira Castellan  warmth +2"));
+    session.keys("gTG");
+    assert!(session.shows("Mira Castellan · character"));
+    assert!(session.shows("knows 0 facts · in 0 events"));
+    assert!(!session.shows("no event changes them"));
+}
+
+#[test]
+fn at_sign_shows_values_as_they_stand_after_an_event() {
+    let mut session = Session::with_two_objects();
+    // Mira is dynamic, and an event raises her warmth by 2.
+    session.keys("4G\t18G\nj\n");
+    session.keys("gtoThe stair gives way\nia\n");
+    session.keys("f");
+    session.keys(&"j".repeat(18));
+    session.keys("\n");
+    assert!(session.status().starts_with("to (+2 or −1 moves a dial"));
+    session.keys("+2\n");
+    assert!(session.shows("Mira Castellan  warmth +2"));
+
+    session.keys("gT");
+    session.keys("@");
+    assert!(session.shows("show values after"));
+    session.keys("j\n");
+    assert_eq!(
+        session.status(),
+        "edits still change the opening values · @@ goes back to them"
+    );
+    assert!(session.shows("Mira Castellan · after The stair gives way"));
+    // warmth is below the fold of a character's sheet at 80 by 24. Its line
+    // points at the event that moved it, and the status line names it.
+    session.keys("20G");
+    let warmth = session.line("warmth");
+    assert!(warmth.contains("2  wary, lets few in  ←"), "{warmth}");
+    assert!(
+        session
+            .status()
+            .starts_with("warmth: last changed by The stair gives way · h l change")
+    );
+    session.keys("@@");
+    assert_eq!(session.status(), "the opening values");
+    assert!(session.line("warmth").contains("░░░░░░░░░░   —"));
+}
+
+// ---- search, copying and the : line (NAV-003, NAV-006) ----
+
+#[test]
+fn slash_searches_the_pane_as_it_is_typed() {
+    let mut session = Session::with_two_objects();
+    session.keys("gg/salt");
+    // The cursor moves while the search is typed.
+    assert_eq!(session.status(), "/salt");
+    assert!(session.shows("The Salt Stair · place"));
+    session.keys("\n");
+    assert!(session.shows("The Salt Stair · place"));
+    session.keys("/mira\n");
+    assert!(session.shows("Mira Castellan · character"));
+    session.keys("nN");
+    assert!(session.shows("Mira Castellan · character"));
+    session.keys("/Nobody\n");
+    assert_eq!(session.status(), "not found: Nobody");
+    // Esc goes back to where the search started.
+    session.keys("gg/salt\x1b");
+    assert!(session.status().starts_with("Enter fold · j k move"));
+    // A search finds what a folded kind holds, and opens it.
+    session.keys("/self-harm\n");
+    assert!(session.shows("self-harm · topic"));
+    assert!(session.shows("▾ Topics"));
+    // In the sheet it searches the fields.
+    session.keys("7G\t/mood\n");
+    assert!(session.status().starts_with("mood: "));
+}
+
+#[test]
+fn y_copies_what_is_under_the_cursor() {
+    let mut session = Session::with_two_objects();
+    session.keys("y");
+    assert_eq!(session.copied().as_deref(), Some("The Salt Stair"));
+    assert_eq!(
+        session.status(),
+        "copied the name (inside tmux this needs set-clipboard on)"
+    );
+    session.keys("\tjy");
+    assert_eq!(session.copied(), None);
+    assert_eq!(session.status(), "the value is empty: nothing to copy");
+}
+
+#[test]
+fn state_versions_and_drafts_are_made_compared_and_gone_back_to_on_the_colon_line() {
+    let mut session = Session::with_two_objects();
+    session.keys(":version the cast\n");
+    assert_eq!(session.status(), "made state 1: :versions lists them");
+    assert!(session.screen()[0].trim_end().ends_with("state 1 · tides"));
+    session.keys(":version\n");
+    assert_eq!(
+        session.status(),
+        "no new state version: nothing changed since the last one"
+    );
+
+    session.keys("\t4j\ngrey\n");
+    assert!(session.screen()[0].trim_end().ends_with("state 1+ · tides"));
+    session.keys(":compare 1\n");
+    assert!(session.shows("state 1 against now"));
+    assert!(session.shows("The Salt Stair · mood: — → grey"));
+    session.keys("\x1b:versions\n");
+    assert!(session.shows("state 1 · the cast"));
+    session.keys("\n");
+    assert_eq!(session.status(), "back to state 1: 1 change (u undoes it)");
+    assert!(session.line("mood").contains("—"));
+    session.keys("u");
+    assert!(session.line("mood").contains("grey"));
+
+    session.keys(":draft first\n");
+    assert_eq!(session.status(), "made draft 1: :drafts lists them");
+    session.keys(":drafts\n");
+    assert!(session.shows("draft 1 · first · 0 words"));
+    session.keys("\x1b");
+
+    session.keys(":knows\n");
+    assert_eq!(session.status(), ":knows needs an event or a scene under the cursor");
+    session.keys(":content\n");
+    assert_eq!(
+        session.status(),
+        "no content notes yet: add them in World, under Content notes"
+    );
+    session.keys(":w\n");
+    assert_eq!(session.status(), "every change is already saved as it is made");
+    session.keys(":frobnicate\n");
+    assert!(
+        session
+            .status()
+            .starts_with("not a command: frobnicate · the commands are :version")
+    );
+    session.keys(":q\n");
+    assert!(session.app.quit);
+}
+
+#[test]
+fn a_mark_remembers_a_place_in_any_view_and_a_quote_goes_back_to_it() {
+    let mut session = Session::with_two_objects();
+    session.keys("4Gma");
+    assert_eq!(session.status(), "mark a: Mira Castellan · 'a comes back to it");
+    // Away from her, to the story's own sheet, then to the plot.
+    session.keys("2G");
+    session.keys("gtoThe stair gives way\noThe storm breaks\nmb");
+    assert_eq!(session.status(), "mark b: The storm breaks · 'b comes back to it");
+    session.keys("gtjjmc");
+    assert_eq!(session.status(), "mark c: The stair gives way · 'c comes back to it");
+
+    session.keys("'a");
+    assert_eq!(session.app.view(), View::World);
+    assert!(session.shows("Mira Castellan · character"));
+    // As after gd, Ctrl-o goes back to where the mark was followed from.
+    session.ctrl('o');
+    assert!(session.shows("tides · story"));
+    session.keys("`b");
+    assert_eq!(session.app.view(), View::Plot);
+    session.keys("md");
+    assert_eq!(session.status(), "mark d: The storm breaks · 'd comes back to it");
+    session.keys("'c");
+    assert_eq!(session.app.view(), View::Draft);
+    assert!(session.lists("The stair gives way"));
+
+    session.keys("'e");
+    assert_eq!(session.status(), "no mark e: me sets one");
+    // A mark on something deleted says so; undo brings it back.
+    session.keys("'a\tdd");
+    assert!(!session.lists("Mira Castellan"));
+    session.keys("'a");
+    assert_eq!(session.status(), "mark a is on something deleted: u may bring it back");
+}
+
+#[test]
+fn knows_lists_who_knows_what_at_an_event() {
+    let mut session = Session::new();
+    session.keys("gtoThe stair gives way\n:knows\n");
+    assert!(session.shows("who knows what at The stair gives way"));
+    assert!(session.shows("no one is named in this event: its who field"));
+    assert!(session.shows("the reader knows: nothing recorded"));
+}
+
+#[test]
+fn knows_shows_where_a_character_and_the_reader_know_different_things() {
+    let mut session = Session::made(|story| {
+        let world = story.world().unwrap();
+        let kind = |key: &str| world.kind_by_key(key).unwrap().id.clone();
+        let field = |kind_key: &str, key: &str| world.field_by_key(&kind(kind_key), key).unwrap().id.clone();
+        let mira = story.add_object(&kind("character"), "Mira Castellan").unwrap();
+        let event = story.add_event_near(None, true, "The stair gives way").unwrap();
+        story
+            .set_text(&event, &field("event", "who"), Side::Both, "Mira Castellan")
+            .unwrap();
+        let rotten = story.add_object(&kind("fact"), "The stair is rotten").unwrap();
+        let forged = story.add_object(&kind("fact"), "The seal is false").unwrap();
+        // Mira knows the stair is rotten, and the reader is never told; the
+        // reader is told the seal is false, and Mira never learns it.
+        story
+            .add_joined("knowledge", &[("fact", &rotten), ("holder", &mira)])
+            .unwrap();
+        let told = story.add_joined("knowledge", &[("fact", &forged)]).unwrap();
+        story
+            .set_text(&told, &field("knowledge", "reader"), Side::Both, "yes")
+            .unwrap();
+    });
+    session.keys("gt:knows\n");
+    assert!(session.shows("who knows what at The stair gives way"));
+    assert!(session.shows("Mira Castellan knows: The stair is rotten"));
+    assert!(session.shows("the reader knows: The seal is false"));
+    assert!(session.shows("gaps:"));
+    assert!(session.shows("the reader knows, Mira Castellan does not: The seal is false"));
+    assert!(session.shows("Mira Castellan knows, the reader does not: The stair is rotten"));
+}
+
+// ---- another program at work on the same file (FILE-005) ----
+
+#[test]
+fn a_change_made_by_another_program_shows_at_the_next_key() {
+    let mut session = Session::with_two_objects();
+    // An agent, through a connection of its own to the same file.
+    let mut agent = Story::open(&session.path).unwrap();
+    let character = agent.world().unwrap().kind_by_key("character").unwrap().id.clone();
+    agent.add_object(&character, "Oswin Hale").unwrap();
+    assert!(!session.lists("Oswin Hale"));
+    session.keys("k");
+    assert!(session.lists("Oswin Hale"));
+    // The history is the story's, not the session's: undo takes back the
+    // newest change, whoever made it.
+    session.keys("u");
+    assert_eq!(session.status(), "undone: add character Oswin Hale");
+    agent.close().unwrap();
+}
+
+// ---- content: levels, ceilings and notes (D-035) ----
+
+#[test]
+fn a_capped_content_level_shows_its_cap_in_the_plot_and_names_the_ceiling() {
+    let mut session = Session::made(|story| {
+        let world = story.world().unwrap();
+        let kind = |key: &str| world.kind_by_key(key).unwrap().id.clone();
+        let field = |kind_key: &str, key: &str| world.field_by_key(&kind(kind_key), key).unwrap().id.clone();
+        let night = story.add_event_near(None, true, "The night on the quay").unwrap();
+        story
+            .set_value(&night, &field("event", "sex"), Side::Both, Some(Value::Number(4)))
+            .unwrap();
+        let book = world.story().unwrap().id.clone();
+        story
+            .set_value(
+                &book,
+                &field("story", "sex_ceiling"),
+                Side::Both,
+                Some(Value::Number(2)),
+            )
+            .unwrap();
+    });
+    // C: the content dials, a column each; the cursor is on the first.
+    session.keys("gtC");
+    assert!(session.line("The night on the quay").contains("4→2"));
+    assert_eq!(
+        session.status(),
+        "h l sex · 4 held to 2 by the story · Tab column · ? keys"
+    );
+    // h and l change the event's own level; the ceiling still holds it.
+    session.keys("h");
+    assert!(session.line("The night on the quay").contains("3→2"));
+    session.keys("h");
+    let line = session.line("The night on the quay");
+    assert!(line.contains(" 2 ") && !line.contains('→'), "{line}");
+}
+
+#[test]
+fn a_content_dial_of_the_authors_own_has_its_own_column_in_the_plot() {
+    let mut session = Session::made(|story| {
+        let event_kind = story.world().unwrap().kind_by_key("event").unwrap().id.clone();
+        let drugs = story.add_field(&event_kind, "drug use", "dial").unwrap();
+        let target = DefinitionTarget::Field(drugs.clone());
+        let text = story.definition_text(&target).unwrap();
+        let text = text.replace("\ncontent: \n", "\ncontent: drugs\n");
+        story.define(&target, &text).unwrap();
+        let party = story.add_event_near(None, true, "The party on the quay").unwrap();
+        story.set_text(&party, &drugs, Side::Both, "3").unwrap();
+    });
+    session.keys("gtC");
+    let heading = session.lines_with("viol");
+    assert!(
+        heading.iter().any(|line| line.contains("sex  viol lang pol  drug")),
+        "{heading:?}"
+    );
+    // Tab past the four every story has, to the author's own.
+    session.keys("\t\t\t\t");
+    assert_eq!(
+        session.status(),
+        "J K move · h l drug_use 3 · Tab column · i impacts · ? keys"
+    );
+    session.keys("l");
+    // The four it has no level for are dots; its own column holds 4.
+    let line = session.line("The party on the quay");
+    assert!(line.contains("·    ·    ·    ·    4 "), "{line}");
+}
+
+#[test]
+fn content_notes_list_each_topic_with_the_most_it_is_shown_and_go_to_its_chapter() {
+    let mut session = Session::made(|story| {
+        let world = story.world().unwrap();
+        let kind = |key: &str| world.kind_by_key(key).unwrap().id.clone();
+        let field = |kind_key: &str, key: &str| world.field_by_key(&kind(kind_key), key).unwrap().id.clone();
+        let topic = |name: &str| {
+            let found = world
+                .objects_of(&kind("topic"))
+                .find(|topic| world.name(&topic.id) == name);
+            found.unwrap().id.clone()
+        };
+        let letter = story.add_object(&kind("chapter"), "The Letter").unwrap();
+        let quay = story.add_object(&kind("chapter"), "The Quay").unwrap();
+        let cut = story.add_event_near(None, true, "Mira cuts her hand").unwrap();
+        let remembers = story.add_event_near(Some(&cut), true, "Oswin remembers").unwrap();
+        for (event, chapter) in [(&cut, &letter), (&remembers, &quay)] {
+            let value = Some(Value::Text(chapter.0.clone()));
+            story
+                .set_value(event, &field("event", "chapter"), Side::Both, value)
+                .unwrap();
+        }
+        // One topic tagged twice, shown more in one place than the other.
+        for (on, shown) in [(&remembers, "only mentioned"), (&cut, "in detail")] {
+            let note = story
+                .add_joined("content_note", &[("topic", &topic("self-harm")), ("on", on)])
+                .unwrap();
+            story
+                .set_text(&note, &field("content_note", "shown"), Side::Both, shown)
+                .unwrap();
+        }
+        let note = story
+            .add_joined("content_note", &[("topic", &topic("addiction")), ("on", &remembers)])
+            .unwrap();
+        story
+            .set_text(&note, &field("content_note", "shown"), Side::Both, "on the page")
+            .unwrap();
+    });
+    session.keys(":content\n");
+    assert!(session.shows("addiction · on the page · chapters 2"));
+    // The chapters in the order of the book, whatever order they were tagged.
+    assert!(session.shows("self-harm · in detail · chapters 1, 2"));
+    // Enter on a topic goes to the first chapter it is in, in Draft.
+    session.keys("j\n");
+    assert_eq!(session.app.view(), View::Draft);
+    assert!(session.shows("┌ 1  The Letter"));
 }

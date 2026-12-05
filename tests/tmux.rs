@@ -183,7 +183,10 @@ fn an_author_fills_a_story_in_tmux_quits_reopens_and_undoes() {
     let story = folder.file("bell.storypnt");
     make_story(&story);
 
+    // It opens on the story's own sheet; the line below is Characters.
     let tmux = Tmux::start("walk", &storypnt_on(&story));
+    tmux.wait_for("bell · story");
+    tmux.type_text("j");
     tmux.wait_for("a add a character");
 
     // Escape leaves a prompt and adds nothing. A lone Escape is the key a
@@ -199,33 +202,34 @@ fn an_author_fills_a_story_in_tmux_quits_reopens_and_undoes() {
     tmux.press("Enter");
     tmux.wait_for("added character Mira Castellan");
 
-    // A line: want is the sixth field of a character.
+    // A line: want is the tenth field of a character.
     tmux.press("Tab");
-    tmux.type_text("5j");
+    tmux.type_text("9j");
     tmux.wait_for("want: what they are after");
     tmux.press("Enter");
     tmux.type_text("to find her brother");
     tmux.press("Enter");
     tmux.wait_for_row("want", "to find her brother");
 
-    // A dial, turned with a count.
-    tmux.type_text("6j");
+    // A dial, nine fields further down, turned with a count.
+    tmux.type_text("9j");
     tmux.wait_for("agency: how far");
     tmux.type_text("7l");
     tmux.wait_for_row("agency", "makes things happen");
 
-    // A choice, from the picker.
+    // A choice, from the picker: role is the third field.
     tmux.type_text("gg");
-    tmux.type_text("j");
+    tmux.type_text("2j");
     tmux.press("Enter");
     tmux.wait_for("(not set)");
     tmux.type_text("j");
     tmux.press("Enter");
     tmux.wait_for_row("role", "protagonist");
 
-    // A place, added from the list, and one of its dials.
+    // A place, added from the list, and one of its dials. Places is the
+    // sixth line: Story, the story, Characters, Mira, Relationships.
     tmux.press("Tab");
-    tmux.type_text("G");
+    tmux.type_text("6G");
     tmux.wait_for("a add a place");
     tmux.type_text("a");
     tmux.wait_for("new place:");
@@ -237,11 +241,12 @@ fn an_author_fills_a_story_in_tmux_quits_reopens_and_undoes() {
     tmux.type_text("3l");
     tmux.wait_for_row("strangeness", "a little off");
 
-    // Help opens, and any key closes it.
+    // Help opens on the keys of the pane in focus, and a key that does not
+    // scroll it closes it.
     tmux.type_text("?");
-    tmux.wait_for("Any key closes this.");
+    tmux.wait_for("keys · sheet");
     tmux.type_text("x");
-    tmux.wait_for_gone("Any key closes this.");
+    tmux.wait_for_gone("keys · sheet");
 
     // Ctrl-C does not end the session; q does, and leaves the one file.
     tmux.press("C-c");
@@ -276,6 +281,8 @@ fn a_paste_goes_into_a_prompt_and_runs_nothing_outside_one() {
     make_story(&story);
 
     let tmux = Tmux::start("paste", &storypnt_on(&story));
+    tmux.wait_for("paste · story");
+    tmux.type_text("j");
     tmux.wait_for("a add a character");
 
     // Read as keys, this would add a character called q.
@@ -314,6 +321,8 @@ fn keys_reach_it_through_tmux_inside_tmux() {
         quoted(&storypnt_on(&story))
     );
     let tmux = Tmux::start("nested-outer", &command);
+    tmux.wait_for("nested · story");
+    tmux.type_text("j");
     tmux.wait_for("a add a character");
 
     tmux.type_text("a");
@@ -327,7 +336,7 @@ fn keys_reach_it_through_tmux_inside_tmux() {
     tmux.press("Enter");
     tmux.wait_for("added character Nell Varga");
     tmux.press("Tab");
-    tmux.type_text("11j");
+    tmux.type_text("18j");
     tmux.type_text("7l");
     tmux.wait_for_row("agency", "makes things happen");
     tmux.type_text("u");

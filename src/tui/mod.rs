@@ -1,9 +1,14 @@
 //! The terminal view.
 //!
-//! One loop, one inbox. A thread reads the keyboard and puts each event in
-//! the inbox; the loop takes whatever has arrived, lets the app act on it,
-//! and draws. The loop sleeps in `recv` whenever nothing is happening, so an
-//! idle storypnt uses no CPU. (PERF-003)
+//! One loop, one inbox. A thread reads the keyboard and puts what it reads
+//! in the inbox; the loop takes it, lets the app act on it, and draws. The
+//! loop sleeps in `recv` whenever nothing is happening, so an idle storypnt
+//! uses no CPU. (PERF-003)
+//!
+//! The reader takes turns with the loop: after each batch it waits until
+//! the loop says go. That is what lets the loop hand the terminal to the
+//! author's editor: while the editor runs, nothing here reads the keyboard,
+//! so no key meant for the editor is taken. (EDIT-002)
 //!
 //! Work that takes time (a model writing, later) will run on its own thread
 //! and report through the same inbox, so the keyboard is never waited on.
@@ -11,27 +16,35 @@
 
 mod app;
 mod chord;
+mod clip;
+mod draft;
+mod editor;
 mod line;
+mod overlay;
+mod pager;
+mod plot;
 mod sheet;
 mod text;
 pub mod theme;
 mod tree;
 
-use std::io::IsTerminal;
-use std::sync::mpsc::{self, Receiver};
+use std::io::{IsTerminal, Write};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
+use std::time::Duration;
 
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{self, Event};
 
-pub use app::App;
+pub use app::{App, EditRequest, Request, View};
 
 use crate::tools::Story;
 
 /// Everything the loop can be woken by. Only the keyboard and the window so
 /// far; workers will add their own messages here.
 enum Message {
-    Input(Event),
+    /// Input that arrived together: a key, or a held key, or a paste.
+    Input(Vec<Event>),
 }
 
 /// Show `story` in the terminal until the author quits, then close it.
@@ -96,34 +109,90 @@ fn mark_pastes(_on: bool) {}
 
 fn main_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<(), String> {
     let (sender, inbox) = mpsc::channel();
-    // The reader blocks in `event::read`, so it too costs nothing while idle.
-    // It ends when the loop has gone and there is nobody left to send to.
-    thread::spawn(move || {
-        while let Ok(input) = event::read() {
-            if sender.send(Message::Input(input)).is_err() {
-                break;
-            }
-        }
-    });
+    let (go, wait_for_go) = mpsc::channel();
+    // The reader ends when the loop has gone and there is nobody left to
+    // send to or to wait for.
+    thread::spawn(move || read_input(&sender, &wait_for_go));
 
     while !app.quit {
         terminal
             .draw(|frame| app.draw(frame))
             .map_err(|error| format!("cannot draw to the terminal: {error}"))?;
-        let Some(first) = next(&inbox) else {
+        let Ok(message) = inbox.recv() else {
             return Err("the terminal stopped sending input".to_string());
         };
-        // Take whatever else has already arrived (a held key, a paste) before
-        // drawing again, so a burst of input costs one redraw, not one each.
-        let burst: Vec<Event> = std::iter::once(first)
-            .chain(inbox.try_iter())
-            .map(|Message::Input(event)| event)
-            .collect();
-        app.on_input(&burst);
+        match message {
+            Message::Input(batch) => {
+                app.on_input(&batch);
+                while let Some(request) = app.take_request() {
+                    serve(terminal, app, request)?;
+                }
+                // Not after quitting: then the keyboard is left alone, for
+                // the shell to have back.
+                if !app.quit && go.send(()).is_err() {
+                    return Err("the terminal stopped sending input".to_string());
+                }
+            }
+        }
     }
     Ok(())
 }
 
-fn next(inbox: &Receiver<Message>) -> Option<Message> {
-    inbox.recv().ok()
+/// The reader. It reads one event, then whatever else is already waiting
+/// (a held key, a paste), sends them as one batch so that a burst of input
+/// costs one redraw, and then waits for the loop's go before reading again.
+/// Both waits sleep, so this too costs nothing while idle.
+fn read_input(inbox: &Sender<Message>, go: &Receiver<()>) {
+    loop {
+        let Ok(first) = event::read() else { return };
+        let mut batch = vec![first];
+        while let Ok(true) = event::poll(Duration::ZERO) {
+            match event::read() {
+                Ok(input) => batch.push(input),
+                Err(_) => break,
+            }
+        }
+        if inbox.send(Message::Input(batch)).is_err() || go.recv().is_err() {
+            return;
+        }
+    }
+}
+
+/// Do what only the loop can do, because it owns the terminal.
+fn serve(terminal: &mut DefaultTerminal, app: &mut App, request: Request) -> Result<(), String> {
+    match request {
+        Request::Copy(text) => {
+            // OSC 52: the terminal puts the text on the system clipboard. A
+            // terminal that does not know the sequence ignores it.
+            let mut out = std::io::stdout();
+            let _ = out.write_all(clip::osc52(&text).as_bytes()).and_then(|()| out.flush());
+        }
+        Request::Edit(request) => {
+            let saved = hand_over(terminal, &request)?;
+            app.edited(request, saved);
+        }
+    }
+    Ok(())
+}
+
+/// Give the terminal to the author's editor until it closes, then take it
+/// back. The outer result is whether the terminal could be taken back; the
+/// inner one is what the editor saved, or why it could not be used.
+fn hand_over(terminal: &mut DefaultTerminal, request: &EditRequest) -> Result<Result<String, String>, String> {
+    use ratatui::crossterm::execute;
+    use ratatui::crossterm::terminal::{EnterAlternateScreen, enable_raw_mode};
+
+    mark_pastes(false);
+    ratatui::try_restore().map_err(|error| format!("cannot hand the terminal to the editor: {error}"))?;
+    let saved = editor::edit(&request.text, request.suffix);
+
+    let taken_back = enable_raw_mode().and_then(|()| execute!(std::io::stdout(), EnterAlternateScreen));
+    taken_back.map_err(|error| format!("cannot take the terminal back from the editor: {error}"))?;
+    mark_pastes(true);
+    // The editor drew over everything, and the window may have changed size
+    // while it was open: draw the whole screen afresh.
+    terminal
+        .clear()
+        .map_err(|error| format!("cannot draw to the terminal: {error}"))?;
+    Ok(saved)
 }

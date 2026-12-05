@@ -8,37 +8,38 @@ use std::path::Path;
 
 use common::{Folder, MARKER};
 use rusqlite::{Connection, OpenFlags};
-use storypnt::model::{Id, Kind, Shape, Value};
+use storypnt::model::{Id, Kind, Shape, Side, Value};
 use storypnt::store::FORMAT;
 use storypnt::tools::Story;
 
-fn kind(story: &Story, key: &str) -> Kind {
-    let kinds = story.kinds().unwrap();
-    kinds.into_iter().find(|kind| kind.key == key).expect("a built-in kind")
+fn kind(story: &mut Story, key: &str) -> Kind {
+    let world = story.world().unwrap();
+    world.kind_by_key(key).cloned().expect("a built-in kind")
 }
 
-fn field(story: &Story, object: &Id, key: &str) -> Id {
-    let sheet = story.sheet(object).unwrap().expect("the object's sheet");
+fn field(story: &mut Story, object: &Id, key: &str) -> Id {
+    let sheet = story.world().unwrap().sheet(object).expect("the object's sheet");
     let row = sheet.rows.into_iter().find(|row| row.field.key == key);
     row.expect("a field with that key").field.id
 }
 
 /// What `object` holds for the field `key`, as a person would read it.
-fn shown(story: &Story, object: &Id, key: &str) -> String {
-    let sheet = story.sheet(object).unwrap().expect("the object's sheet");
-    let row = sheet.rows.iter().find(|row| row.field.key == key);
-    row.expect("a field with that key").text()
+fn shown(story: &mut Story, object: &Id, key: &str) -> String {
+    let sheet = story.world().unwrap().sheet(object).expect("the object's sheet");
+    let row = sheet.rows.into_iter().find(|row| row.field.key == key);
+    row.expect("a field with that key").shown
 }
 
-fn names(story: &Story, kind_key: &str) -> Vec<String> {
-    let entries = story.entries(&kind(story, kind_key).id).unwrap();
-    entries.into_iter().map(|entry| entry.name).collect()
+fn names(story: &mut Story, kind_key: &str) -> Vec<String> {
+    let kind = kind(story, kind_key);
+    let world = story.world().unwrap();
+    world.entries(&kind.id).into_iter().map(|entry| entry.name).collect()
 }
 
 /// A story with one character in it.
 fn story_with_mira(folder: &Folder) -> (Story, Id) {
     let mut story = Story::create(&folder.file("s.storypnt")).unwrap();
-    let character = kind(&story, "character").id;
+    let character = kind(&mut story, "character").id;
     let mira = story.add_object(&character, "Mira Castellan").unwrap();
     (story, mira)
 }
@@ -55,13 +56,46 @@ fn count(conn: &Connection, sql: &str) -> i64 {
 // ---- a new story ----
 
 #[test]
-fn a_new_story_has_characters_and_places_and_nothing_in_them() {
+fn a_new_story_has_every_built_in_kind_and_only_itself_and_the_topics_in_them() {
     let folder = Folder::new();
-    let story = Story::create(&folder.file("s.storypnt")).unwrap();
-    let kinds: Vec<String> = story.kinds().unwrap().into_iter().map(|kind| kind.plural).collect();
-    assert_eq!(kinds, ["Characters", "Places"]);
-    assert!(names(&story, "character").is_empty());
-    assert!(names(&story, "place").is_empty());
+    let mut story = Story::create(&folder.file("The Bell.storypnt")).unwrap();
+    let world = story.world().unwrap();
+    let kinds: Vec<&str> = world.kinds().iter().map(|kind| kind.plural.as_str()).collect();
+    assert_eq!(
+        kinds,
+        [
+            "Story",
+            "Characters",
+            "Relationships",
+            "Places",
+            "Groups",
+            "Items",
+            "Lore",
+            "Scenarios",
+            "Arcs",
+            "Events",
+            "Impacts",
+            "Facts",
+            "Knowledge",
+            "Techniques",
+            "Parts",
+            "Chapters",
+            "Scenes",
+            "Topics",
+            "Content notes",
+        ]
+    );
+    // The story's own object is there from the start, named for the file,
+    // and so are the topics a content note can name. (D-035)
+    assert_eq!(names(&mut story, "story"), ["The Bell"]);
+    assert_eq!(names(&mut story, "topic").len(), 11);
+    for kind in world
+        .kinds()
+        .iter()
+        .filter(|kind| !matches!(kind.key.as_str(), "story" | "topic"))
+    {
+        assert!(world.entries(&kind.id).is_empty(), "{} is not empty", kind.plural);
+    }
 }
 
 #[test]
@@ -80,58 +114,74 @@ fn new_never_replaces_a_file_that_is_there() {
 fn added_objects_are_listed_under_their_kind_in_the_order_added() {
     let folder = Folder::new();
     let (mut story, _) = story_with_mira(&folder);
-    let character = kind(&story, "character").id;
-    let place = kind(&story, "place").id;
+    let character = kind(&mut story, "character").id;
+    let place = kind(&mut story, "place").id;
     story.add_object(&character, "Oswin Hale").unwrap();
     story.add_object(&place, "The Salt Stair").unwrap();
-    assert_eq!(names(&story, "character"), ["Mira Castellan", "Oswin Hale"]);
-    assert_eq!(names(&story, "place"), ["The Salt Stair"]);
+    assert_eq!(names(&mut story, "character"), ["Mira Castellan", "Oswin Hale"]);
+    assert_eq!(names(&mut story, "place"), ["The Salt Stair"]);
 }
 
 #[test]
 fn a_sheet_lists_every_field_of_the_kind_and_starts_unset() {
     let folder = Folder::new();
-    let (story, mira) = story_with_mira(&folder);
-    let sheet = story.sheet(&mira).unwrap().unwrap();
+    let (mut story, mira) = story_with_mira(&folder);
+    let sheet = story.world().unwrap().sheet(&mira).unwrap();
     assert_eq!(sheet.name, "Mira Castellan");
     assert_eq!(sheet.kind.key, "character");
     assert!(sheet.rows[0].field.is_name);
     assert!(sheet.rows.iter().any(|row| matches!(row.field.shape, Shape::Line)));
+    assert!(sheet.rows.iter().any(|row| matches!(row.field.shape, Shape::Prose)));
     assert!(sheet.rows.iter().any(|row| matches!(row.field.shape, Shape::Dial(_))));
     assert!(sheet.rows.iter().any(|row| matches!(row.field.shape, Shape::Choice(_))));
-    // Only the name has been said so far.
-    assert_eq!(sheet.rows.iter().filter(|row| row.value.is_some()).count(), 1);
+    // Only the name has been said so far, and that a character starts
+    // static: no event changes one until the author says so. (D-030)
+    let set: Vec<(&str, &str)> = sheet
+        .rows
+        .iter()
+        .filter(|row| row.value.is_some())
+        .map(|row| (row.field.key.as_str(), row.shown.as_str()))
+        .collect();
+    assert_eq!(set, [("name", "Mira Castellan"), ("over_time", "static")]);
 }
 
 #[test]
 fn each_sort_of_field_is_set_and_read_back() {
     let folder = Folder::new();
     let (mut story, mira) = story_with_mira(&folder);
-    let want = field(&story, &mira, "want");
-    let agency = field(&story, &mira, "agency");
-    let role = field(&story, &mira, "role");
+    let want = field(&mut story, &mira, "want");
+    let agency = field(&mut story, &mira, "agency");
+    let role = field(&mut story, &mira, "role");
 
-    assert!(story.set_text(&mira, &want, "to find her brother").unwrap());
-    assert!(story.set_value(&mira, &agency, Some(Value::Number(7))).unwrap());
-    assert!(story.set_text(&mira, &role, "Protagonist").unwrap());
+    assert!(story.set_text(&mira, &want, Side::Both, "to find her brother").unwrap());
+    assert!(
+        story
+            .set_value(&mira, &agency, Side::Both, Some(Value::Number(7)))
+            .unwrap()
+    );
+    assert!(story.set_text(&mira, &role, Side::Both, "Protagonist").unwrap());
 
-    assert_eq!(shown(&story, &mira, "want"), "to find her brother");
-    assert_eq!(shown(&story, &mira, "agency"), "7");
-    assert_eq!(shown(&story, &mira, "role"), "protagonist");
+    assert_eq!(shown(&mut story, &mira, "want"), "to find her brother");
+    assert_eq!(shown(&mut story, &mira, "agency"), "7");
+    assert_eq!(shown(&mut story, &mira, "role"), "protagonist");
 }
 
 #[test]
-fn a_dial_carries_words_for_every_value_it_can_hold() {
+fn every_dial_of_every_kind_carries_words_for_every_value_it_can_hold() {
     let folder = Folder::new();
-    let (story, mira) = story_with_mira(&folder);
-    let sheet = story.sheet(&mira).unwrap().unwrap();
-    let dials = sheet.rows.iter().filter_map(|row| match &row.field.shape {
-        Shape::Dial(dial) => Some((&row.field.key, dial)),
-        _ => None,
-    });
-    for (key, dial) in dials {
-        for value in dial.low..=dial.high {
-            assert!(!dial.words(value).is_empty(), "{key} has no words for {value}");
+    let mut story = Story::create(&folder.file("s.storypnt")).unwrap();
+    let world = story.world().unwrap();
+    for kind in world.kinds() {
+        for field in world.fields(&kind.id) {
+            let Shape::Dial(dial) = &field.shape else { continue };
+            for value in dial.low..=dial.high {
+                assert!(
+                    !dial.words(value).is_empty(),
+                    "{} {} has no words for {value}",
+                    kind.key,
+                    field.key
+                );
+            }
         }
     }
 }
@@ -140,13 +190,24 @@ fn a_dial_carries_words_for_every_value_it_can_hold() {
 fn a_line_is_kept_to_one_line_and_an_empty_line_clears_the_field() {
     let folder = Folder::new();
     let (mut story, mira) = story_with_mira(&folder);
-    let want = field(&story, &mira, "want");
-    story.set_text(&mira, &want, "  a way\nout\tof here  ").unwrap();
-    assert_eq!(shown(&story, &mira, "want"), "a way out of here");
-    story.set_text(&mira, &want, "   ").unwrap();
-    let sheet = story.sheet(&mira).unwrap().unwrap();
-    let row = sheet.rows.iter().find(|row| row.field.key == "want").unwrap();
-    assert_eq!(row.value, None);
+    let want = field(&mut story, &mira, "want");
+    story
+        .set_text(&mira, &want, Side::Both, "  a way\nout\tof here  ")
+        .unwrap();
+    assert_eq!(shown(&mut story, &mira, "want"), "a way out of here");
+    story.set_text(&mira, &want, Side::Both, "   ").unwrap();
+    let world = story.world().unwrap();
+    assert_eq!(world.get(&mira, "want"), None);
+}
+
+#[test]
+fn prose_keeps_its_line_breaks() {
+    let folder = Folder::new();
+    let (mut story, mira) = story_with_mira(&folder);
+    let backstory = field(&mut story, &mira, "backstory");
+    let text = "Born on the stair.\n\nLeft it at nine, and came back at thirty.";
+    story.set_text(&mira, &backstory, Side::Both, text).unwrap();
+    assert_eq!(story.world().unwrap().text(&mira, "backstory"), Some(text));
 }
 
 #[test]
@@ -154,30 +215,34 @@ fn a_value_the_field_cannot_hold_is_refused_and_nothing_changes() {
     let folder = Folder::new();
     let path = folder.file("s.storypnt");
     let (mut story, mira) = story_with_mira(&folder);
-    let agency = field(&story, &mira, "agency");
-    let role = field(&story, &mira, "role");
-    let name = field(&story, &mira, "name");
+    let agency = field(&mut story, &mira, "agency");
+    let role = field(&mut story, &mira, "role");
+    let name = field(&mut story, &mira, "name");
     let before = count(&raw(&path), "SELECT count(*) FROM change");
 
-    assert!(story.set_value(&mira, &agency, Some(Value::Number(11))).is_err());
-    assert!(story.set_value(&mira, &agency, Some(Value::Number(-1))).is_err());
-    assert!(story.set_text(&mira, &agency, "very").is_err());
-    assert!(story.set_value(&mira, &agency, Some(Value::Text("7".into()))).is_err());
-    assert!(story.set_text(&mira, &role, "villainess").is_err());
+    let number = |n: i64| Some(Value::Number(n));
+    assert!(story.set_value(&mira, &agency, Side::Both, number(11)).is_err());
+    assert!(story.set_value(&mira, &agency, Side::Both, number(-1)).is_err());
+    assert!(story.set_text(&mira, &agency, Side::Both, "very").is_err());
     assert!(
         story
-            .set_value(&mira, &role, Some(Value::Text("not-an-option".into())))
+            .set_value(&mira, &agency, Side::Both, Some(Value::Text("7".into())))
             .is_err()
     );
-    assert!(story.set_text(&mira, &name, "").is_err());
+    assert!(story.set_text(&mira, &role, Side::Both, "villainess").is_err());
+    let not_an_option = Some(Value::Text("not-an-option".into()));
+    assert!(story.set_value(&mira, &role, Side::Both, not_an_option).is_err());
+    assert!(story.set_text(&mira, &name, Side::Both, "").is_err());
+    // A field held once is not held each way.
+    assert!(story.set_value(&mira, &agency, Side::AB, number(3)).is_err());
     // A field of another kind does not belong to a character.
-    let place = kind(&story, "place").id;
+    let place = kind(&mut story, "place").id;
     let stair = story.add_object(&place, "The Salt Stair").unwrap();
-    let danger = field(&story, &stair, "danger");
-    assert!(story.set_value(&mira, &danger, Some(Value::Number(3))).is_err());
+    let danger = field(&mut story, &stair, "danger");
+    assert!(story.set_value(&mira, &danger, Side::Both, number(3)).is_err());
 
-    assert_eq!(shown(&story, &mira, "agency"), "");
-    assert_eq!(shown(&story, &mira, "name"), "Mira Castellan");
+    assert_eq!(shown(&mut story, &mira, "agency"), "");
+    assert_eq!(shown(&mut story, &mira, "name"), "Mira Castellan");
     // Only adding the place was recorded.
     assert_eq!(count(&raw(&path), "SELECT count(*) FROM change"), before + 1);
 }
@@ -186,28 +251,28 @@ fn a_value_the_field_cannot_hold_is_refused_and_nothing_changes() {
 fn an_object_needs_a_name() {
     let folder = Folder::new();
     let mut story = Story::create(&folder.file("s.storypnt")).unwrap();
-    let character = kind(&story, "character").id;
+    let character = kind(&mut story, "character").id;
     assert!(story.add_object(&character, "   ").is_err());
-    assert!(names(&story, "character").is_empty());
+    assert!(names(&mut story, "character").is_empty());
 }
 
 #[test]
 fn a_dial_steps_from_the_bottom_when_unset_and_stops_at_its_ends() {
     let folder = Folder::new();
     let (mut story, mira) = story_with_mira(&folder);
-    let warmth = field(&story, &mira, "warmth");
+    let warmth = field(&mut story, &mira, "warmth");
 
-    assert!(story.step_dial(&mira, &warmth, 3).unwrap());
-    assert_eq!(shown(&story, &mira, "warmth"), "3");
-    assert!(story.step_dial(&mira, &warmth, 50).unwrap());
-    assert_eq!(shown(&story, &mira, "warmth"), "10");
+    assert!(story.step_dial(&mira, &warmth, Side::Both, 3).unwrap());
+    assert_eq!(shown(&mut story, &mira, "warmth"), "3");
+    assert!(story.step_dial(&mira, &warmth, Side::Both, 50).unwrap());
+    assert_eq!(shown(&mut story, &mira, "warmth"), "10");
     // Already at the top: nothing changes, and nothing is recorded.
-    assert!(!story.step_dial(&mira, &warmth, 1).unwrap());
-    assert!(story.step_dial(&mira, &warmth, -4).unwrap());
-    assert_eq!(shown(&story, &mira, "warmth"), "6");
+    assert!(!story.step_dial(&mira, &warmth, Side::Both, 1).unwrap());
+    assert!(story.step_dial(&mira, &warmth, Side::Both, -4).unwrap());
+    assert_eq!(shown(&mut story, &mira, "warmth"), "6");
 
-    let want = field(&story, &mira, "want");
-    assert!(story.step_dial(&mira, &want, 1).is_err());
+    let want = field(&mut story, &mira, "want");
+    assert!(story.step_dial(&mira, &want, Side::Both, 1).is_err());
 }
 
 // ---- the change log (SAFE-001, WORLD-006) ----
@@ -220,15 +285,15 @@ fn each_change_is_one_entry_in_the_log_and_a_change_to_nothing_is_none() {
     let entries = |path: &Path| count(&raw(path), "SELECT count(*) FROM change");
     assert_eq!(entries(&path), 1);
 
-    let want = field(&story, &mira, "want");
-    let agency = field(&story, &mira, "agency");
-    story.set_text(&mira, &want, "to be left alone").unwrap();
+    let want = field(&mut story, &mira, "want");
+    let agency = field(&mut story, &mira, "agency");
+    story.set_text(&mira, &want, Side::Both, "to be left alone").unwrap();
     assert_eq!(entries(&path), 2);
     // Many steps in one call are still one change, and one undo.
-    story.step_dial(&mira, &agency, 6).unwrap();
+    story.step_dial(&mira, &agency, Side::Both, 6).unwrap();
     assert_eq!(entries(&path), 3);
     // Saying the same thing again changes nothing, so records nothing.
-    assert!(!story.set_text(&mira, &want, "to be left alone").unwrap());
+    assert!(!story.set_text(&mira, &want, Side::Both, "to be left alone").unwrap());
     assert_eq!(entries(&path), 3);
     story.delete_object(&mira).unwrap();
     assert_eq!(entries(&path), 4);
@@ -238,29 +303,29 @@ fn each_change_is_one_entry_in_the_log_and_a_change_to_nothing_is_none() {
 fn undo_takes_changes_back_newest_first_and_redo_returns_them() {
     let folder = Folder::new();
     let (mut story, mira) = story_with_mira(&folder);
-    let want = field(&story, &mira, "want");
-    let agency = field(&story, &mira, "agency");
-    story.set_text(&mira, &want, "first").unwrap();
-    story.set_text(&mira, &want, "second").unwrap();
-    story.step_dial(&mira, &agency, 4).unwrap();
+    let want = field(&mut story, &mira, "want");
+    let agency = field(&mut story, &mira, "agency");
+    story.set_text(&mira, &want, Side::Both, "first").unwrap();
+    story.set_text(&mira, &want, Side::Both, "second").unwrap();
+    story.step_dial(&mira, &agency, Side::Both, 4).unwrap();
 
     let receipt = story.undo().unwrap().unwrap();
     assert_eq!(receipt.text, "agency on Mira Castellan");
     assert_eq!(receipt.object, mira);
     assert_eq!(receipt.field, Some(agency));
-    assert_eq!(shown(&story, &mira, "agency"), "");
+    assert_eq!(shown(&mut story, &mira, "agency"), "");
 
     story.undo().unwrap();
-    assert_eq!(shown(&story, &mira, "want"), "first");
+    assert_eq!(shown(&mut story, &mira, "want"), "first");
     story.undo().unwrap();
-    assert_eq!(shown(&story, &mira, "want"), "");
+    assert_eq!(shown(&mut story, &mira, "want"), "");
 
     story.redo().unwrap();
-    assert_eq!(shown(&story, &mira, "want"), "first");
+    assert_eq!(shown(&mut story, &mira, "want"), "first");
     story.redo().unwrap();
     story.redo().unwrap();
-    assert_eq!(shown(&story, &mira, "want"), "second");
-    assert_eq!(shown(&story, &mira, "agency"), "4");
+    assert_eq!(shown(&mut story, &mira, "want"), "second");
+    assert_eq!(shown(&mut story, &mira, "agency"), "4");
     assert_eq!(story.redo().unwrap(), None);
 }
 
@@ -270,59 +335,32 @@ fn undoing_everything_empties_the_story_and_then_there_is_nothing_to_undo() {
     let (mut story, mira) = story_with_mira(&folder);
     let receipt = story.undo().unwrap().unwrap();
     assert_eq!(receipt.text, "add character Mira Castellan");
-    assert!(names(&story, "character").is_empty());
-    assert_eq!(story.sheet(&mira).unwrap(), None);
+    assert!(names(&mut story, "character").is_empty());
+    assert_eq!(story.world().unwrap().sheet(&mira), None);
     assert_eq!(story.undo().unwrap(), None);
 
     story.redo().unwrap();
-    assert_eq!(names(&story, "character"), ["Mira Castellan"]);
+    assert_eq!(names(&mut story, "character"), ["Mira Castellan"]);
 }
 
 #[test]
 fn a_deleted_object_comes_back_whole() {
     let folder = Folder::new();
     let (mut story, mira) = story_with_mira(&folder);
-    let want = field(&story, &mira, "want");
-    story.set_text(&mira, &want, "to go home").unwrap();
+    let want = field(&mut story, &mira, "want");
+    story.set_text(&mira, &want, Side::Both, "to go home").unwrap();
 
     story.delete_object(&mira).unwrap();
-    assert!(names(&story, "character").is_empty());
-    assert_eq!(story.sheet(&mira).unwrap(), None);
+    assert!(names(&mut story, "character").is_empty());
+    assert_eq!(story.world().unwrap().sheet(&mira), None);
     // What is deleted cannot be changed or deleted again.
-    assert!(story.set_text(&mira, &want, "anything").is_err());
+    assert!(story.set_text(&mira, &want, Side::Both, "anything").is_err());
     assert!(story.delete_object(&mira).is_err());
 
     let receipt = story.undo().unwrap().unwrap();
     assert_eq!(receipt.text, "delete character Mira Castellan");
-    assert_eq!(names(&story, "character"), ["Mira Castellan"]);
-    assert_eq!(shown(&story, &mira, "want"), "to go home");
-}
-
-#[test]
-fn a_new_change_after_an_undo_puts_the_undone_one_out_of_redos_reach() {
-    let folder = Folder::new();
-    let path = folder.file("s.storypnt");
-    let (mut story, mira) = story_with_mira(&folder);
-    let want = field(&story, &mira, "want");
-    story.set_text(&mira, &want, "the old plan").unwrap();
-    story.undo().unwrap();
-    story.set_text(&mira, &want, "the new plan").unwrap();
-
-    assert_eq!(story.redo().unwrap(), None);
-    assert_eq!(shown(&story, &mira, "want"), "the new plan");
-    // Undoing the new change must not make the old, abandoned one redoable.
-    story.undo().unwrap();
-    story.redo().unwrap();
-    assert_eq!(shown(&story, &mira, "want"), "the new plan");
-    // The abandoned change is still in the history: nothing is thrown away.
-    let states: Vec<String> = raw(&path)
-        .prepare("SELECT state FROM change ORDER BY seq")
-        .unwrap()
-        .query_map([], |row| row.get(0))
-        .unwrap()
-        .map(Result::unwrap)
-        .collect();
-    assert_eq!(states, ["applied", "discarded", "applied"]);
+    assert_eq!(names(&mut story, "character"), ["Mira Castellan"]);
+    assert_eq!(shown(&mut story, &mira, "want"), "to go home");
 }
 
 #[test]
@@ -330,24 +368,24 @@ fn undo_and_redo_still_work_after_closing_and_reopening() {
     let folder = Folder::new();
     let path = folder.file("s.storypnt");
     let (mut story, mira) = story_with_mira(&folder);
-    let want = field(&story, &mira, "want");
-    let agency = field(&story, &mira, "agency");
-    story.set_text(&mira, &want, "to find her brother").unwrap();
-    story.step_dial(&mira, &agency, 8).unwrap();
+    let want = field(&mut story, &mira, "want");
+    let agency = field(&mut story, &mira, "agency");
+    story.set_text(&mira, &want, Side::Both, "to find her brother").unwrap();
+    story.step_dial(&mira, &agency, Side::Both, 8).unwrap();
     story.undo().unwrap();
     story.close().unwrap();
 
     let mut story = Story::open(&path).unwrap();
-    assert_eq!(shown(&story, &mira, "want"), "to find her brother");
-    assert_eq!(shown(&story, &mira, "agency"), "");
+    assert_eq!(shown(&mut story, &mira, "want"), "to find her brother");
+    assert_eq!(shown(&mut story, &mira, "agency"), "");
     // The redo left pending by the last session is still there...
     story.redo().unwrap();
-    assert_eq!(shown(&story, &mira, "agency"), "8");
+    assert_eq!(shown(&mut story, &mira, "agency"), "8");
     // ...and so is every earlier change, all the way back to nothing.
     story.undo().unwrap();
     story.undo().unwrap();
     story.undo().unwrap();
-    assert!(names(&story, "character").is_empty());
+    assert!(names(&mut story, "character").is_empty());
 }
 
 // ---- the file itself (FILE-001..006) ----
@@ -356,8 +394,8 @@ fn undo_and_redo_still_work_after_closing_and_reopening() {
 fn closing_leaves_exactly_one_file() {
     let folder = Folder::new();
     let (mut story, mira) = story_with_mira(&folder);
-    let want = field(&story, &mira, "want");
-    story.set_text(&mira, &want, "to be found").unwrap();
+    let want = field(&mut story, &mira, "want");
+    story.set_text(&mira, &want, Side::Both, "to be found").unwrap();
     // While a story is open, its changes go through a log kept beside it.
     assert!(folder.names().contains(&"s.storypnt-wal".to_string()));
     story.close().unwrap();
@@ -373,8 +411,8 @@ fn closing_leaves_exactly_one_file() {
 fn a_story_whose_program_died_keeps_every_change_it_was_shown() {
     let folder = Folder::new();
     let (mut story, mira) = story_with_mira(&folder);
-    let want = field(&story, &mira, "want");
-    story.set_text(&mira, &want, "to be found").unwrap();
+    let want = field(&mut story, &mira, "want");
+    story.set_text(&mira, &want, Side::Both, "to be found").unwrap();
 
     // What a crash or a pulled plug leaves behind is the story and its log,
     // with nobody left to fold one into the other. Copying both while the
@@ -386,35 +424,41 @@ fn a_story_whose_program_died_keeps_every_change_it_was_shown() {
     }
 
     let mut found = Story::open(&wreck.file("s.storypnt")).unwrap();
-    assert_eq!(names(&found, "character"), ["Mira Castellan"]);
-    assert_eq!(shown(&found, &mira, "want"), "to be found");
+    assert_eq!(names(&mut found, "character"), ["Mira Castellan"]);
+    assert_eq!(shown(&mut found, &mira, "want"), "to be found");
     // The history came through with it.
     found.undo().unwrap();
-    assert_eq!(shown(&found, &mira, "want"), "");
+    assert_eq!(shown(&mut found, &mira, "want"), "");
     found.close().unwrap();
     assert_eq!(wreck.names(), ["s.storypnt"]);
 }
 
-/// Two connections in one process. Two processes on one story is FILE-005,
-/// for when agents arrive.
+/// Two connections in one process, as the view and an agent will be.
 #[test]
 fn two_connections_can_share_one_story() {
     let folder = Folder::new();
     let (mut first, mira) = story_with_mira(&folder);
     let mut second = Story::open(&folder.file("s.storypnt")).unwrap();
-    let want = field(&first, &mira, "want");
-    let fear = field(&first, &mira, "fear");
+    let want = field(&mut first, &mira, "want");
+    let fear = field(&mut first, &mira, "fear");
 
-    // What one writes the other reads, and both can write.
-    first.set_text(&mira, &want, "to be found").unwrap();
-    assert_eq!(shown(&second, &mira, "want"), "to be found");
-    second.set_text(&mira, &fear, "the dark under the stair").unwrap();
-    assert_eq!(shown(&first, &mira, "fear"), "the dark under the stair");
+    // What one writes the other reads, and both can write. Each can tell
+    // when the other has changed the story since it last looked. (FILE-005)
+    assert_eq!(shown(&mut second, &mira, "want"), "");
+    assert!(!second.changed_elsewhere().unwrap());
+    first.set_text(&mira, &want, Side::Both, "to be found").unwrap();
+    assert!(second.changed_elsewhere().unwrap());
+    assert_eq!(shown(&mut second, &mira, "want"), "to be found");
+    assert!(!second.changed_elsewhere().unwrap());
+    second
+        .set_text(&mira, &fear, Side::Both, "the dark under the stair")
+        .unwrap();
+    assert_eq!(shown(&mut first, &mira, "fear"), "the dark under the stair");
 
     // They share one history: undo takes back the newest change, whoever
     // made it.
     assert_eq!(first.undo().unwrap().unwrap().text, "fear on Mira Castellan");
-    assert_eq!(shown(&second, &mira, "fear"), "");
+    assert_eq!(shown(&mut second, &mira, "fear"), "");
 
     // The side files stay while either has the story open, and go with the
     // last one to close it.
@@ -428,17 +472,17 @@ fn two_connections_can_share_one_story() {
 fn a_copy_of_the_file_is_the_whole_story() {
     let folder = Folder::new();
     let (mut story, mira) = story_with_mira(&folder);
-    let want = field(&story, &mira, "want");
-    story.set_text(&mira, &want, "to be found").unwrap();
+    let want = field(&mut story, &mira, "want");
+    story.set_text(&mira, &want, Side::Both, "to be found").unwrap();
     story.close().unwrap();
 
     let elsewhere = Folder::new();
     let copy = elsewhere.file("copy.storypnt");
     std::fs::copy(folder.file("s.storypnt"), &copy).unwrap();
     let mut story = Story::open(&copy).unwrap();
-    assert_eq!(shown(&story, &mira, "want"), "to be found");
+    assert_eq!(shown(&mut story, &mira, "want"), "to be found");
     story.undo().unwrap();
-    assert_eq!(shown(&story, &mira, "want"), "");
+    assert_eq!(shown(&mut story, &mira, "want"), "");
 }
 
 #[test]
@@ -450,6 +494,7 @@ fn the_file_says_what_it_is_and_which_format() {
     // The four letters `spnt`.
     assert_eq!(count(&conn, "PRAGMA application_id"), 0x7370_6E74);
     assert_eq!(count(&conn, "PRAGMA user_version"), i64::from(FORMAT));
+    assert_eq!(FORMAT, 2);
 }
 
 #[test]
@@ -468,6 +513,7 @@ fn a_story_from_a_newer_storypnt_is_refused_and_left_alone() {
     assert!(error.contains("newer storypnt"), "{error}");
     assert!(error.contains(&newer.to_string()), "{error}");
     assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(folder.names(), ["s.storypnt"]);
 }
 
 #[test]
@@ -538,7 +584,7 @@ fn objects_of_a_kind_with_no_name_field_are_still_listed() {
     let path = folder.file("s.storypnt");
     let (story, _) = story_with_mira(&folder);
     story.close().unwrap();
-    // storypnt cannot do this yet; the file allows it.
+    // storypnt cannot do this; the file allows it.
     Connection::open(&path)
         .unwrap()
         .execute_batch(
@@ -546,8 +592,8 @@ fn objects_of_a_kind_with_no_name_field_are_still_listed() {
              WHERE key = 'name' AND kind_id = (SELECT id FROM kind WHERE key = 'character')",
         )
         .unwrap();
-    let story = Story::open(&path).unwrap();
-    assert_eq!(names(&story, "character"), [""]);
+    let mut story = Story::open(&path).unwrap();
+    assert_eq!(names(&mut story, "character").len(), 1);
 }
 
 #[test]
@@ -567,10 +613,10 @@ fn a_dial_whose_ends_were_edited_the_wrong_way_round_is_refused_not_a_crash() {
         .unwrap();
 
     let mut story = Story::open(&path).unwrap();
-    let agency = field(&story, &mira, "agency");
-    assert!(story.step_dial(&mira, &agency, 3).is_err());
-    assert!(story.set_text(&mira, &agency, "5").is_err());
-    assert_eq!(shown(&story, &mira, "agency"), "");
+    let agency = field(&mut story, &mira, "agency");
+    assert!(story.step_dial(&mira, &agency, Side::Both, 3).is_err());
+    assert!(story.set_text(&mira, &agency, Side::Both, "5").is_err());
+    assert_eq!(shown(&mut story, &mira, "agency"), "");
 }
 
 #[test]
@@ -578,9 +624,10 @@ fn nothing_in_the_file_says_where_or_by_whom_it_was_made() {
     let folder = Folder::new();
     let path = folder.file("s.storypnt");
     let (mut story, mira) = story_with_mira(&folder);
-    let want = field(&story, &mira, "want");
-    story.set_text(&mira, &want, "to find her brother").unwrap();
+    let want = field(&mut story, &mira, "want");
+    story.set_text(&mira, &want, Side::Both, "to find her brother").unwrap();
     story.undo().unwrap();
+    story.make_state_version("the first plan").unwrap();
     story.close().unwrap();
 
     // The folder's name is a marker no story text contains, so finding it
@@ -593,7 +640,7 @@ fn nothing_in_the_file_says_where_or_by_whom_it_was_made() {
     // log says only that the author made each change.
     let conn = raw(&path);
     let who: Vec<String> = conn
-        .prepare("SELECT DISTINCT who FROM change")
+        .prepare("SELECT DISTINCT who FROM change UNION SELECT DISTINCT who FROM state_version")
         .unwrap()
         .query_map([], |row| row.get(0))
         .unwrap()
@@ -630,12 +677,21 @@ fn nothing_in_the_file_says_where_or_by_whom_it_was_made() {
 #[test]
 fn ids_are_random_so_two_stories_never_share_them() {
     let folder = Folder::new();
-    let one = Story::create(&folder.file("one.storypnt")).unwrap();
-    let two = Story::create(&folder.file("two.storypnt")).unwrap();
-    let ids = |story: &Story| -> Vec<Id> { story.kinds().unwrap().into_iter().map(|kind| kind.id).collect() };
-    for id in ids(&one) {
+    let mut one = Story::create(&folder.file("one.storypnt")).unwrap();
+    let mut two = Story::create(&folder.file("two.storypnt")).unwrap();
+    let ids = |story: &mut Story| -> Vec<Id> {
+        story
+            .world()
+            .unwrap()
+            .kinds()
+            .iter()
+            .map(|kind| kind.id.clone())
+            .collect()
+    };
+    let theirs = ids(&mut two);
+    for id in ids(&mut one) {
         assert_eq!(id.as_str().len(), 16);
-        assert!(!ids(&two).contains(&id));
+        assert!(!theirs.contains(&id));
     }
     one.close().unwrap();
     two.close().unwrap();
@@ -652,8 +708,10 @@ fn another_program_can_read_a_dial_with_its_words_in_plain_sql() {
     let folder = Folder::new();
     let path = folder.file("s.storypnt");
     let (mut story, mira) = story_with_mira(&folder);
-    let honesty = field(&story, &mira, "honesty");
-    story.set_value(&mira, &honesty, Some(Value::Number(9))).unwrap();
+    let honesty = field(&mut story, &mira, "honesty");
+    story
+        .set_value(&mira, &honesty, Side::Both, Some(Value::Number(9)))
+        .unwrap();
     story.close().unwrap();
 
     let (label, value, words): (String, i64, String) = raw(&path)

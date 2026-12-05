@@ -4,10 +4,10 @@ storypnt is a story-writing harness: keep your story as data, shape the plot,
 and have any AI model write the draft. In your terminal, beside your editor,
 and for your AI agent.
 
-> **Status: early.** The first piece works: a story file, and a terminal
-> view where you keep characters and places and tune them. No model writes
-> anything yet. "Where it is going" below is the plan, not a list of
-> features.
+> **Status: early.** The planning side works: the story file, and three
+> views where you keep the world, shape the plot and write the scenes in
+> your own editor. No model writes anything yet; that comes next. "Where
+> it is going" below is the plan, not a list of features.
 
 ## What works now
 
@@ -18,44 +18,102 @@ storypnt new mybook        # makes mybook.storypnt
 storypnt mybook.storypnt   # opens it
 ```
 
-It opens on the World view. One pane lists everything in the story, grouped
-by kind; the other is the sheet of whatever the cursor is on.
+There are three views, World, Plot and Draft, and `gt` goes round them.
 
-- **Fields you tune.** A sheet is made of lines of text, choices from a
-  list, and dials from 0 to 10. A dial spells out what its setting means (7
-  on a character's agency reads "makes things happen"), because a number on
-  its own tells nobody much.
-- **Nothing to save.** Every change is written to the file as you make it.
-  Undo goes all the way back to the empty story, and still does after you
-  quit and come back.
+- **World.** One pane lists everything in the story, grouped by kind; the
+  other is the sheet of whatever the cursor is on. Characters, places,
+  arcs, events, chapters and parts, relationships, facts and which
+  characters know them, techniques such as dramatic irony, and content notes are built in.
+  Add kinds and fields of your own, or edit a kind's whole definition as
+  text in your editor (`E`).
+- **Fields you tune.** Dials that spell out what their setting means (7 on
+  a character's agency reads "makes things happen"), choices, lines of
+  text, longer text written in your editor, numbers, tags, yes-or-no,
+  points in story time, and references to other things in the story (`gd`
+  follows one).
+- **Plot.** Events down the screen in the order the book tells them, or in
+  story time (`t`), with arcs as lanes and magnitude and tension as dials
+  you turn in place. `J` and `K` move an event. An event's impacts (`i`)
+  say what it does to whom, and fortune lines show how each person fares
+  across the book.
+- **People who change, or don't.** A character or a relationship is static
+  or dynamic, and events move only a dynamic one. `@` shows every value as
+  it is just after any event you pick. A relationship can hold a field each way: how
+  Mira sees Oswin, and how he sees her.
+- **Content levels.** Violence, sexual content, real-world politics and
+  strong language are dials you can set on anything from the whole
+  book to a single event, with a ceiling on the book or on any part or
+  chapter. In the plot, `C` shows them down the book; a level above its
+  ceiling shows both numbers, and the line at the bottom says which
+  ceiling holds it. `:content` lists the content notes, topic by topic,
+  and which chapters carry each.
+- **Draft.** The manuscript: parts, chapters and scenes, with their words
+  against the targets you set. A part, chapter or scene without a target
+  is given part of the one above it, more where more happens.
+  `Enter` reads a scene; `e` opens it in your editor (`$VISUAL`, then
+  `$EDITOR`), and saving it makes a new version. See "Writing prose".
+- **Versions.** Each scene keeps every version of itself (`v`).
+  `:version` names the state the story is in and `:compare` shows what
+  changed since; `:draft` keeps the whole book as it stands.
+- **Nothing to save, nothing lost.** Every change is written to the file as
+  you make it. Undo goes all the way back to the empty story, and still
+  does after you quit and come back. Change something while changes are
+  undone and they move to a branch of their own instead of being thrown
+  away; `g-` and `g+` walk you back and forth through the whole history.
 - **One file.** A story is one SQLite file. Copy it to another machine,
   Linux, macOS or Windows, and carry on. Any program that reads SQLite can
-  read it.
+  read it. A story from an older storypnt is upgraded when it opens, and a
+  copy of it as it was is kept beside it.
+- **Quick on a big story.** On a story of 500 events and half a million
+  words, a change in World or Plot is back on screen in under a sixtieth
+  of a second. `tests/perf.rs` measures it.
 - **Your terminal's look.** Catppuccin Mocha colours on your terminal's own
   background. `NO_COLOR` is honoured.
 
 | Key | Does |
 |---|---|
+| `gt` `gT` | The next view, the one before. `2gt` goes to view 2. |
 | `j` `k` | Move. A count goes first: `5j`. |
 | `gg` `G` | First and last row. `12G` or `12gg` goes to row 12. |
 | `Ctrl-d` `Ctrl-u` | Half a page down and up. |
-| `Tab` | The other pane. |
-| `l` `h` | In the list: open and close. On a dial: turn it up and down. |
-| `Enter` | In the list: go to the sheet. On a field: change it. |
-| `a` | Add one of the kind under the cursor. |
-| `dd` | Delete the object under the cursor. |
+| `Tab` | The other pane. In the plot, the next column. |
+| `l` `h` | Open and close. On a dial, turn it up and down. |
+| `Enter` | Go to it, read it, or change it. |
+| `a` | Add one of the kind under the cursor. In the plot, `o` and `O`. |
+| `J` `K` | Move an event, a chapter or a part later or earlier. |
+| `e` | Write it in your editor. |
+| `dd` | Delete. In the plot, cut: `p` and `P` put it back. |
+| `/` `n` `N` | Search, and the next and previous match. |
 | `u` `Ctrl-r` | Undo and redo. |
+| `g-` `g+` | Every state the story was in, across branches. |
+| `ma` `'a` | Mark what is under the cursor as `a`, and go back to it from anywhere. |
+| `y` | Copy it. The terminal does the copying, so it works over SSH; in tmux, `set -g set-clipboard on`. |
+| `:` | A command, such as `:version`, `:drafts` or `:content`. |
 | `?` | The keys for the pane you are in. |
 | `q` | Quit. |
 
+## Writing prose
+
+A scene is plain text, so any editor will do. storypnt reads a little
+Markdown in it, and nothing more:
+
+| Write | For |
+|---|---|
+| A blank line | A new paragraph. A single line break is only where your editor wrapped. |
+| `*words*` or `_words_` | Emphasis, shown in italics. `**words**` reads the same. |
+| `***`, `---` or `___` alone on a line | A scene break. |
+| `>` at the start of lines | A quoted block: a letter, a sign, an epigraph. |
+| `\|` at the start of lines | Verse, or any lines whose breaks must stay as written. |
+| `\*` `\_` `\>` `\\|` `\\` | That character as itself. |
+
+An `_` inside a word (`snake_case`) and a `*` with a space after it
+(`2 * 3`) are left as they are. Headings, lists, links and code are not
+markup here: they stay as you typed them. Models will be asked to write
+the same way, so a scene reads alike whoever wrote it, and the exports can
+set it properly.
+
 ## Where it is going
 
-- **Your story as data.** Characters, places, plot arcs, events, world
-  events and the techniques you use, such as dramatic irony or
-  foreshadowing, are records with attributes you can tune. They are not
-  notes buried in a document.
-- **A plot you can move.** A plot view where you reorder events and change
-  how much each one weighs, and see what that does to the shape of the book.
 - **Any model writes the draft.** storypnt turns the story's current state
   into a manuscript with the model you choose: an API key from any major
   vendor, a model running on your own machine, or your AI subscription
@@ -65,8 +123,6 @@ by kind; the other is the sheet of whatever the cursor is on.
   draft against what the story says is true.
 - **For your AI agent.** `storypnt mcp` will give an agent such as Claude
   Code or OpenCode the same story tools you have.
-- **One file per story.** Each story is a single SQLite file that you can
-  copy to another machine and carry on.
 - **Books out.** Export to the formats writers hand in and publish:
   manuscript, e-book and print.
 

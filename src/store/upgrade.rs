@@ -1,0 +1,272 @@
+//! Bringing a story file from an older format up to this one. (FILE-003)
+//!
+//! An upgrade happens only after a copy of the file as it was has been kept
+//! beside it, and runs as one transaction: it finishes, or the file is left
+//! exactly as it was.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use rusqlite::params;
+
+use super::rows::{from_sql, to_sql};
+use super::{Store, failed, schema};
+use crate::model::Value;
+
+/// Where to keep the copy of a file before upgrading it: beside it, named
+/// for the format it had, and never over a file that is already there.
+pub fn copy_path(path: &Path, format: i32) -> PathBuf {
+    let stem = path
+        .file_stem()
+        .map_or_else(|| "story".into(), |stem| stem.to_string_lossy().into_owned());
+    let folder = path.parent().unwrap_or(Path::new(""));
+    let mut candidate = folder.join(format!("{stem}.format-{format}.storypnt"));
+    let mut n = 2;
+    while candidate.exists() {
+        candidate = folder.join(format!("{stem}.format-{format}-{n}.storypnt"));
+        n += 1;
+    }
+    candidate
+}
+
+/// One change as format 1 kept it.
+struct OldChange {
+    seq: i64,
+    id: String,
+    at: i64,
+    who: String,
+    what: String,
+    object: String,
+    field: Option<String>,
+    before: Option<Value>,
+    after: Option<Value>,
+    state: String,
+}
+
+impl Store {
+    /// Save the story as it stands to `copy`. SQLite writes it, so
+    /// it holds every committed change, including any still in the log.
+    pub(super) fn keep_copy(&self, copy: &Path) -> Result<(), String> {
+        let shown = copy.to_str().ok_or(
+            "this story's name cannot be used for the copy kept before an upgrade; rename it and open it again",
+        )?;
+        self.conn.execute("VACUUM INTO ?1", [shown]).map_err(failed)?;
+        Ok(())
+    }
+
+    /// Bring a format 1 story up to format 2. `title` names the story's own
+    /// object, which format 1 did not have.
+    pub(super) fn upgrade_from_1(&mut self, title: &str) -> Result<(), String> {
+        // The tables are rebuilt, and for a moment the old ones and the new
+        // point at each other. Foreign keys are checked once, at the end.
+        self.conn.pragma_update(None, "foreign_keys", false).map_err(failed)?;
+        let done = self.transaction(|store| {
+            store
+                .conn
+                .execute_batch(
+                    "DROP INDEX IF EXISTS object_by_kind;
+                     DROP INDEX IF EXISTS field_names_kind;
+                     ALTER TABLE kind RENAME TO old_kind;
+                     ALTER TABLE field RENAME TO old_field;
+                     ALTER TABLE band RENAME TO old_band;
+                     ALTER TABLE choice RENAME TO old_choice;
+                     ALTER TABLE object RENAME TO old_object;
+                     ALTER TABLE value RENAME TO old_value;
+                     ALTER TABLE change RENAME TO old_change;
+                     ALTER TABLE meta RENAME TO old_meta;",
+                )
+                .map_err(failed)?;
+            store.conn.execute_batch(schema::TABLES).map_err(failed)?;
+            store
+                .conn
+                .execute_batch(
+                    "INSERT INTO kind (id, key, label, plural, position, built_in)
+                       SELECT id, key, label, plural, position, built_in FROM old_kind;
+                     INSERT INTO field (id, kind_id, key, label, hint, type, is_name, position, built_in, low, high, step)
+                       SELECT id, kind_id, key, label, hint, type, is_name, position, built_in, low, high, step FROM old_field;
+                     INSERT INTO band (field_id, low, high, words)
+                       SELECT field_id, low, high, words FROM old_band;
+                     INSERT INTO choice (id, field_id, label, position)
+                       SELECT id, field_id, label, position FROM old_choice;
+                     INSERT INTO object (id, kind_id, position, created, deleted)
+                       SELECT id, kind_id, position, created, deleted FROM old_object;
+                     INSERT INTO value (object_id, field_id, side, value)
+                       SELECT object_id, field_id, '', value FROM old_value;
+                     INSERT INTO meta (key, value) SELECT key, value FROM old_meta;",
+                )
+                .map_err(failed)?;
+            let head = store.carry_history()?;
+            store
+                .conn
+                .execute_batch(
+                    "DROP TABLE old_change; DROP TABLE old_value; DROP TABLE old_object;
+                     DROP TABLE old_choice; DROP TABLE old_band; DROP TABLE old_field;
+                     DROP TABLE old_kind; DROP TABLE old_meta;",
+                )
+                .map_err(failed)?;
+            store.seed_built_in(title)?;
+            store.set_head(head)?;
+            let broken = store.list("PRAGMA foreign_key_check", [], |row| row.get::<_, String>(0))?;
+            if !broken.is_empty() {
+                return Err(format!(
+                    "the story could not be upgraded: {} rows point at nothing ({})",
+                    broken.len(),
+                    broken.join(", ")
+                ));
+            }
+            store
+                .conn
+                .pragma_update(None, "user_version", 2)
+                .map_err(failed)
+        });
+        self.conn.pragma_update(None, "foreign_keys", true).map_err(failed)?;
+        done
+    }
+
+    /// Turn format 1's one line of history into a tree (D-033). A change
+    /// still in force, or undone and redoable, was made on the one before
+    /// it that was not discarded. Each run of discarded changes was undone
+    /// and then overtaken by another change, so it hangs, in its order,
+    /// off the change that came just before. Gives back the change the story stands at.
+    fn carry_history(&self) -> Result<i64, String> {
+        let old = self.list(
+            "SELECT seq, id, at, who, what, object_id, field_id, before, after, state
+             FROM old_change ORDER BY seq",
+            [],
+            |row| {
+                Ok(OldChange {
+                    seq: row.get(0)?,
+                    id: row.get(1)?,
+                    at: row.get(2)?,
+                    who: row.get(3)?,
+                    what: row.get(4)?,
+                    object: row.get(5)?,
+                    field: row.get(6)?,
+                    before: from_sql(row.get_ref(7)?),
+                    after: from_sql(row.get_ref(8)?),
+                    state: row.get(9)?,
+                })
+            },
+        )?;
+        let names = self.names_for_labels()?;
+        let mut last_kept = 0;
+        let mut previous: Option<&OldChange> = None;
+        let mut head = 0;
+        for change in &old {
+            let discarded = change.state == "discarded";
+            let parent = if discarded {
+                match previous {
+                    Some(before) if before.state == "discarded" => before.seq,
+                    _ => last_kept,
+                }
+            } else {
+                last_kept
+            };
+            if !discarded {
+                last_kept = change.seq;
+            }
+            if change.state == "applied" {
+                head = change.seq;
+            }
+            let label = names.label(change);
+            self.run(
+                "INSERT INTO change (seq, id, parent, at, who, label, state, visited)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?1)",
+                params![
+                    change.seq,
+                    change.id,
+                    (parent > 0).then_some(parent),
+                    change.at,
+                    change.who,
+                    label,
+                    if change.state == "applied" { "applied" } else { "undone" },
+                ],
+            )?;
+            self.run(
+                "INSERT INTO edit (change_seq, n, what, object_id, field_id, side, before, after)
+                 VALUES (?1, 0, ?2, ?3, ?4, '', ?5, ?6)",
+                params![
+                    change.seq,
+                    change.what,
+                    change.object,
+                    change.field,
+                    to_sql(change.before.as_ref()),
+                    to_sql(change.after.as_ref()),
+                ],
+            )?;
+            previous = Some(change);
+        }
+        Ok(head)
+    }
+
+    /// What it takes to put words to a format 1 change: every object's name,
+    /// kind label and field label.
+    fn names_for_labels(&self) -> Result<Names, String> {
+        let objects = self.list(
+            "SELECT object.id, kind.label,
+                    (SELECT value.value FROM value JOIN field ON field.id = value.field_id
+                     WHERE value.object_id = object.id AND field.is_name = 1)
+             FROM object JOIN kind ON kind.id = object.kind_id",
+            [],
+            |row| {
+                let name = match from_sql(row.get_ref(2)?) {
+                    Some(Value::Text(text)) => text,
+                    Some(Value::Number(number)) => number.to_string(),
+                    None => String::new(),
+                };
+                Ok((row.get::<_, String>(0)?, (row.get::<_, String>(1)?, name)))
+            },
+        )?;
+        let fields = self.list("SELECT id, label FROM field", [], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        Ok(Names {
+            objects: objects.into_iter().collect(),
+            fields: fields.into_iter().collect(),
+        })
+    }
+}
+
+struct Names {
+    objects: HashMap<String, (String, String)>,
+    fields: HashMap<String, String>,
+}
+
+impl Names {
+    /// The words format 2 keeps with each change: what it was, and on what.
+    fn label(&self, change: &OldChange) -> String {
+        let (kind, name) = self
+            .objects
+            .get(&change.object)
+            .cloned()
+            .unwrap_or_else(|| ("object".to_string(), String::new()));
+        match change.what.as_str() {
+            "add" => format!("add {kind} {name}"),
+            "delete" => format!("delete {kind} {name}"),
+            _ => {
+                let field = change
+                    .field
+                    .as_ref()
+                    .and_then(|field| self.fields.get(field))
+                    .map_or("a value", String::as_str);
+                format!("{field} on {name}")
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::copy_path;
+
+    #[test]
+    fn the_copy_is_named_for_its_format_and_never_replaces_a_file() {
+        let folder = std::env::temp_dir().join(format!("storypnt-copy-path-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let story = folder.join("bell.storypnt");
+        assert_eq!(copy_path(&story, 1), folder.join("bell.format-1.storypnt"));
+        std::fs::write(folder.join("bell.format-1.storypnt"), "taken").unwrap();
+        assert_eq!(copy_path(&story, 1), folder.join("bell.format-1-2.storypnt"));
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+}

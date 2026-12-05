@@ -11,19 +11,36 @@
 //! - `tui` — the terminal view. A face: it shows a story and turns keys into
 //!   calls on `tools`. It never touches the story file itself.
 //! - `tools` — everything that can be done to a story, in one place. Every
-//!   change goes through here and is committed together with its entry in
-//!   the change log.
-//! - `history` — undo and redo, by walking that log.
+//!   change goes through here and is committed together with its record in
+//!   the history.
+//! - `world` — the story as it stands, read in one go: what the faces show.
+//! - `plot` — the order of events, fortune lines, how things stand after
+//!   any event and who knows what, worked out from a `World`. Pure.
+//! - `content` — content levels and the ceilings that hold them. Pure.
+//! - `prose` — prose as it is kept: plain text with a small part of
+//!   Markdown, read into paragraphs, quotes, verse and scene breaks. Pure.
+//! - `targets` — word targets: the author's, and the shares of a parent's
+//!   for a level with none. Pure.
+//! - `values` — what each type of field can hold, and reading what a person
+//!   typed. Pure.
+//! - `history` — the tree of changes: undo, redo and every branch.
 //! - `model` — the shapes a story is made of: kinds, fields, values.
 //! - `store` — the story file, a SQLite database. The only module that
 //!   speaks SQL.
 //!
-//! The rule that keeps this honest: a face calls `tools` and nothing below
-//! it. `tests/layers.rs` fails if one reaches past.
+//! The rule that keeps this honest: a face calls `tools` and reads what it
+//! gives back (a `World` and the plain data in `model` and `plot`), and
+//! never reaches the store. `tests/layers.rs` fails if one reaches past.
 
 pub mod cli;
+pub mod content;
 pub mod history;
 pub mod model;
+pub mod plot;
+pub mod prose;
 pub mod store;
+pub mod targets;
 pub mod tools;
 pub mod tui;
+pub mod values;
+pub mod world;

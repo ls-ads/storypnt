@@ -1,0 +1,450 @@
+//! Versions of the state, of a scene's prose, and of the whole book.
+//! (D-014, D-029; WORLD-010, TEXT-002, TEXT-008)
+
+use std::collections::{HashMap, HashSet};
+
+use crate::model::{Id, Side, Value};
+use crate::plot;
+use crate::store::{DraftRow, NewVersion, Picture, Slot, VersionRow, differences};
+use crate::world::World;
+
+use super::Story;
+use super::edit::{built_in_field, create};
+
+/// A numbered version of the state, as listed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StateVersion {
+    pub number: i64,
+    pub label: String,
+    pub made: i64,
+    pub who: String,
+}
+
+/// One difference between two states, in words.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Difference {
+    pub object: String,
+    /// The field and, for one held each way, its direction; empty when
+    /// the object itself came or went.
+    pub field: String,
+    pub before: String,
+    pub after: String,
+}
+
+/// Words in a piece of prose: runs of letters or digits, with the
+/// apostrophes and hyphens inside a word kept in it.
+pub fn count_words(text: &str) -> i64 {
+    text.split(|c: char| !(c.is_alphanumeric() || c == '\'' || c == '’' || c == '-'))
+        .filter(|word| word.chars().any(char::is_alphanumeric))
+        .count() as i64
+}
+
+impl Story {
+    // ---- the state ----
+
+    /// Make a numbered version of the state as it stands, with an optional
+    /// label. Gives back its number, or `None` when the story still is as
+    /// the newest version left it. (D-029)
+    pub fn make_state_version(&mut self, label: &str) -> Result<Option<i64>, String> {
+        let who = self.who.clone();
+        let label = crate::values::one_line(label);
+        self.store.transaction(|store| {
+            let picture = store.picture()?;
+            let versions = store.state_versions()?;
+            let before = match versions.last() {
+                Some(last) => store.state_picture(last.number)?,
+                None => Picture::new(),
+            };
+            if !versions.is_empty() && differences(&before, &picture).is_empty() {
+                return Ok(None);
+            }
+            let head = store.head()?;
+            store
+                .insert_state_version(&label, &who, head, &before, &picture)
+                .map(Some)
+        })
+    }
+
+    pub fn state_versions(&self) -> Result<Vec<StateVersion>, String> {
+        Ok(self
+            .store
+            .state_versions()?
+            .into_iter()
+            .map(|row| StateVersion {
+                number: row.number,
+                label: row.label,
+                made: row.made,
+                who: row.who,
+            })
+            .collect())
+    }
+
+    /// The state version to name on screen: the newest, with `+` when the
+    /// story has changed since. `None` before the first.
+    pub fn state_name(&self) -> Result<Option<String>, String> {
+        let versions = self.store.state_versions()?;
+        let Some(last) = versions.last() else { return Ok(None) };
+        let head = self.store.head()?;
+        let mark = if head == last.head { "" } else { "+" };
+        Ok(Some(format!("state {}{mark}", last.number)))
+    }
+
+    /// What differs between state version `from` and version `to`, or now
+    /// if `to` is `None`, listed for each object and each field.
+    pub fn compare_states(&mut self, from: i64, to: Option<i64>) -> Result<Vec<Difference>, String> {
+        self.state_exists(from)?;
+        if let Some(to) = to {
+            self.state_exists(to)?;
+        }
+        let before = self.store.state_picture(from)?;
+        let after = match to {
+            Some(number) => self.store.state_picture(number)?,
+            None => self.store.picture()?,
+        };
+        let world = self.world()?;
+        let mut found = Vec::new();
+        for (slot, value) in differences(&before, &after) {
+            found.push(describe(&world, self, &before, &slot, value.as_ref())?);
+        }
+        Ok(found)
+    }
+
+    /// A state version's pictures are built up from every version before
+    /// it, so a number never made would still give one: refuse it first.
+    fn state_exists(&self, number: i64) -> Result<(), String> {
+        if self.store.state_versions()?.iter().any(|row| row.number == number) {
+            Ok(())
+        } else {
+            Err(format!("there is no state {number}"))
+        }
+    }
+
+    /// Go back to state version `number`: one new change that puts every
+    /// value as that version had it. The versions after it stay, and the
+    /// change can be undone. (D-029) Gives back how many things changed, as
+    /// an author counts them: an object that comes or goes is one, not one
+    /// and each of its values.
+    pub fn go_to_state(&mut self, number: i64) -> Result<usize, String> {
+        self.state_exists(number)?;
+        let target = self.store.state_picture(number)?;
+        self.change(|recorder, _world| {
+            let now = recorder.store().picture()?;
+            let found = differences(&now, &target);
+            let coming_or_going: HashSet<&Id> = found
+                .iter()
+                .filter_map(|(slot, _)| match slot {
+                    Slot::Object(object) => Some(object),
+                    _ => None,
+                })
+                .collect();
+            let count = found
+                .iter()
+                .filter(|(slot, _)| match slot {
+                    Slot::Object(_) => true,
+                    Slot::Value(object, ..) | Slot::Held(object, _) => !coming_or_going.contains(object),
+                })
+                .count();
+            for (slot, value) in found {
+                match slot {
+                    Slot::Object(object) => {
+                        if value.is_some() {
+                            recorder.restore(&object)?;
+                        } else {
+                            recorder.delete(&object)?;
+                        }
+                    }
+                    Slot::Value(object, field, side) => {
+                        recorder.set(&object, &field, side, value)?;
+                    }
+                    Slot::Held(object, field) => {
+                        recorder.hold(&object, &field, value.is_some())?;
+                    }
+                }
+            }
+            Ok((count, format!("go back to state {number}")))
+        })
+    }
+
+    // ---- prose ----
+
+    /// The scene that tells `target`: `target` itself if it is a scene; for
+    /// an event, the scene that tells it, made now if it has none.
+    fn scene_for(&mut self, target: &Id) -> Result<Id, String> {
+        let world = self.world()?;
+        if world.is_kind(target, "scene") {
+            return Ok(target.clone());
+        }
+        if !world.is_kind(target, "event") {
+            return Err("prose belongs to a scene, or to the event a scene tells".to_string());
+        }
+        if let Some(scene) = world
+            .objects_of_key("scene")
+            .into_iter()
+            .find(|scene| world.references(&scene.id, "tells").contains(target))
+        {
+            return Ok(scene.id.clone());
+        }
+        self.change(|recorder, world| {
+            let kind = world.kind_by_key("scene").ok_or("this story has no scene kind")?;
+            let tells = built_in_field(world, "scene", "tells")?;
+            let given = vec![(tells.id.clone(), Side::Both, Value::Text(target.0.clone()))];
+            let scene = create(recorder, world, kind, None, given)?;
+            Ok((scene, format!("add scene for {}", world.name(target))))
+        })
+    }
+
+    /// Keep new prose for a scene (or the event it tells) and make it the
+    /// current version. Gives back the version. Nothing is kept if the text
+    /// is the current version's, word for word. (TEXT-002)
+    pub fn save_prose(
+        &mut self,
+        target: &Id,
+        text: &str,
+        writer: &str,
+        name: &str,
+    ) -> Result<Option<VersionRow>, String> {
+        let text = crate::values::long_text(text);
+        let scene = self.scene_for(target)?;
+        if let Some((_, current)) = self.prose(&scene)?
+            && current == text
+        {
+            return Ok(None);
+        }
+        let state_version = self.store.state_versions()?.last().map_or(0, |row| row.number);
+        self.change(|recorder, world| {
+            let current = built_in_field(world, "scene", "current")?;
+            let row = recorder.store().insert_version(&NewVersion {
+                scene: &scene,
+                text: &text,
+                writer,
+                name,
+                state_version,
+                brief: "",
+                fingerprint: "",
+                based_on: world.text(&scene, "current").map(Id::new).as_ref(),
+                words: count_words(&text),
+                tokens_in: 0,
+                tokens_out: 0,
+                cost: 0,
+            })?;
+            recorder.set(&scene, &current.id, Side::Both, Some(Value::Text(row.id.0.clone())))?;
+            let label = format!("version {} of {}", row.number, world.name(&scene));
+            Ok((Some(row), label))
+        })
+    }
+
+    /// The current version of a scene's prose and its text, if it has one.
+    /// `target` may be the scene or an event it tells.
+    pub fn prose(&mut self, target: &Id) -> Result<Option<(VersionRow, String)>, String> {
+        let world = self.world()?;
+        let scene = if world.is_kind(target, "scene") {
+            Some(target.clone())
+        } else {
+            world
+                .objects_of_key("scene")
+                .into_iter()
+                .find(|scene| world.references(&scene.id, "tells").contains(target))
+                .map(|scene| scene.id.clone())
+        };
+        let Some(current) = scene.and_then(|scene| world.text(&scene, "current").map(Id::new)) else {
+            return Ok(None);
+        };
+        let Some(row) = self.store.version(&current)? else {
+            return Ok(None);
+        };
+        let text = self.store.version_text(&current)?.unwrap_or_default();
+        Ok(Some((row, text)))
+    }
+
+    /// Every version of every scene, without their text.
+    pub fn versions(&self) -> Result<Vec<VersionRow>, String> {
+        self.store.versions()
+    }
+
+    pub fn version_text(&self, version: &Id) -> Result<Option<String>, String> {
+        self.store.version_text(version)
+    }
+
+    /// Make an earlier version of a scene current again. (TEXT-002)
+    pub fn make_current(&mut self, scene: &Id, version: &Id) -> Result<bool, String> {
+        let row = self.store.version(version)?.ok_or("there is no such version")?;
+        if row.scene != *scene {
+            return Err("that version belongs to another scene".to_string());
+        }
+        self.change(|recorder, world| {
+            let current = built_in_field(world, "scene", "current")?;
+            let changed = recorder.set(scene, &current.id, Side::Both, Some(Value::Text(version.0.clone())))?;
+            Ok((
+                changed,
+                format!("make version {} of {} current", row.number, world.name(scene)),
+            ))
+        })
+    }
+
+    // ---- the book ----
+
+    /// Make a numbered version of the whole book: the current version of
+    /// every scene that has one. (D-029, TEXT-008)
+    pub fn make_draft(&mut self, label: &str) -> Result<i64, String> {
+        let world = self.world()?;
+        let state_version = self.store.state_versions()?.last().map_or(0, |row| row.number);
+        let versions: HashMap<Id, VersionRow> = self
+            .store
+            .versions()?
+            .into_iter()
+            .map(|row| (row.id.clone(), row))
+            .collect();
+        let mut scenes = Vec::new();
+        let mut words = 0;
+        let mut cost = 0;
+        for scene in world.objects_of_key("scene") {
+            if let Some(current) = world.text(&scene.id, "current").map(Id::new)
+                && let Some(row) = versions.get(&current)
+            {
+                words += row.words;
+                cost += row.cost;
+                scenes.push((scene.id.clone(), current));
+            }
+        }
+        let label = crate::values::one_line(label);
+        self.store
+            .transaction(|store| store.insert_draft(&label, state_version, words, cost, &scenes))
+    }
+
+    pub fn drafts(&self) -> Result<Vec<DraftRow>, String> {
+        self.store.drafts()
+    }
+
+    /// Make a draft's version of every scene current again, as one change.
+    /// No prose is lost: the versions it replaces stay.
+    pub fn restore_draft(&mut self, number: i64) -> Result<usize, String> {
+        let scenes = self.store.draft_scenes(number)?;
+        if !self.store.drafts()?.iter().any(|draft| draft.number == number) {
+            return Err(format!("there is no draft {number}"));
+        }
+        self.change(|recorder, world| {
+            let current = built_in_field(world, "scene", "current")?;
+            let mut changed = 0;
+            for (scene, version) in &scenes {
+                if recorder.set(scene, &current.id, Side::Both, Some(Value::Text(version.0.clone())))? {
+                    changed += 1;
+                }
+            }
+            Ok((changed, format!("go back to draft {number}")))
+        })
+    }
+
+    /// The book's scenes in reading order, each with its current version.
+    pub fn scene_lines(&mut self) -> Result<Vec<SceneLine>, String> {
+        let world = self.world()?;
+        let mut versions: HashMap<Id, VersionRow> = self
+            .store
+            .versions()?
+            .into_iter()
+            .map(|row| (row.id.clone(), row))
+            .collect();
+        let told = plot::telling(&world);
+        Ok(plot::scenes(&world, &told)
+            .into_iter()
+            .map(|slot| {
+                let version = slot
+                    .scene
+                    .as_ref()
+                    .and_then(|scene| world.text(scene, "current"))
+                    .and_then(|current| versions.remove(&Id::new(current)));
+                SceneLine { slot, version }
+            })
+            .collect())
+    }
+
+    /// Every version of one scene, oldest first.
+    pub fn scene_versions(&self, scene: &Id) -> Result<Vec<VersionRow>, String> {
+        Ok(self
+            .store
+            .versions()?
+            .into_iter()
+            .filter(|row| row.scene == *scene)
+            .collect())
+    }
+}
+
+/// One scene of the book, as the Draft view lists it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SceneLine {
+    pub slot: plot::Slot,
+    /// Its current prose, if it has any yet.
+    pub version: Option<VersionRow>,
+}
+
+/// One difference between two pictures, in words.
+fn describe(
+    world: &World,
+    story: &Story,
+    before: &Picture,
+    slot: &Slot,
+    after: Option<&Value>,
+) -> Result<Difference, String> {
+    let object_name = |id: &Id| -> Result<String, String> {
+        if world.contains(id) {
+            return Ok(world.name(id).to_string());
+        }
+        // An object deleted since is named from the file, as it was.
+        Ok(story.store.object(id)?.map_or_else(
+            || "(something no longer in the file)".to_string(),
+            |_| "(deleted)".to_string(),
+        ))
+    };
+    Ok(match slot {
+        Slot::Object(id) => Difference {
+            object: object_name(id)?,
+            field: String::new(),
+            before: if before.contains_key(slot) {
+                "there"
+            } else {
+                "not there"
+            }
+            .to_string(),
+            after: if after.is_some() { "there" } else { "not there" }.to_string(),
+        },
+        Slot::Held(id, field) => Difference {
+            object: object_name(id)?,
+            field: world
+                .field(field)
+                .map_or_else(|| "a field".to_string(), |field| field.label.clone()),
+            before: if before.contains_key(slot) { "static" } else { "changes" }.to_string(),
+            after: if after.is_some() { "static" } else { "changes" }.to_string(),
+        },
+        Slot::Value(id, field, side) => {
+            let found = world.field(field);
+            let show = |value: Option<&Value>| match (found, value) {
+                (_, None) => "—".to_string(),
+                (Some(field), Some(value)) => world.shown(field, value),
+                (None, Some(Value::Text(text))) => text.clone(),
+                (None, Some(Value::Number(n))) => n.to_string(),
+            };
+            let mut label = found.map_or_else(|| "a field".to_string(), |field| field.label.clone());
+            if *side != Side::Both {
+                label = format!("{label} {}", world.direction(id, *side));
+            }
+            Difference {
+                object: object_name(id)?,
+                field: label,
+                before: show(before.get(slot)),
+                after: show(after),
+            }
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::count_words;
+
+    #[test]
+    fn words_are_counted_as_a_reader_would() {
+        assert_eq!(count_words(""), 0);
+        assert_eq!(count_words("The quay had not finished falling."), 6);
+        assert_eq!(count_words("Ada's well-worn coat — torn."), 4);
+        assert_eq!(count_words("*She* said: “No.”\n\n* * *\n\nHe left."), 5);
+    }
+}

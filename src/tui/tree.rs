@@ -1,5 +1,7 @@
 //! The left pane of the World view: every kind, and under each its objects.
 
+use std::collections::HashSet;
+
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -12,6 +14,8 @@ use crate::model::{Entry, Id, Kind};
 pub struct Group {
     pub kind: Kind,
     pub entries: Vec<Entry>,
+    /// The objects locked against models and agents. (WORLD-007)
+    pub locked: HashSet<Id>,
 }
 
 /// One line of the tree: a kind, or an object under a kind.
@@ -23,8 +27,11 @@ pub enum Row {
 
 pub struct Tree {
     groups: Vec<Group>,
-    /// Kinds the author has folded shut. Everything starts open.
+    /// Kinds folded shut. A kind mostly edited from elsewhere (impacts,
+    /// who knows what) starts folded; the rest start open.
     closed: Vec<Id>,
+    /// Kinds seen before, so a kind the author opened stays open.
+    seen: HashSet<Id>,
     /// The line the cursor is on, counting only lines that are showing.
     cursor: usize,
     /// The first line drawn, when the tree is taller than the pane.
@@ -35,13 +42,16 @@ pub struct Tree {
 
 impl Tree {
     pub fn new(groups: Vec<Group>) -> Tree {
-        Tree {
-            groups,
+        let mut tree = Tree {
+            groups: Vec::new(),
             closed: Vec::new(),
+            seen: HashSet::new(),
             cursor: 0,
             top: 0,
             height: 0,
-        }
+        };
+        tree.load(groups);
+        tree
     }
 
     fn is_open(&self, kind: &Id) -> bool {
@@ -85,6 +95,11 @@ impl Tree {
     pub fn load(&mut self, groups: Vec<Group>) {
         let was_on = self.object().map(|entry| entry.id.clone());
         let was_kind = self.kind().map(|kind| kind.id.clone());
+        for group in &groups {
+            if self.seen.insert(group.kind.id.clone()) && group.kind.folded {
+                self.closed.push(group.kind.id.clone());
+            }
+        }
         self.groups = groups;
         let rows = self.rows();
         let same = rows.iter().position(|row| match (row, &was_on) {
@@ -115,6 +130,53 @@ impl Tree {
             self.cursor = index;
         }
         found.is_some()
+    }
+
+    /// Put the cursor on the heading of `kind`. Gives back false if there is
+    /// no such kind.
+    pub fn select_kind(&mut self, kind: &Id) -> bool {
+        let Some(k) = self.groups.iter().position(|group| group.kind.id == *kind) else {
+            return false;
+        };
+        self.reveal(Row::Kind(k));
+        true
+    }
+
+    /// Every line the tree could show, folded or not, top to bottom, with
+    /// its words: what `/` searches. The cursor's line is given too.
+    pub fn every_line(&self) -> (Vec<Row>, Vec<String>, usize) {
+        let mut rows = Vec::new();
+        let mut words = Vec::new();
+        for (k, group) in self.groups.iter().enumerate() {
+            rows.push(Row::Kind(k));
+            words.push(group.kind.plural.clone());
+            for (o, entry) in group.entries.iter().enumerate() {
+                rows.push(Row::Object(k, o));
+                words.push(entry.name.clone());
+            }
+        }
+        let current = self
+            .row()
+            .and_then(|row| rows.iter().position(|r| *r == row))
+            .unwrap_or(0);
+        (rows, words, current)
+    }
+
+    /// Put the cursor on `row`, opening its kind if need be.
+    pub fn reveal(&mut self, row: Row) {
+        match row {
+            Row::Object(k, o) => {
+                if let Some(entry) = self.groups.get(k).and_then(|group| group.entries.get(o)) {
+                    let id = entry.id.clone();
+                    self.select(&id);
+                }
+            }
+            Row::Kind(k) => {
+                if let Some(at) = self.rows().iter().position(|r| *r == Row::Kind(k)) {
+                    self.cursor = at;
+                }
+            }
+        }
     }
 
     pub fn move_by(&mut self, delta: isize) {
@@ -207,15 +269,24 @@ impl Tree {
                     }
                 }
                 Row::Object(k, o) => {
-                    let entry = &self.groups[k].entries[o];
-                    let room = width.saturating_sub(6);
-                    let (name, colour) = if entry.name.is_empty() {
-                        ("(no name)".to_string(), theme.overlay)
+                    let group = &self.groups[k];
+                    let entry = &group.entries[o];
+                    let locked = group.locked.contains(&entry.id);
+                    let room = width.saturating_sub(if locked { 8 } else { 6 });
+                    // An object with nothing in its name field is shown dim,
+                    // so it does not pass for one really called that.
+                    let (name, colour) = if entry.name.is_empty() || entry.name == crate::world::UNNAMED {
+                        (crate::world::UNNAMED.to_string(), theme.overlay)
                     } else {
                         (text::clean(&entry.name, 400), theme.text)
                     };
                     if width > 5 {
-                        buf.set_stringn(area.x + 5, y, text::fit(&name, room), room, Style::new().fg(colour));
+                        let (x, _) =
+                            buf.set_stringn(area.x + 5, y, text::fit(&name, room), room, Style::new().fg(colour));
+                        // A locked object says so after its name.
+                        if locked && x + 2 < area.right() {
+                            buf.set_stringn(x + 1, y, "⊘", 1, Style::new().fg(theme.peach));
+                        }
                     }
                 }
             }
@@ -227,12 +298,15 @@ impl Tree {
 mod tests {
     use super::*;
 
-    fn kind(name: &str) -> Kind {
+    fn kind(name: &str, folded: bool) -> Kind {
         Kind {
             id: Id(format!("k-{name}")),
             key: name.to_string(),
             label: name.to_string(),
             plural: format!("{name}s"),
+            built_in: true,
+            folded,
+            single: false,
         }
     }
 
@@ -243,17 +317,28 @@ mod tests {
         }
     }
 
-    fn tree() -> Tree {
-        Tree::new(vec![
+    fn groups() -> Vec<Group> {
+        vec![
             Group {
-                kind: kind("character"),
+                kind: kind("character", false),
                 entries: vec![entry("Mira"), entry("Oswin")],
+                locked: HashSet::new(),
             },
             Group {
-                kind: kind("place"),
+                kind: kind("place", false),
                 entries: vec![entry("The Salt Stair")],
+                locked: HashSet::new(),
             },
-        ])
+            Group {
+                kind: kind("impact", true),
+                entries: vec![entry("storm: Mira −2")],
+                locked: HashSet::new(),
+            },
+        ]
+    }
+
+    fn tree() -> Tree {
+        Tree::new(groups())
     }
 
     #[test]
@@ -262,8 +347,11 @@ mod tests {
         assert_eq!(tree.row(), Some(Row::Kind(0)));
         tree.move_by(1);
         assert_eq!(tree.object().unwrap().name, "Mira");
-        tree.move_by(100);
+        tree.move_by(3);
         assert_eq!(tree.object().unwrap().name, "The Salt Stair");
+        // The impacts start folded: the last line is their kind.
+        tree.move_by(100);
+        assert_eq!(tree.row(), Some(Row::Kind(2)));
         tree.move_by(-100);
         assert_eq!(tree.row(), Some(Row::Kind(0)));
     }
@@ -284,10 +372,20 @@ mod tests {
     }
 
     #[test]
+    fn a_kind_opened_by_the_author_stays_open_when_the_tree_is_read_again() {
+        let mut tree = tree();
+        tree.go_to(5);
+        tree.open();
+        tree.load(groups());
+        tree.go_to(6);
+        assert_eq!(tree.object().unwrap().name, "storm: Mira −2");
+    }
+
+    #[test]
     fn reloading_keeps_the_cursor_on_the_same_object() {
         let mut tree = tree();
         tree.select(&Id("o-Oswin".into()));
-        let mut groups = tree_groups();
+        let mut groups = groups();
         groups[0].entries.insert(0, entry("Anselm"));
         tree.load(groups);
         assert_eq!(tree.object().unwrap().name, "Oswin");
@@ -297,7 +395,7 @@ mod tests {
     fn when_the_object_under_the_cursor_goes_the_cursor_takes_the_next_line() {
         let mut tree = tree();
         tree.select(&Id("o-Mira".into()));
-        let mut groups = tree_groups();
+        let mut groups = groups();
         groups[0].entries.remove(0);
         tree.load(groups);
         assert_eq!(tree.object().unwrap().name, "Oswin");
@@ -306,14 +404,17 @@ mod tests {
     #[test]
     fn selecting_an_object_opens_its_kind() {
         let mut tree = tree();
-        tree.move_by(3);
-        tree.close();
-        assert!(tree.select(&Id("o-The Salt Stair".into())));
-        assert_eq!(tree.object().unwrap().name, "The Salt Stair");
+        assert!(tree.select(&Id("o-storm: Mira −2".into())));
+        assert_eq!(tree.object().unwrap().name, "storm: Mira −2");
         assert!(!tree.select(&Id("o-nobody".into())));
     }
 
-    fn tree_groups() -> Vec<Group> {
-        tree().groups
+    #[test]
+    fn every_line_includes_the_folded_ones() {
+        let tree = tree();
+        let (rows, words, current) = tree.every_line();
+        assert_eq!(rows.len(), 7);
+        assert_eq!(words[6], "storm: Mira −2");
+        assert_eq!(current, 0);
     }
 }
