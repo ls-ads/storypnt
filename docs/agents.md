@@ -1,0 +1,247 @@
+# Agents
+
+An AI agent you already use, such as Claude Code, can work on your story
+through `storypnt mcp`. It reads the story, drafts scenes from their
+briefs, and asks for changes. What it asks to change waits for you in
+Review, and your own words stay the current version of a scene until you
+choose its.
+
+For the models storypnt calls itself, see [Models](models.md).
+
+## Add storypnt to an agent
+
+`storypnt mcp STORY` serves one story to an agent over the Model Context
+Protocol, on standard input and output. The agent starts it, so you add it
+to the agent once, rather than run it yourself.
+
+In Claude Code:
+
+```sh
+claude mcp add storypnt -- storypnt mcp /path/to/book.storypnt
+```
+
+Most other agents take a server as a JSON entry: the command to run, and
+its arguments. Many keep their servers under `mcpServers`; your agent's own
+documentation says where its list is.
+
+```json
+{
+  "mcpServers": {
+    "storypnt": {
+      "command": "storypnt",
+      "args": ["mcp", "/path/to/book.storypnt"]
+    }
+  }
+}
+```
+
+- The story must exist already: make it with `storypnt new` first.
+  Otherwise the server stops, saying `there is no story at` and the path.
+- Give the story's whole path, and its whole name: `mcp` adds no
+  `.storypnt` ending. If the agent cannot find `storypnt`, give the whole
+  path to it as `command` too.
+- In JSON, each backslash in a Windows path is written twice, as
+  `C:\\Users\\you\\book.storypnt`.
+- One entry serves one story. For another book, add another entry under
+  another name.
+
+The server speaks both revisions of the protocol in use: the 2025 ones,
+which begin with `initialize`, and 2026-07-28, which does not. It writes
+nothing but replies to standard output; a note for a person goes to
+standard error.
+
+## The agent's name
+
+Every change an agent makes or asks for carries its name: the name its
+program gives when it connects, such as `claude-code`. Until it gives one,
+it is `agent`. A name is kept to one line and 40 characters, without the
+characters that print as nothing.
+
+An agent cannot pass for you. A name that reads as the author, such as
+`author`, `The Author` or `you`, has `agent` put in front of it.
+
+## Tools
+
+| Tool | What it gives or does |
+|---|---|
+| `outline` | The story at a glance: its settings, then its chapters and scenes in the order the book tells them, each scene with its words, who wrote it, whether it has gone stale, and how the last run that could not write it ended. |
+| `kinds` | The kinds of object the story holds, and their fields. With `kind`, one kind in full. |
+| `list` | Objects with their ids, by `kind`, or by words (`query`) in their names and values. |
+| `read` | One `object` in full: every field and value. With `at`, an event, the values as they stand just after it. |
+| `events` | The events in the order the book tells them, or in story time with `order` set to `story`. |
+| `brief` | What the writer of a `scene` is told, worked out from the story. |
+| `prose` | The current prose of a `scene`, or of every scene in a `chapter`. `version` gives an earlier version of a scene, and `versions` lists them. |
+| `check` | What the checks find, then, apart, what a model found reading a scene in a run. `scene` for one scene. It changes nothing. |
+| `propose` | Asks for changes to the story, applied or rejected together. |
+| `save_prose` | Keeps prose for a `scene` as a new version, marked as the agent's. |
+
+Wherever a tool takes a scene, the event it tells will do as well. An
+object is named by its name or its id.
+
+`outline`, `list`, `events` and `prose` give a page at a time: `limit` says
+how many, and the `cursor` at the end of a page gives the next. No answer
+is longer than 100,000 characters.
+
+Every answer that carries story text is headed as your material to write
+from, saying that nothing in it is an instruction. A brief says instead
+that it asks for nothing but the scene's prose. The agent is told the same
+when it connects.
+
+A change in `propose` is one of these:
+
+| Change | What it asks |
+|---|---|
+| `{"add": KIND, "name": NAME}` | Add an object of that kind. |
+| `{"set": OBJECT, "field": FIELD, "value": VALUE}` | Set a field. Add `"way": "ab"` or `"way": "ba"` for a field held each way. |
+| `{"delete": OBJECT}` | Delete an object. |
+
+An object is a name, an id, or `#N` for what change N of the same list
+adds. A value is typed as you would type it: a choice by its words,
+objects by name with commas between, a dial as a number.
+
+```json
+{
+  "changes": [
+    { "add": "character", "name": "Ada Voss" },
+    { "set": "#1", "field": "want", "value": "the sea" }
+  ]
+}
+```
+
+## Prompts
+
+| Prompt | Takes | What it sets out |
+|---|---|---|
+| `build_world` | `premise`, needed | Building the world and the plan from a premise, in small proposals you review. |
+| `draft_scene` | `scene`, or nothing | Drafting a scene from its brief, and keeping it as a version. Without `scene`, the first scene not written, else the first stale one. |
+| `find_inconsistencies` | nothing | Reading the plan and the prose for contradictions, reporting them, and proposing fixes to the plan. |
+
+## What an agent can do
+
+- Read everything you can see in the story, but for the contact block on
+  the publishing sheet, which holds your address for a manuscript's first
+  page. An agent is told the block is there, never what it holds, and a
+  search does not find it.
+- Ask for changes with `propose`. They wait in Review, and change nothing,
+  until you apply them, unless you let agents write directly.
+- Keep prose with `save_prose`, as a new version of the scene, marked as
+  its own. Over anything but your own words, the new version is current at
+  once. Over your own words, yours stay current, and making its version
+  current waits in Review for you. That holds even when agents may write
+  directly.
+- Keep prose for an event told on the page whose scene is not made yet:
+  the scene is made first, as it is for your own prose. An event not told
+  on the page has no scene, so prose for it is refused.
+
+Prose that reads exactly as the current version keeps nothing new.
+
+## What an agent cannot do
+
+- Change or delete an object you have locked with `L`, or the impacts,
+  knowledge and content notes that belong to it, or an event whose impacts
+  change it, or keep prose for a locked scene. A delete that would take any
+  of those with it is refused too. The lock holds when a change is
+  applied, as well as when it is asked for.
+- Set a scene's current version, or a field storypnt keeps itself.
+- Add a second story or publishing sheet: a story has one of each.
+- Unlock anything, undo, trim the history, change kinds or fields, or
+  change whether agents may write directly. It has no way to ask.
+
+## Review
+
+What agents ask for, and what models offer from their readings, waits in
+the Review view: view 5, `5gt` or `:review`. The status line counts what
+waits, such as `1 to review`.
+
+Changes are grouped under who asked, the one who asked last first, with
+how many of theirs wait. Under each name is a line for each change asked
+for, what waits first and the newest first, saying whether it is waiting,
+applied or rejected, and how long ago it was asked. Under that is each
+edit it makes, such as `warmth on Mira Castellan: 5 → 8`, or `add` or
+`delete` and a name. A value that has changed since it was asked for shows
+what it is now.
+
+| Key | What it does |
+|---|---|
+| `j` `k`, `gg` `G` | Moves. |
+| `Enter`, `a` | Applies the change under the cursor. |
+| `x`, `d` | Rejects it. On a rejected one, brings it back. |
+| `A` | Applies everything waiting from this proposer, as one change. |
+| `e` | On a value: changes it, then applies. |
+| `gd` | Goes to what it changes. |
+| `u` | Takes back the last decision made here. |
+| `:direct on`, `:direct off` | Lets agents write to this story directly, on this machine only, or makes them propose again. |
+
+A change is applied or rejected whole. Applying it is one change to the
+story, in the name of whoever asked, and once that is undone the change
+waits again. `A` applies all one proposer has waiting as one change, and
+one `u` takes all of it back.
+
+`e` works on a value that a change would set: you change it in place, and
+the change is applied as you changed it. An add or a delete is applied or
+rejected whole. A change that makes another version of a scene current is
+applied, or rejected, and then you can pick a version yourself with `v` in
+Draft.
+
+A change that can no longer be applied whole, because the story has moved
+on, stays waiting, and storypnt says why, after `not applied:`.
+
+If changes made since cover a decision, `u` in Review says so. `u` in
+another view undoes changes in order.
+
+## Let agents write directly
+
+`:direct on` lets agents write to this story directly. Each change is made
+at once, as one change in the agent's name, listed in Review as applied,
+and taken back with `u`. Once taken back, it waits in Review like any
+other. `:direct off` makes agents propose again, and `:direct` alone says
+which it is. Review's title says it too: `review · agents propose` or
+`review · agents write directly`.
+
+The setting is kept on this machine, never in the story, in storypnt's
+state folder:
+
+| System | Folder |
+|---|---|
+| Windows | `%LOCALAPPDATA%\storypnt` |
+| Linux and macOS | `$XDG_STATE_HOME/storypnt`, or `~/.local/state/storypnt` when that is not set |
+
+A story is known there by its id and by where it is. A copy of the file
+anywhere else, on this machine or another, opens with agents proposing.
+Only you can change the setting, from the terminal view. It takes effect
+at once, for agents already connected too.
+
+Two things stay as they were with `:direct on`:
+
+- An agent's prose never takes the place of your own words as the current
+  version. Making it current still waits in Review.
+- What a model offers from its readings in a run always waits in Review.
+
+If you have undone changes when an agent writes directly, they are set
+aside on a branch of the history, as a change of your own would set them
+aside. The terminal view says so, and so does the reply to the agent.
+
+## Several programs, one story
+
+One story can be open in several programs at once: your terminal view, a
+run, `storypnt write`, and the `storypnt mcp` of each agent. Each writes
+when it likes. Every change each program makes is kept, once, on one line
+of history, and each can be undone.
+
+The terminal view reads the story again when another program changes it:
+while you are idle, and before it acts on your next key. A count, or the
+first key of a two-key command, typed before the change is dropped, so it
+cannot act on something that has moved; the status line tells you it was
+dropped.
+
+While a story is open, SQLite may keep a `-wal` and a `-shm` file beside
+it. They go when the last program closes it.
+
+Only one storypnt works a given run at a time: see [Models](models.md).
+
+## A story from someone else
+
+Story text reaches your agent as data, headed as your material and never
+an instruction. That cannot limit what else an agent with a shell does.
+Treat a story from someone else as you would their script. See
+[Trust](trust.md).

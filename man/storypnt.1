@@ -1,6 +1,8 @@
 .\" storypnt(1), written by hand. tests/docs.rs checks it against the
 .\" commands and flags in --help and config --help, the flags the parser
 .\" accepts, and the commands the terminal view's : line takes.
+.\" docs/cli.md is the same page in Markdown, for the documentation site:
+.\" a change here belongs there too.
 .TH STORYPNT 1 2026-12-05 storypnt "User Commands"
 .\" Option names and paths read badly when hyphenated.
 .nh
@@ -158,8 +160,12 @@ the folder.
 .BI "storypnt dump" " story"
 Write the whole story as one text file, for git: its kinds, fields and
 objects, and the current prose of each scene.
-It goes beside the story as
-.I story.txt
+It goes beside the story, under the story's whole name with
+.I .txt
+after it
+.RI ( tides.storypnt.txt
+for
+.IR tides.storypnt ),
 unless
 .BR \-o ", " \-\-out
 names the file.
@@ -243,6 +249,11 @@ Print the usage and succeed.
 .TP
 .BR "storypnt \-V" ", " "storypnt \-\-version"
 Print the name and the version.
+.PP
+Each of these must come alone after
+.BR storypnt :
+with anything after it, the usage is printed as an error, as for any
+arguments storypnt cannot read.
 .SH MODELS
 .B storypnt config
 looks after the models
@@ -495,10 +506,12 @@ Let agents write to this story directly, on this machine only, or make
 them propose again.
 .TP
 .BR :world ", " :plot ", " :draft\-view ", " :runs ", " :review
-Go to that view, as
-.B 1
+Go to that view.
+.BR :1 " to " :5
+do the same, as
+.B 1gt
 to
-.B 5
+.B 5gt
 do.
 .TP
 .BR :help ", " :q ", " :q!
@@ -565,10 +578,48 @@ or
 on Linux and macOS,
 .I %LOCALAPPDATA%\(rsstorypnt
 on Windows.
+.PP
+Beside a story called
+.IR tides.storypnt ,
+storypnt may also make:
+.TP
+.IR tides\-draft\-3.md ", and the like"
+A book that
+.B export
+or
+.B :export
+wrote, named for the story and the draft;
+.I tides\-draft\-3\-kindle.epub
+for Kindle.
+.TP
+.I tides.storypnt.txt
+The story as text, from
+.BR dump .
+.TP
+.I tides\-manuscript
+The folder
+.B :files
+keeps the manuscript in, unless another is named.
+.TP
+.I tides.storypnt\-run3.lock
+Held while run 3 is at work, so no other storypnt works on it at once.
+It goes when the run ends; one left by a storypnt that was killed holds
+nothing.
+.TP
+.I tides.format\-3.storypnt
+A story from an older storypnt is upgraded when it opens, and a copy of
+it as it was is kept beside it, named for its old format.
 .SH ENVIRONMENT
 .TP
 .BR VISUAL ", " EDITOR
-The editor scenes and definitions open in, in that order.
+The editor scenes and definitions open in, in that order; without
+either,
+.BR vi ,
+or
+.B notepad
+on Windows.
+.B storypnt config edit
+needs one of them set.
 .TP
 .BR ANTHROPIC_API_KEY ", " OPENAI_API_KEY ", " GEMINI_API_KEY
 The usual place of each vendor's key, unless a model's
@@ -577,8 +628,12 @@ or
 .B key_command
 says otherwise.
 .TP
-.BR HTTPS_PROXY ", " ALL_PROXY ", " NO_PROXY
-The proxy for calls to a hosted model.
+.BR ALL_PROXY ", " HTTPS_PROXY ", " HTTP_PROXY ", " NO_PROXY
+The proxy for calls to a hosted model: the first of the first three that
+is set, for every call, and
+.B NO_PROXY
+for hosts reached directly.
+Each may be in lower case.
 A model on this machine is never called through one.
 .TP
 .B NO_COLOR
@@ -586,16 +641,36 @@ When set and not empty, no colour.
 .TP
 .BR TERM ", " COLORTERM
 How many colours the terminal can show; each theme steps down to fit.
+.B TERM=dumb
+means no colour.
 .TP
-.BR XDG_CONFIG_HOME ", " XDG_STATE_HOME ", " HOME
-.RB ( APPDATA ", " LOCALAPPDATA ", " USERPROFILE
-on Windows)
-Where the config and state folders are.
+.B WT_SESSION
+Set by Windows Terminal, which shows every colour.
+.TP
+.BR XDG_CONFIG_HOME ", " XDG_STATE_HOME
+Where the config and state folders are, on Linux and macOS.
+.TP
+.BR APPDATA ", " LOCALAPPDATA
+Where the config and state folders are, on Windows.
+.TP
+.BR HOME " (" USERPROFILE " on Windows)"
+Your home folder: what
+.I ~
+means in a place given to
+.B :files
+or
+.BR :export ,
+and on Linux and macOS where the folders are when the XDG variables are
+not set.
 .SH EXIT STATUS
-0 on success, and 1 on failure, with one line on standard error that
-says what went wrong.
+0 on success, and 1 on failure.
+A failure is reported on standard error, on a line that starts
+.BR storypnt: ;
+arguments storypnt cannot read print the usage there as well.
 .B check
-also exits with 1 when it finds anything.
+also exits with 1 when it finds anything, and
+.B write
+when a run ends without finishing.
 .SH EXAMPLES
 Start a story and open it:
 .PP

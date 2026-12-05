@@ -329,9 +329,10 @@ This project follows [Semantic Versioning](https://semver.org/).
   left. Every version is listed with its writer and date, and a model's
   with its tokens and cost. `storypnt authorship STORY scene NAME` and
   `:authorship scene` give one scene.
-- Markdown's metadata block, which Pandoc reads, and HTML's head carry the
-  publishing sheet's details: subtitle, author, publisher, rights,
-  description, series, categories and keywords.
+- Markdown's metadata block, which Pandoc reads, carries the publishing
+  sheet's details: subtitle, author, publisher, rights, description,
+  series, categories and keywords. HTML's head carries the author, the
+  description and the keywords.
 - A man page, `man storypnt`, for every command and flag, the `:` line,
   the files storypnt keeps and the environment it reads. A test fails when
   a command or a flag is missing from it, or when it names a flag storypnt
@@ -343,6 +344,14 @@ This project follows [Semantic Versioning](https://semver.org/).
   page, and comes with SHA-256 checksums and a provenance attestation. The
   Windows programs are signed once a signing account is set up, and a
   final release cannot be published without it.
+- Documentation, as Markdown pages in `docs/`: installing storypnt, a
+  first story from an empty file to an ebook, writing, books, models,
+  agents, every key, the command line (the man page again, for the web),
+  colours, the story file's format for programs that read one, and what
+  storypnt promises about your work, your money and your keys, and what it
+  cannot. A test checks that every link and anchor in them leads
+  somewhere, and keeps them to what a documentation site can show.
+  The README and the first page show the World, Plot and Draft views.
 
 ### Changed
 
@@ -353,8 +362,6 @@ This project follows [Semantic Versioning](https://semver.org/).
   terminals drop a copy without a word.
 - A change another program makes to the story shows within a second, with
   no key pressed.
-- A part's sentence and paragraph targets reach the briefs of its scenes;
-  before, only the scene's, its chapter's and the book's did.
 - The list of a scene's versions names the agent or model that wrote each,
   not only that one did.
 - A brief gives a fact's notes wherever the fact is in play, not only its
@@ -412,6 +419,14 @@ This project follows [Semantic Versioning](https://semver.org/).
 - Undoing `dd` in the Plot lets go of what was cut. `G`, `gg` and `/` move
   through the impacts pane when it has the focus. On a narrow screen the
   Plot leaves out the dial columns that do not fit.
+- The checks of a draft that read its prose as English run when the
+  spelling is a tag such as en-GB, as they do for English in words.
+  Norwegian books get Norwegian quotes.
+- In the Plot, a name that starts with an article is shortened to the
+  word after it, so `The Meridian` and `The inspection` no longer both
+  head a lane or a fortune line as `The`.
+- `?` in the Plot says that Shift-Tab goes back a column, and in Draft
+  that `y` copies whatever the right pane shows.
 - A search pasted into `/` goes to its match, and keys typed together with
   `y` are no longer lost.
 - A lock now covers what belongs to the locked object: an event's impacts

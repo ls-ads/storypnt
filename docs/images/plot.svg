@@ -1,0 +1,146 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 901.6 568.0" width="902" height="568" font-family="&#x27;Cascadia Mono&#x27;, &#x27;SF Mono&#x27;, Menlo, Consolas, &#x27;DejaVu Sans Mono&#x27;, &#x27;Liberation Mono&#x27;, monospace" font-size="14" xml:space="preserve" style="white-space:pre">
+<title>storypnt&#x27;s Plot view: nine events in three chapters, with arcs as lanes and magnitude and tension as dials, and the impacts of the event under the cursor below</title>
+<rect width="901.6" height="568.0" rx="8" fill="#1e1e2e"/>
+<rect x="89.6" y="14.0" width="67.2" height="18.0" fill="#cba6f7"/>
+<rect x="22.4" y="176.0" width="856.8" height="18.0" fill="#585b70"/>
+<rect x="635.6" y="86.0" width="25.2" height="18.0" fill="#cba6f7"/>
+<rect x="660.8" y="86.0" width="58.8" height="18.0" fill="#585b70" fill-opacity="0.25"/>
+<rect x="728.0" y="97.2" width="8.4" height="6.8" fill="#fab387"/>
+<rect x="635.6" y="104.0" width="33.6" height="18.0" fill="#cba6f7"/>
+<rect x="669.2" y="104.0" width="50.4" height="18.0" fill="#585b70" fill-opacity="0.25"/>
+<rect x="728.0" y="110.8" width="8.4" height="11.2" fill="#fab387"/>
+<rect x="635.6" y="122.0" width="16.8" height="18.0" fill="#cba6f7"/>
+<rect x="652.4" y="122.0" width="67.2" height="18.0" fill="#585b70" fill-opacity="0.25"/>
+<rect x="728.0" y="133.2" width="8.4" height="6.8" fill="#fab387"/>
+<rect x="635.6" y="158.0" width="50.4" height="18.0" fill="#cba6f7"/>
+<rect x="686.0" y="158.0" width="33.6" height="18.0" fill="#585b70" fill-opacity="0.25"/>
+<rect x="728.0" y="164.8" width="8.4" height="11.2" fill="#fab387"/>
+<rect x="635.6" y="176.0" width="42.0" height="18.0" fill="#cba6f7"/>
+<rect x="677.6" y="176.0" width="42.0" height="18.0" fill="#585b70" fill-opacity="0.25"/>
+<rect x="728.0" y="180.5" width="8.4" height="13.5" fill="#fab387"/>
+<rect x="635.6" y="212.0" width="58.8" height="18.0" fill="#cba6f7"/>
+<rect x="694.4" y="212.0" width="25.2" height="18.0" fill="#585b70" fill-opacity="0.25"/>
+<rect x="728.0" y="214.2" width="8.4" height="15.8" fill="#fab387"/>
+<rect x="635.6" y="230.0" width="50.4" height="18.0" fill="#cba6f7"/>
+<rect x="686.0" y="230.0" width="33.6" height="18.0" fill="#585b70" fill-opacity="0.25"/>
+<rect x="728.0" y="232.2" width="8.4" height="15.8" fill="#fab387"/>
+<rect x="635.6" y="248.0" width="33.6" height="18.0" fill="#cba6f7"/>
+<rect x="669.2" y="248.0" width="50.4" height="18.0" fill="#585b70" fill-opacity="0.25"/>
+<rect x="728.0" y="254.8" width="8.4" height="11.2" fill="#fab387"/>
+<rect x="635.6" y="266.0" width="42.0" height="18.0" fill="#cba6f7"/>
+<rect x="677.6" y="266.0" width="42.0" height="18.0" fill="#585b70" fill-opacity="0.25"/>
+<rect x="728.0" y="277.2" width="8.4" height="6.8" fill="#fab387"/>
+<rect x="148.4" y="464.0" width="33.6" height="18.0" fill="#cba6f7"/>
+<rect x="182.0" y="479.8" width="8.4" height="2.2" fill="#fab387"/>
+<rect x="190.4" y="479.8" width="33.6" height="2.2" fill="#cba6f7"/>
+<rect x="299.6" y="479.8" width="33.6" height="2.2" fill="#cba6f7"/>
+<rect x="333.2" y="464.0" width="8.4" height="18.0" fill="#fab387"/>
+<rect x="341.6" y="464.0" width="33.6" height="18.0" fill="#cba6f7"/>
+<rect x="492.8" y="464.0" width="33.6" height="18.0" fill="#cba6f7"/>
+<rect x="526.4" y="479.8" width="8.4" height="2.2" fill="#fab387"/>
+<rect x="534.8" y="479.8" width="33.6" height="2.2" fill="#cba6f7"/>
+<rect x="669.2" y="464.0" width="33.6" height="18.0" fill="#cba6f7"/>
+<rect x="702.8" y="464.0" width="8.4" height="18.0" fill="#fab387"/>
+<rect x="711.2" y="479.8" width="33.6" height="2.2" fill="#cba6f7"/>
+<path d="M18.2 41.0H22.4M18.2 41.0V50.0M299.6 41.0H303.8M303.8 41.0H308.0M308.0 41.0H312.2M312.2 41.0H316.4M316.4 41.0H320.6M320.6 41.0H324.8M324.8 41.0H329.0M329.0 41.0H333.2M333.2 41.0H337.4M337.4 41.0H341.6M341.6 41.0H345.8M345.8 41.0H350.0M350.0 41.0H354.2M354.2 41.0H358.4M358.4 41.0H362.6M362.6 41.0H366.8M366.8 41.0H371.0M371.0 41.0H375.2M375.2 41.0H379.4M379.4 41.0H383.6M383.6 41.0H387.8M387.8 41.0H392.0M392.0 41.0H396.2M396.2 41.0H400.4M400.4 41.0H404.6M404.6 41.0H408.8M408.8 41.0H413.0M413.0 41.0H417.2M417.2 41.0H421.4M421.4 41.0H425.6M425.6 41.0H429.8M429.8 41.0H434.0M434.0 41.0H438.2M438.2 41.0H442.4M442.4 41.0H446.6M446.6 41.0H450.8M450.8 41.0H455.0M455.0 41.0H459.2M459.2 41.0H463.4M463.4 41.0H467.6M467.6 41.0H471.8M471.8 41.0H476.0M476.0 41.0H480.2M480.2 41.0H484.4M484.4 41.0H488.6M488.6 41.0H492.8M492.8 41.0H497.0M497.0 41.0H501.2M501.2 41.0H505.4M505.4 41.0H509.6M509.6 41.0H513.8M513.8 41.0H518.0M518.0 41.0H522.2M522.2 41.0H526.4M526.4 41.0H530.6M530.6 41.0H534.8M534.8 41.0H539.0M539.0 41.0H543.2M543.2 41.0H547.4M547.4 41.0H551.6M551.6 41.0H555.8M555.8 41.0H560.0M560.0 41.0H564.2M564.2 41.0H568.4M568.4 41.0H572.6M572.6 41.0H576.8M576.8 41.0H581.0M581.0 41.0H585.2M585.2 41.0H589.4M589.4 41.0H593.6M593.6 41.0H597.8M597.8 41.0H602.0M602.0 41.0H606.2M606.2 41.0H610.4M610.4 41.0H614.6M614.6 41.0H618.8M618.8 41.0H623.0M623.0 41.0H627.2M627.2 41.0H631.4M631.4 41.0H635.6M635.6 41.0H639.8M639.8 41.0H644.0M644.0 41.0H648.2M648.2 41.0H652.4M652.4 41.0H656.6M656.6 41.0H660.8M660.8 41.0H665.0M665.0 41.0H669.2M669.2 41.0H673.4M673.4 41.0H677.6M677.6 41.0H681.8M681.8 41.0H686.0M686.0 41.0H690.2M690.2 41.0H694.4M694.4 41.0H698.6M698.6 41.0H702.8M702.8 41.0H707.0M707.0 41.0H711.2M711.2 41.0H715.4M715.4 41.0H719.6M719.6 41.0H723.8M723.8 41.0H728.0M728.0 41.0H732.2M732.2 41.0H736.4M736.4 41.0H740.6M740.6 41.0H744.8M744.8 41.0H749.0M749.0 41.0H753.2M753.2 41.0H757.4M757.4 41.0H761.6M761.6 41.0H765.8M765.8 41.0H770.0M770.0 41.0H774.2M774.2 41.0H778.4M778.4 41.0H782.6M782.6 41.0H786.8M786.8 41.0H791.0M791.0 41.0H795.2M795.2 41.0H799.4M799.4 41.0H803.6M803.6 41.0H807.8M807.8 41.0H812.0M812.0 41.0H816.2M816.2 41.0H820.4M820.4 41.0H824.6M824.6 41.0H828.8M828.8 41.0H833.0M833.0 41.0H837.2M837.2 41.0H841.4M841.4 41.0H845.6M845.6 41.0H849.8M849.8 41.0H854.0M854.0 41.0H858.2M858.2 41.0H862.4M862.4 41.0H866.6M866.6 41.0H870.8M870.8 41.0H875.0M875.0 41.0H879.2M879.2 41.0H883.4M883.4 41.0V50.0M883.4 50.0V59.0M883.4 59.0V68.0M883.4 68.0V77.0M883.4 77.0V86.0M883.4 86.0V95.0M883.4 95.0V104.0M883.4 104.0V113.0M883.4 113.0V122.0M883.4 122.0V131.0M883.4 131.0V140.0M883.4 140.0V149.0M883.4 149.0V158.0M883.4 158.0V167.0M883.4 167.0V176.0M883.4 176.0V185.0M883.4 185.0V194.0M883.4 194.0V203.0M883.4 203.0V212.0M883.4 212.0V221.0M883.4 221.0V230.0M883.4 230.0V239.0M883.4 239.0V248.0M883.4 248.0V257.0M883.4 257.0V266.0M883.4 266.0V275.0M883.4 275.0V284.0M883.4 284.0V293.0M883.4 293.0V302.0M883.4 302.0V311.0M883.4 311.0V320.0M883.4 320.0V329.0M883.4 329.0V338.0M883.4 338.0V347.0M883.4 347.0V356.0M883.4 356.0V365.0M883.4 365.0V374.0" stroke="#cba6f7" stroke-width="1.2" fill="none"/>
+<path d="M18.2 50.0V59.0M18.2 59.0V68.0M18.2 68.0V77.0M18.2 77.0V86.0M18.2 86.0V95.0M18.2 95.0V104.0M18.2 104.0V113.0M18.2 113.0V122.0M18.2 122.0V131.0M18.2 131.0V140.0M18.2 140.0V149.0M18.2 149.0V158.0M18.2 158.0V167.0M18.2 167.0V176.0M18.2 176.0V185.0M18.2 185.0V194.0M18.2 194.0V203.0M18.2 203.0V212.0M18.2 212.0V221.0M18.2 221.0V230.0M18.2 230.0V239.0M18.2 239.0V248.0M18.2 248.0V257.0M18.2 257.0V266.0M18.2 266.0V275.0M18.2 275.0V284.0M18.2 284.0V293.0M18.2 293.0V302.0M18.2 302.0V311.0M18.2 311.0V320.0M18.2 320.0V329.0M18.2 329.0V338.0M18.2 338.0V347.0M18.2 347.0V356.0M18.2 356.0V365.0M18.2 365.0V374.0M18.2 383.0H22.4M18.2 374.0V383.0M22.4 383.0H26.6M26.6 383.0H30.8M30.8 383.0H35.0M35.0 383.0H39.2M39.2 383.0H43.4M43.4 383.0H47.6M47.6 383.0H51.8M51.8 383.0H56.0M56.0 383.0H60.2M60.2 383.0H64.4M64.4 383.0H68.6M68.6 383.0H72.8M72.8 383.0H77.0M77.0 383.0H81.2M81.2 383.0H85.4M85.4 383.0H89.6M89.6 383.0H93.8M93.8 383.0H98.0M98.0 383.0H102.2M102.2 383.0H106.4M106.4 383.0H110.6M110.6 383.0H114.8M114.8 383.0H119.0M119.0 383.0H123.2M123.2 383.0H127.4M127.4 383.0H131.6M131.6 383.0H135.8M135.8 383.0H140.0M140.0 383.0H144.2M144.2 383.0H148.4M148.4 383.0H152.6M152.6 383.0H156.8M156.8 383.0H161.0M161.0 383.0H165.2M165.2 383.0H169.4M169.4 383.0H173.6M173.6 383.0H177.8M177.8 383.0H182.0M182.0 383.0H186.2M186.2 383.0H190.4M190.4 383.0H194.6M194.6 383.0H198.8M198.8 383.0H203.0M203.0 383.0H207.2M207.2 383.0H211.4M211.4 383.0H215.6M215.6 383.0H219.8M219.8 383.0H224.0M224.0 383.0H228.2M228.2 383.0H232.4M232.4 383.0H236.6M236.6 383.0H240.8M240.8 383.0H245.0M245.0 383.0H249.2M249.2 383.0H253.4M253.4 383.0H257.6M257.6 383.0H261.8M261.8 383.0H266.0M266.0 383.0H270.2M270.2 383.0H274.4M274.4 383.0H278.6M278.6 383.0H282.8M282.8 383.0H287.0M287.0 383.0H291.2M291.2 383.0H295.4M295.4 383.0H299.6M299.6 383.0H303.8M303.8 383.0H308.0M308.0 383.0H312.2M312.2 383.0H316.4M316.4 383.0H320.6M320.6 383.0H324.8M324.8 383.0H329.0M329.0 383.0H333.2M333.2 383.0H337.4M337.4 383.0H341.6M341.6 383.0H345.8M345.8 383.0H350.0M350.0 383.0H354.2M354.2 383.0H358.4M358.4 383.0H362.6M362.6 383.0H366.8M366.8 383.0H371.0M371.0 383.0H375.2M375.2 383.0H379.4M379.4 383.0H383.6M383.6 383.0H387.8M387.8 383.0H392.0M392.0 383.0H396.2M396.2 383.0H400.4M400.4 383.0H404.6M404.6 383.0H408.8M408.8 383.0H413.0M413.0 383.0H417.2M417.2 383.0H421.4M421.4 383.0H425.6M425.6 383.0H429.8M429.8 383.0H434.0M434.0 383.0H438.2M438.2 383.0H442.4M442.4 383.0H446.6M446.6 383.0H450.8M450.8 383.0H455.0M455.0 383.0H459.2M459.2 383.0H463.4M463.4 383.0H467.6M467.6 383.0H471.8M471.8 383.0H476.0M476.0 383.0H480.2M480.2 383.0H484.4M484.4 383.0H488.6M488.6 383.0H492.8M492.8 383.0H497.0M497.0 383.0H501.2M501.2 383.0H505.4M505.4 383.0H509.6M509.6 383.0H513.8M513.8 383.0H518.0M518.0 383.0H522.2M522.2 383.0H526.4M526.4 383.0H530.6M530.6 383.0H534.8M534.8 383.0H539.0M539.0 383.0H543.2M543.2 383.0H547.4M547.4 383.0H551.6M551.6 383.0H555.8M555.8 383.0H560.0M560.0 383.0H564.2M564.2 383.0H568.4M568.4 383.0H572.6M572.6 383.0H576.8M576.8 383.0H581.0M581.0 383.0H585.2M585.2 383.0H589.4M589.4 383.0H593.6M593.6 383.0H597.8M597.8 383.0H602.0M602.0 383.0H606.2M606.2 383.0H610.4M610.4 383.0H614.6M614.6 383.0H618.8M618.8 383.0H623.0M623.0 383.0H627.2M627.2 383.0H631.4M631.4 383.0H635.6M635.6 383.0H639.8M639.8 383.0H644.0M644.0 383.0H648.2M648.2 383.0H652.4M652.4 383.0H656.6M656.6 383.0H660.8M660.8 383.0H665.0M665.0 383.0H669.2M669.2 383.0H673.4M673.4 383.0H677.6M677.6 383.0H681.8M681.8 383.0H686.0M686.0 383.0H690.2M690.2 383.0H694.4M694.4 383.0H698.6M698.6 383.0H702.8M702.8 383.0H707.0M707.0 383.0H711.2M711.2 383.0H715.4M715.4 383.0H719.6M719.6 383.0H723.8M723.8 383.0H728.0M728.0 383.0H732.2M732.2 383.0H736.4M736.4 383.0H740.6M740.6 383.0H744.8M744.8 383.0H749.0M749.0 383.0H753.2M753.2 383.0H757.4M757.4 383.0H761.6M761.6 383.0H765.8M765.8 383.0H770.0M770.0 383.0H774.2M774.2 383.0H778.4M778.4 383.0H782.6M782.6 383.0H786.8M786.8 383.0H791.0M791.0 383.0H795.2M795.2 383.0H799.4M799.4 383.0H803.6M803.6 383.0H807.8M807.8 383.0H812.0M812.0 383.0H816.2M816.2 383.0H820.4M820.4 383.0H824.6M824.6 383.0H828.8M828.8 383.0H833.0M833.0 383.0H837.2M837.2 383.0H841.4M841.4 383.0H845.6M845.6 383.0H849.8M849.8 383.0H854.0M854.0 383.0H858.2M858.2 383.0H862.4M862.4 383.0H866.6M866.6 383.0H870.8M870.8 383.0H875.0M875.0 383.0H879.2M879.2 383.0H883.4M883.4 374.0V383.0M18.2 410.0V419.0M18.2 419.0V428.0M18.2 428.0V437.0M18.2 437.0V446.0M18.2 446.0V455.0M18.2 455.0V464.0M18.2 464.0V473.0M18.2 473.0V482.0M18.2 482.0V491.0M18.2 491.0V500.0M18.2 500.0V509.0M18.2 509.0V518.0M18.2 527.0H22.4M18.2 518.0V527.0M22.4 527.0H26.6M26.6 527.0H30.8M30.8 527.0H35.0M35.0 527.0H39.2M39.2 527.0H43.4M43.4 527.0H47.6M47.6 527.0H51.8M51.8 527.0H56.0M56.0 527.0H60.2M60.2 527.0H64.4M64.4 527.0H68.6M68.6 527.0H72.8M72.8 527.0H77.0M77.0 527.0H81.2M81.2 527.0H85.4M85.4 527.0H89.6M89.6 527.0H93.8M93.8 527.0H98.0M98.0 527.0H102.2M102.2 527.0H106.4M106.4 527.0H110.6M110.6 527.0H114.8M114.8 527.0H119.0M119.0 527.0H123.2M123.2 527.0H127.4M127.4 527.0H131.6M131.6 527.0H135.8M135.8 527.0H140.0M140.0 527.0H144.2M144.2 527.0H148.4M148.4 527.0H152.6M152.6 527.0H156.8M156.8 527.0H161.0M161.0 527.0H165.2M165.2 527.0H169.4M169.4 527.0H173.6M173.6 527.0H177.8M177.8 527.0H182.0M182.0 527.0H186.2M186.2 527.0H190.4M190.4 527.0H194.6M194.6 527.0H198.8M198.8 527.0H203.0M203.0 527.0H207.2M207.2 527.0H211.4M211.4 527.0H215.6M215.6 527.0H219.8M219.8 527.0H224.0M224.0 527.0H228.2M228.2 527.0H232.4M232.4 527.0H236.6M236.6 527.0H240.8M240.8 527.0H245.0M245.0 527.0H249.2M249.2 527.0H253.4M253.4 527.0H257.6M257.6 527.0H261.8M261.8 527.0H266.0M266.0 527.0H270.2M270.2 527.0H274.4M274.4 527.0H278.6M278.6 527.0H282.8M282.8 527.0H287.0M287.0 527.0H291.2M291.2 527.0H295.4M295.4 527.0H299.6M299.6 527.0H303.8M303.8 527.0H308.0M308.0 527.0H312.2M312.2 527.0H316.4M316.4 527.0H320.6M320.6 527.0H324.8M324.8 527.0H329.0M329.0 527.0H333.2M333.2 527.0H337.4M337.4 527.0H341.6M341.6 527.0H345.8M345.8 527.0H350.0M350.0 527.0H354.2M354.2 527.0H358.4M358.4 527.0H362.6M362.6 527.0H366.8M366.8 527.0H371.0M371.0 527.0H375.2M375.2 527.0H379.4M379.4 527.0H383.6M383.6 527.0H387.8M387.8 527.0H392.0M392.0 527.0H396.2M396.2 527.0H400.4M400.4 527.0H404.6M404.6 527.0H408.8M408.8 527.0H413.0M413.0 527.0H417.2M417.2 527.0H421.4M421.4 527.0H425.6M425.6 527.0H429.8M429.8 527.0H434.0M434.0 527.0H438.2M438.2 527.0H442.4M442.4 527.0H446.6M446.6 527.0H450.8M450.8 527.0H455.0M455.0 527.0H459.2M459.2 527.0H463.4M463.4 527.0H467.6M467.6 527.0H471.8M471.8 527.0H476.0M476.0 527.0H480.2M480.2 527.0H484.4M484.4 527.0H488.6M488.6 527.0H492.8M492.8 527.0H497.0M497.0 527.0H501.2M501.2 527.0H505.4M505.4 527.0H509.6M509.6 527.0H513.8M513.8 527.0H518.0M518.0 527.0H522.2M522.2 527.0H526.4M526.4 527.0H530.6M530.6 527.0H534.8M534.8 527.0H539.0M539.0 527.0H543.2M543.2 527.0H547.4M547.4 527.0H551.6M551.6 527.0H555.8M555.8 527.0H560.0M560.0 527.0H564.2M564.2 527.0H568.4M568.4 527.0H572.6M572.6 527.0H576.8M576.8 527.0H581.0M581.0 527.0H585.2M585.2 527.0H589.4M589.4 527.0H593.6M593.6 527.0H597.8M597.8 527.0H602.0M602.0 527.0H606.2M606.2 527.0H610.4M610.4 527.0H614.6M614.6 527.0H618.8M618.8 527.0H623.0M623.0 527.0H627.2M627.2 527.0H631.4M631.4 527.0H635.6M635.6 527.0H639.8M639.8 527.0H644.0M644.0 527.0H648.2M648.2 527.0H652.4M652.4 527.0H656.6M656.6 527.0H660.8M660.8 527.0H665.0M665.0 527.0H669.2M669.2 527.0H673.4M673.4 527.0H677.6M677.6 527.0H681.8M681.8 527.0H686.0M686.0 527.0H690.2M690.2 527.0H694.4M694.4 527.0H698.6M698.6 527.0H702.8M702.8 527.0H707.0M707.0 527.0H711.2M711.2 527.0H715.4M715.4 527.0H719.6M719.6 527.0H723.8M723.8 527.0H728.0M728.0 527.0H732.2M732.2 527.0H736.4M736.4 527.0H740.6M740.6 527.0H744.8M744.8 527.0H749.0M749.0 527.0H753.2M753.2 527.0H757.4M757.4 527.0H761.6M761.6 527.0H765.8M765.8 527.0H770.0M770.0 527.0H774.2M774.2 527.0H778.4M778.4 527.0H782.6M782.6 527.0H786.8M786.8 527.0H791.0M791.0 527.0H795.2M795.2 527.0H799.4M799.4 527.0H803.6M803.6 527.0H807.8M807.8 527.0H812.0M812.0 527.0H816.2M816.2 527.0H820.4M820.4 527.0H824.6M824.6 527.0H828.8M828.8 527.0H833.0M833.0 527.0H837.2M837.2 527.0H841.4M841.4 527.0H845.6M845.6 527.0H849.8M849.8 527.0H854.0M854.0 527.0H858.2M858.2 527.0H862.4M862.4 527.0H866.6M866.6 527.0H870.8M870.8 527.0H875.0M875.0 527.0H879.2M879.2 527.0H883.4M883.4 518.0V527.0" stroke="#cdd6f4" stroke-width="1.2" fill="none"/>
+<path d="M522.2 122.0V131.0M522.2 131.0V140.0M564.2 158.0V167.0M564.2 167.0V176.0M606.2 212.0V221.0M606.2 221.0V230.0M522.2 230.0V239.0M522.2 239.0V248.0M606.2 230.0V239.0M606.2 239.0V248.0M522.2 248.0V257.0M522.2 257.0V266.0M564.2 248.0V257.0M564.2 257.0V266.0M606.2 248.0V257.0M606.2 257.0V266.0M18.2 401.0H22.4M18.2 401.0V410.0M375.2 401.0H379.4M379.4 401.0H383.6M383.6 401.0H387.8M387.8 401.0H392.0M392.0 401.0H396.2M396.2 401.0H400.4M400.4 401.0H404.6M404.6 401.0H408.8M408.8 401.0H413.0M413.0 401.0H417.2M417.2 401.0H421.4M421.4 401.0H425.6M425.6 401.0H429.8M429.8 401.0H434.0M434.0 401.0H438.2M438.2 401.0H442.4M442.4 401.0H446.6M446.6 401.0H450.8M450.8 401.0H455.0M455.0 401.0H459.2M459.2 401.0H463.4M463.4 401.0H467.6M467.6 401.0H471.8M471.8 401.0H476.0M476.0 401.0H480.2M480.2 401.0H484.4M484.4 401.0H488.6M488.6 401.0H492.8M492.8 401.0H497.0M497.0 401.0H501.2M501.2 401.0H505.4M505.4 401.0H509.6M509.6 401.0H513.8M513.8 401.0H518.0M518.0 401.0H522.2M522.2 401.0H526.4M526.4 401.0H530.6M530.6 401.0H534.8M534.8 401.0H539.0M539.0 401.0H543.2M543.2 401.0H547.4M547.4 401.0H551.6M551.6 401.0H555.8M555.8 401.0H560.0M560.0 401.0H564.2M564.2 401.0H568.4M568.4 401.0H572.6M572.6 401.0H576.8M576.8 401.0H581.0M581.0 401.0H585.2M585.2 401.0H589.4M589.4 401.0H593.6M593.6 401.0H597.8M597.8 401.0H602.0M602.0 401.0H606.2M606.2 401.0H610.4M610.4 401.0H614.6M614.6 401.0H618.8M618.8 401.0H623.0M623.0 401.0H627.2M627.2 401.0H631.4M631.4 401.0H635.6M635.6 401.0H639.8M639.8 401.0H644.0M644.0 401.0H648.2M648.2 401.0H652.4M652.4 401.0H656.6M656.6 401.0H660.8M660.8 401.0H665.0M665.0 401.0H669.2M669.2 401.0H673.4M673.4 401.0H677.6M677.6 401.0H681.8M681.8 401.0H686.0M686.0 401.0H690.2M690.2 401.0H694.4M694.4 401.0H698.6M698.6 401.0H702.8M702.8 401.0H707.0M707.0 401.0H711.2M711.2 401.0H715.4M715.4 401.0H719.6M719.6 401.0H723.8M723.8 401.0H728.0M728.0 401.0H732.2M732.2 401.0H736.4M736.4 401.0H740.6M740.6 401.0H744.8M744.8 401.0H749.0M749.0 401.0H753.2M753.2 401.0H757.4M757.4 401.0H761.6M761.6 401.0H765.8M765.8 401.0H770.0M770.0 401.0H774.2M774.2 401.0H778.4M778.4 401.0H782.6M782.6 401.0H786.8M786.8 401.0H791.0M791.0 401.0H795.2M795.2 401.0H799.4M799.4 401.0H803.6M803.6 401.0H807.8M807.8 401.0H812.0M812.0 401.0H816.2M816.2 401.0H820.4M820.4 401.0H824.6M824.6 401.0H828.8M828.8 401.0H833.0M833.0 401.0H837.2M837.2 401.0H841.4M841.4 401.0H845.6M845.6 401.0H849.8M849.8 401.0H854.0M854.0 401.0H858.2M858.2 401.0H862.4M862.4 401.0H866.6M866.6 401.0H870.8M870.8 401.0H875.0M875.0 401.0H879.2M879.2 401.0H883.4M883.4 401.0V410.0M883.4 410.0V419.0M883.4 419.0V428.0M883.4 428.0V437.0M883.4 437.0V446.0M883.4 446.0V455.0M883.4 455.0V464.0M883.4 464.0V473.0M883.4 473.0V482.0M883.4 482.0V491.0M883.4 491.0V500.0M883.4 500.0V509.0M883.4 509.0V518.0" stroke="#585b70" stroke-width="1.2" fill="none"/>
+<text x="22.4" y="27.0" textLength="58.8" lengthAdjust="spacingAndGlyphs" fill="#6c7086">1 World</text>
+<text x="98.0" y="27.0" textLength="50.4" lengthAdjust="spacingAndGlyphs" fill="#11111b" font-weight="bold">2 Plot</text>
+<text x="165.2" y="27.0" textLength="201.6" lengthAdjust="spacingAndGlyphs" fill="#6c7086">3 Draft  4 Run  5 Review</text>
+<text x="786.8" y="27.0" textLength="92.4" lengthAdjust="spacingAndGlyphs" fill="#a6adc8">night-ferry</text>
+<text x="30.8" y="45.0" textLength="33.6" lengthAdjust="spacingAndGlyphs" fill="#cba6f7">plot</text>
+<text x="77.0" y="45.0" text-anchor="middle" fill="#cba6f7">·</text>
+<text x="89.6" y="45.0" textLength="109.2" lengthAdjust="spacingAndGlyphs" fill="#cba6f7">telling order</text>
+<text x="211.4" y="45.0" text-anchor="middle" fill="#cba6f7">·</text>
+<text x="224.0" y="45.0" textLength="67.2" lengthAdjust="spacingAndGlyphs" fill="#cba6f7">9 events</text>
+<text x="30.8" y="63.0" textLength="67.2" lengthAdjust="spacingAndGlyphs" fill="#6c7086">#  event</text>
+<text x="509.6" y="63.0" textLength="33.6" lengthAdjust="spacingAndGlyphs" fill="#cba6f7" font-weight="bold">ines</text>
+<path d="M509.6 65.5H543.2" stroke="#cba6f7" stroke-width="1"/>
+<text x="551.6" y="63.0" textLength="25.2" lengthAdjust="spacingAndGlyphs" fill="#6c7086">tom</text>
+<text x="581.0" y="63.0" text-anchor="middle" fill="#6c7086">…</text>
+<text x="593.6" y="63.0" textLength="25.2" lengthAdjust="spacingAndGlyphs" fill="#6c7086">ins</text>
+<text x="623.0" y="63.0" text-anchor="middle" fill="#6c7086">…</text>
+<text x="635.6" y="63.0" textLength="235.2" lengthAdjust="spacingAndGlyphs" fill="#6c7086">magnitude  tension technique</text>
+<text x="35.0" y="81.0" text-anchor="middle" fill="#6c7086">▾</text>
+<text x="47.6" y="81.0" textLength="50.4" lengthAdjust="spacingAndGlyphs" fill="#cdd6f4" font-weight="bold">1  Fog</text>
+<text x="114.8" y="81.0" textLength="67.2" lengthAdjust="spacingAndGlyphs" fill="#6c7086">3 events</text>
+<text x="30.8" y="99.0" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#6c7086">1</text>
+<text x="56.0" y="99.0" textLength="218.4" lengthAdjust="spacingAndGlyphs" fill="#cdd6f4">The Meridian leaves in fog</text>
+<text x="522.2" y="99.0" text-anchor="middle" fill="#cba6f7">●</text>
+<text x="744.8" y="99.0" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#fab387">4</text>
+<text x="30.8" y="117.0" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#6c7086">2</text>
+<text x="56.0" y="117.0" textLength="310.8" lengthAdjust="spacingAndGlyphs" fill="#cdd6f4">Ines finds a stowaway in the lifeboat</text>
+<text x="522.2" y="117.0" text-anchor="middle" fill="#cba6f7">●</text>
+<text x="564.2" y="117.0" text-anchor="middle" fill="#cba6f7">●</text>
+<text x="744.8" y="117.0" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#fab387">6</text>
+<text x="30.8" y="135.0" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#6c7086">3</text>
+<text x="56.0" y="135.0" textLength="302.4" lengthAdjust="spacingAndGlyphs" fill="#cdd6f4">Tomas offers to work for his passage</text>
+<text x="564.2" y="135.0" text-anchor="middle" fill="#cba6f7">●</text>
+<text x="744.8" y="135.0" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#fab387">3</text>
+<text x="35.0" y="153.0" text-anchor="middle" fill="#6c7086">▾</text>
+<text x="47.6" y="153.0" textLength="134.4" lengthAdjust="spacingAndGlyphs" fill="#cdd6f4" font-weight="bold">2  The Inspector</text>
+<text x="198.8" y="153.0" textLength="67.2" lengthAdjust="spacingAndGlyphs" fill="#6c7086">2 events</text>
+<text x="30.8" y="171.0" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#6c7086">4</text>
+<text x="56.0" y="171.0" textLength="268.8" lengthAdjust="spacingAndGlyphs" fill="#cdd6f4">Voss boards at the midnight stop</text>
+<text x="522.2" y="171.0" text-anchor="middle" fill="#cba6f7">●</text>
+<text x="606.2" y="171.0" text-anchor="middle" fill="#cba6f7">●</text>
+<text x="744.8" y="171.0" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#fab387">7</text>
+<text x="30.8" y="189.0" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#6c7086">5</text>
+<text x="56.0" y="189.0" textLength="310.8" lengthAdjust="spacingAndGlyphs" fill="#cdd6f4">Ines lies to Voss about the crew list</text>
+<text x="509.6" y="189.0" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#cba6f7">[</text>
+<text x="522.2" y="189.0" text-anchor="middle" fill="#cba6f7" font-weight="bold">●</text>
+<text x="526.4" y="189.0" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#cba6f7">]</text>
+<text x="564.2" y="189.0" text-anchor="middle" fill="#cba6f7">●</text>
+<text x="606.2" y="189.0" text-anchor="middle" fill="#cba6f7">●</text>
+<text x="744.8" y="189.0" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#fab387">8</text>
+<text x="35.0" y="207.0" text-anchor="middle" fill="#6c7086">▾</text>
+<text x="47.6" y="207.0" textLength="126.0" lengthAdjust="spacingAndGlyphs" fill="#cdd6f4" font-weight="bold">3  Corran Point</text>
+<text x="190.4" y="207.0" textLength="67.2" lengthAdjust="spacingAndGlyphs" fill="#6c7086">4 events</text>
+<text x="30.8" y="225.0" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#6c7086">6</text>
+<text x="56.0" y="225.0" textLength="277.2" lengthAdjust="spacingAndGlyphs" fill="#cdd6f4">The engine fails off Corran Point</text>
+<text x="522.2" y="225.0" text-anchor="middle" fill="#cba6f7">●</text>
+<text x="564.2" y="225.0" text-anchor="middle" fill="#cba6f7">●</text>
+<text x="744.8" y="225.0" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#fab387">9</text>
+<text x="30.8" y="243.0" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#6c7086">7</text>
+<text x="56.0" y="243.0" textLength="302.4" lengthAdjust="spacingAndGlyphs" fill="#cdd6f4">Tomas climbs down to the engine room</text>
+<text x="564.2" y="243.0" text-anchor="middle" fill="#cba6f7">●</text>
+<text x="744.8" y="243.0" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#fab387">9</text>
+<text x="30.8" y="261.0" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#6c7086">8</text>
+<text x="56.0" y="261.0" textLength="193.2" lengthAdjust="spacingAndGlyphs" fill="#cdd6f4">Mae lights the old lamp</text>
+<text x="744.8" y="261.0" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#fab387">6</text>
+<text x="30.8" y="279.0" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#6c7086">9</text>
+<text x="56.0" y="279.0" textLength="235.2" lengthAdjust="spacingAndGlyphs" fill="#cdd6f4">The Meridian reaches harbour</text>
+<text x="522.2" y="279.0" text-anchor="middle" fill="#cba6f7">●</text>
+<text x="564.2" y="279.0" text-anchor="middle" fill="#cba6f7">●</text>
+<text x="606.2" y="279.0" text-anchor="middle" fill="#cba6f7">●</text>
+<text x="744.8" y="279.0" textLength="8.4" lengthAdjust="spacingAndGlyphs" fill="#fab387">3</text>
+<text x="30.8" y="405.0" textLength="336.0" lengthAdjust="spacingAndGlyphs" fill="#585b70">5  Ines lies to Voss about the crew list</text>
+<text x="30.8" y="423.0" textLength="58.8" lengthAdjust="spacingAndGlyphs" fill="#a6adc8">impacts</text>
+<text x="106.4" y="423.0" textLength="92.4" lengthAdjust="spacingAndGlyphs" fill="#cdd6f4">Ines Calder</text>
+<text x="219.8" y="423.0" text-anchor="middle" fill="#cdd6f4">−</text>
+<text x="224.0" y="423.0" textLength="436.8" lengthAdjust="spacingAndGlyphs" fill="#cdd6f4">2  she has lied to an inspector, and must keep it up</text>
+<text x="106.4" y="441.0" textLength="470.4" lengthAdjust="spacingAndGlyphs" fill="#cdd6f4">Tomas Wren  +2  kept off the crew list, and out of sight</text>
+<text x="106.4" y="459.0" textLength="117.6" lengthAdjust="spacingAndGlyphs" fill="#cdd6f4">The inspection</text>
+<text x="245.0" y="459.0" text-anchor="middle" fill="#cdd6f4">−</text>
+<text x="249.2" y="459.0" textLength="369.6" lengthAdjust="spacingAndGlyphs" fill="#cdd6f4">1  Voss marks the crossing for a second look</text>
+<text x="30.8" y="477.0" textLength="58.8" lengthAdjust="spacingAndGlyphs" fill="#a6adc8">fortune</text>
+<text x="106.4" y="477.0" textLength="33.6" lengthAdjust="spacingAndGlyphs" fill="#a6adc8">Ines</text>
+<text x="249.2" y="477.0" textLength="42.0" lengthAdjust="spacingAndGlyphs" fill="#a6adc8">Tomas</text>
+<text x="400.4" y="477.0" textLength="84.0" lengthAdjust="spacingAndGlyphs" fill="#a6adc8">inspection</text>
+<text x="593.6" y="477.0" textLength="67.2" lengthAdjust="spacingAndGlyphs" fill="#a6adc8">Meridian</text>
+<text x="30.8" y="495.0" textLength="33.6" lengthAdjust="spacingAndGlyphs" fill="#a6adc8">Ines</text>
+<text x="106.4" y="495.0" textLength="462.0" lengthAdjust="spacingAndGlyphs" fill="#6c7086">no impact changes a field of theirs yet: f on an impact</text>
+<text x="22.4" y="549.0" textLength="67.2" lengthAdjust="spacingAndGlyphs" fill="#6c7086">J K move</text>
+<text x="102.2" y="549.0" text-anchor="middle" fill="#6c7086">·</text>
+<text x="114.8" y="549.0" textLength="294.0" lengthAdjust="spacingAndGlyphs" fill="#6c7086">Space on or off Ines and the Meridi</text>
+<text x="413.0" y="549.0" text-anchor="middle" fill="#6c7086">…</text>
+<text x="429.8" y="549.0" text-anchor="middle" fill="#6c7086">·</text>
+<text x="442.4" y="549.0" textLength="84.0" lengthAdjust="spacingAndGlyphs" fill="#6c7086">Tab column</text>
+<text x="539.0" y="549.0" text-anchor="middle" fill="#6c7086">·</text>
+<text x="551.6" y="549.0" textLength="75.6" lengthAdjust="spacingAndGlyphs" fill="#6c7086">i impacts</text>
+<text x="639.8" y="549.0" text-anchor="middle" fill="#6c7086">·</text>
+<text x="652.4" y="549.0" textLength="42.0" lengthAdjust="spacingAndGlyphs" fill="#6c7086">o new</text>
+<text x="707.0" y="549.0" text-anchor="middle" fill="#6c7086">·</text>
+<text x="719.6" y="549.0" textLength="50.4" lengthAdjust="spacingAndGlyphs" fill="#6c7086">? keys</text>
+</svg>

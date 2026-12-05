@@ -1,0 +1,439 @@
+# The command line
+
+This page is the manual page, storypnt(1), in Markdown: every command and
+flag, the commands you type after a colon in the terminal view, and the
+files and environment storypnt reads. `storypnt --help` prints the short form, and
+`storypnt config --help` the short form of the model commands. The keys of
+the terminal view are in [keys.md](keys.md).
+
+## Synopsis
+
+```sh
+storypnt STORY
+storypnt new STORY
+storypnt check STORY
+storypnt authorship STORY [scene NAME]
+storypnt export STORY [--format FORMAT] [--out PLACE]
+storypnt dump STORY [--out FILE]
+storypnt load TEXT [--out STORY]
+storypnt write STORY [WHAT] [--model NAME] [--limit DOLLARS] [--limit-tokens N]
+               [--no-extract] [--no-check] [--yes] [--new]
+storypnt mcp STORY
+storypnt config [COMMAND] [ARGUMENTS]
+storypnt --help
+storypnt --version
+```
+
+A word in capitals is one you give: STORY is a story file, such as
+`tides.storypnt`. What is in square brackets you may leave out.
+
+## Description
+
+storypnt keeps a story as data: its characters, places, arcs, events,
+chapters and scenes, what each character knows, and the plot that orders
+them. A model from any vendor, or one running on your own machine, drafts
+the prose from that data, and you write and revise it in your own editor.
+storypnt is the program in between. It looks after the data, plans and
+prices each model run before anything is sent, checks every draft against
+the story, and writes the book out as an ebook or a manuscript to submit.
+
+A story is one SQLite file, by custom ending in `.storypnt`. Every change
+is written to it the moment you make it, so there is nothing to save, and
+undo and redo reach back across sessions. Nothing beside the story file is
+needed to open it on another machine.
+
+No model is called unless you set one up with `storypnt config`, and no
+run starts until you have seen what it will send, to which model, and what
+it should cost. storypnt stores no key anywhere: it reads each from the
+environment, or from a command such as a password manager's, every time it
+calls the model.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `storypnt` STORY | Open the story in the terminal view. |
+| `storypnt new` STORY | Make a new, empty story file. |
+| `storypnt check` STORY | Check the plan and the drafts against the story, and print what it finds. |
+| `storypnt authorship` STORY [scene NAME] | Print who wrote the book, or one scene: you, a model or an agent. |
+| `storypnt export` STORY | Write the book as Markdown, chapters, text, HTML, an ebook or a manuscript. |
+| `storypnt dump` STORY | Write the whole story as one text file, for git. |
+| `storypnt load` TEXT | Make a new story file from what `storypnt dump` wrote. |
+| `storypnt write` STORY [WHAT] | Draft with a model, without the terminal view. |
+| `storypnt mcp` STORY | Serve the story to an AI agent over MCP, on standard input and output. |
+| `storypnt config` [COMMAND] | The models storypnt may call. |
+| `storypnt -h`, `storypnt --help` | Print the usage, and succeed. |
+| `storypnt -V`, `storypnt --version` | Print the name and the version. |
+
+`--help` or `-h`, and `--version` or `-V`, must come alone after
+`storypnt`. With anything after them, storypnt prints the usage as an
+error, as it does for any arguments it cannot read.
+
+## Opening a story
+
+`storypnt` STORY opens the story in the terminal view. The name is used
+exactly as you give it, with no ending added. If there is no such file,
+storypnt says so, and gives the `storypnt new` command that makes one.
+
+The terminal view needs a terminal. With its input or output sent
+elsewhere, storypnt stops and says "showing a story needs a terminal, and
+this is not one".
+
+A story file whose name is a command word, such as `new` or `export`, or
+starts with a dash, is opened with its folder in front: `storypnt ./new`.
+
+## storypnt new
+
+`storypnt new` STORY makes a new, empty story file. A name without an
+ending is given `.storypnt`, so `storypnt new tides` makes
+`tides.storypnt`; a name with an ending of its own keeps it. It never
+replaces a file. It prints the file it made, and the command that opens
+it.
+
+## storypnt check
+
+`storypnt check` STORY checks the plan and the current prose of every
+scene against the story, and prints what it finds. A check only reports:
+it changes nothing. It exits with 1 when it finds anything, so a script can
+stop on it.
+
+After the findings it prints, apart, what a model found when it read each
+scene's prose in a run. Those do not change how it exits.
+
+## storypnt authorship
+
+`storypnt authorship` STORY prints who wrote the book as it stands. Each
+scene's words are counted by who wrote them, you, a model or an agent, from
+the versions its text grew from. Every version is listed with its writer,
+its date, and a model's tokens and cost. It is the record to answer a store
+or a publisher that asks what a machine wrote.
+
+`storypnt authorship` STORY scene NAME prints one scene, found by its name
+or by the name of the event it tells. Neither changes anything.
+
+## storypnt export
+
+`storypnt export` STORY writes the book as a file. It writes the newest
+draft of the book, or makes a draft for the export if the book has changed
+since, so every file can be traced to a draft. Without `--out` the file
+goes beside the story, named for it and the draft: `tides-draft-3.md`, or
+`tides-draft-3-kindle.epub` for Kindle. It writes over no file but a book
+it made itself in the same format.
+
+| Flag | What it does |
+|---|---|
+| `-f`, `--format` FORMAT | The format, from the table below. Without it, the format follows the ending of `--out`, or else is Markdown. |
+| `-o`, `--out` PLACE | The file to write, or for `chapters`, the folder. A folder that is there already takes the file, under the name it would have had beside the story. |
+
+| Format | What it writes |
+|---|---|
+| `markdown` | One Markdown file. The default. |
+| `chapters` | A folder, with a Markdown file for each chapter. |
+| `text` | Plain text. |
+| `html` | One HTML file, to read in a browser. |
+| `epub` | An EPUB 3 ebook, for any reader or store. |
+| `kindle` | The same ebook, as Kindle Direct Publishing takes it. |
+| `docx` | A manuscript in standard manuscript format, to send to agents and editors, with the contact block from the publishing sheet on its first page. |
+
+An `--out` ending in `.md`, `.txt`, `.html`, `.epub` or `.docx` names its
+format. `chapters` and `kindle` are chosen only with `--format`.
+
+An ebook's cover is the JPEG or PNG beside the story named for it:
+`tides-cover.jpg` or `tides-cover.png` beside `tides.storypnt`. Without
+one, an `epub` gets a plain cover, and a `kindle` book none, since Kindle
+Direct Publishing adds the cover you upload. [books.md](books.md) says
+more.
+
+## storypnt dump and storypnt load
+
+`storypnt dump` STORY writes the whole story as one text file that diffs
+and merges in git: its kinds, fields and objects, and the current prose of
+each scene. It goes beside the story, under the story's whole name with
+`.txt` after it, so `tides.storypnt` gives `tides.storypnt.txt`. The
+history, the older versions of the prose, and the numbered state versions
+and drafts are not written. It writes over no file but one `storypnt dump`
+wrote.
+
+`storypnt load` TEXT makes a new story file from what `storypnt dump`
+wrote: the same story, its ids unchanged. It is named for the text less its
+`.txt`, so `tides.storypnt.txt` gives `tides.storypnt` back, and
+`notes.txt` gives `notes.storypnt`. It never replaces a file.
+
+| Flag | What it does |
+|---|---|
+| `-o`, `--out` FILE | For `storypnt dump`: the text file to write. |
+| `-o`, `--out` STORY | For `storypnt load`: the story file to make. |
+
+## storypnt write
+
+`storypnt write` STORY [WHAT] drafts with a model, without the terminal
+view. It drafts what needs it in WHAT:
+
+| WHAT | What it covers |
+|---|---|
+| `book` | The whole book. The default. |
+| `stale` | The scenes whose story has changed since they were written. |
+| `chapter` NAME | A chapter, by its name. |
+| `part` NAME | A part, by its name. |
+| `scene` NAME | A scene, by its name or the name of the event it tells. |
+| `premise` | Not a draft: a model is asked for a starting state from the story's premise, a cast, places, arcs and events, which wait in Review until you apply them. |
+
+It prints the plan, each step with its model and estimate, then asks
+`Start? [y/N]`, and starts only on `y`. With `-y` or `--yes` it starts
+without asking, as it must where nobody can be asked. With neither, and no
+terminal to ask at, it stops: "a run waits for your yes".
+
+Each scene written is then read by a model: for what it established that
+the story does not hold, which is offered in Review, and against its
+content limits and the records. `--no-extract` and `--no-check` leave
+those readings out.
+
+A run stops at its limit: one and a half times its estimate, unless
+`--limit` or `--limit-tokens` says otherwise. A run that was stopped or
+killed carries on where it was the next time `storypnt write` runs, unless
+`--new` starts another. While one waits to be carried on, WHAT, `--model`,
+`--no-extract` and `--no-check` are refused without `--new`, and storypnt
+says which run has not finished.
+
+| Flag | What it does |
+|---|---|
+| `-m`, `--model` NAME | The model to draft with, by its name in `providers.ini`, in place of the default. |
+| `--limit` DOLLARS | Stop the run once it has spent this much, such as `5` or `2.50`. |
+| `--limit-tokens` N | Stop the run once it has used this many tokens. |
+| `--no-extract` | Leave out the reading of what each scene established. |
+| `--no-check` | Leave out the reading of each scene against its limits and the records. |
+| `-y`, `--yes` | Start without asking. |
+| `--new` | Start a new run, even though one stopped before it finished. |
+
+WHAT and the flags may come in any order after the story, and a long flag
+may take its value after `=`. When a run ends without finishing,
+`storypnt write` exits with 1 and says how to carry it on.
+
+```sh
+storypnt write tides.storypnt
+storypnt write tides.storypnt chapter "Low Water"
+storypnt write tides.storypnt stale --limit 5
+storypnt write tides.storypnt premise
+```
+
+## storypnt mcp
+
+`storypnt mcp` STORY serves the story to an AI agent over the Model Context
+Protocol, on standard input and output. An agent reads the story and
+proposes changes, which wait in Review for you to apply, unless you let
+agents write to this story directly with `:direct` on in the terminal view.
+An agent never replaces prose you wrote: its version waits beside yours.
+[agents.md](agents.md) says how to connect one.
+
+## storypnt config
+
+`storypnt config` looks after the models storypnt may call, in
+`providers.ini`. A key never goes in it: storypnt reads the key from the
+environment, or from a command's output, each time it calls the model, and
+keeps it nowhere. [models.md](models.md) says more.
+
+| Command | What it does |
+|---|---|
+| `storypnt config` | Where `providers.ini` is, and the models in it. |
+| `storypnt config add` NAME [FLAGS] | Add a model, or change one. At a terminal it asks for what the flags leave out. |
+| `storypnt config list` | List the models. |
+| `storypnt config show` NAME | Print one model's section. |
+| `storypnt config check` [NAME] | Check `providers.ini`. With a name, ask the vendor about the model: that sends no story, and costs nothing. |
+| `storypnt config edit` | Open `providers.ini` in `$VISUAL` or `$EDITOR`, then check it. |
+| `storypnt config remove` NAME | Remove a model. |
+| `storypnt config path` | Print where `providers.ini` is. |
+| `storypnt config --help` | Print the usage of these commands. `storypnt config -h` does the same. |
+
+`storypnt config add` takes these flags, and `--price-in=4` works as
+`--price-in` 4:
+
+| Flag | What it does |
+|---|---|
+| `--api` API | How the vendor is spoken to: `anthropic`, `openai`, `compatible` (Chat Completions, spoken by most other vendors and by local servers) or `gemini`. |
+| `--model` ID | The vendor's name for the model, such as `claude-opus-5-5`. |
+| `--url` URL | Where the model answers. Needed for `compatible`, such as `http://localhost:11434/v1`. |
+| `--vendor` NAME | Who sells it, kept with each version it writes. Otherwise it is taken from the api or the url. |
+| `--key-env` VAR | The environment variable that holds the key, if not the vendor's usual one. |
+| `--key-command` CMD | A command that prints the key, such as a password manager's. |
+| `--price-in` DOLLARS | Dollars a million tokens sent, if not those in storypnt's own table. |
+| `--price-out` DOLLARS | Dollars a million tokens written back. |
+| `--price-cache` DOLLARS | Dollars a million tokens read from the vendor's cache. |
+| `--for` JOBS | The jobs it is for: `draft`, `check` or `extract`, several with commas between, or all of them when not given. |
+| `--above` 'KEY BAND' | It drafts every scene above this content level, such as `'sex 2'`. |
+| `--default` yes | The model to use when nothing says which. |
+| `-f`, `--force` | Change a model that is set up already, without asking. |
+
+Without `--force`, a model that is set up already is changed only if you
+say so at a terminal. A url that holds a password is refused: give the key
+with `--key-env` or `--key-command` instead. If storypnt does not know a
+model's price, it says so, since no run can then be held to a limit in
+money.
+
+```sh
+storypnt config add opus --api anthropic --model claude-opus-5-5
+storypnt config add local --api compatible --model llama3.3 --url http://localhost:11434/v1
+storypnt config check opus
+```
+
+## The terminal view
+
+There are five views, each with a number:
+
+| View | What it shows |
+|---|---|
+| 1 World | Every kind of thing, and the sheet of the one under the cursor. |
+| 2 Plot | The events in order, with their arcs, magnitude and tension. |
+| 3 Draft | The parts, chapters and scenes of the book, with their prose. |
+| 4 Run | Every model run, and its steps. |
+| 5 Review | The changes agents and models have proposed. |
+
+`gt` and `gT` go to the next view and the one before, and `3gt` to view 3.
+`?` lists the keys of the pane in focus.
+
+The keys are vim's. `j` and `k` with counts, `h` and `l`, `Ctrl-d`,
+`Ctrl-u`, `gg` and `G` move. `/` searches the pane, and `n` and `N` go to
+the next match and the one before. `u` and `Ctrl-r` undo and redo, across
+sessions, and `g-` and `g+` move back and forth through each state the
+story has passed through, across the branches of its history. `ma` marks what is under the cursor
+and `'a` goes back to it. `Ctrl-c` stops a model run at once, and nothing
+of the answer it was writing is kept. `q` quits; every change is already
+saved.
+
+In Draft, `e` opens the scene in your editor, and saving it makes a new
+version. `r` drafts the scene, chapter or part with a model, and `R`
+rebuilds every stale scene, each after showing its plan and estimate and
+waiting for `y`. `b` shows the scene's brief, `x` checks it, `c` compares
+two of its versions word by word, and `v` lists its versions.
+
+Every key is in [keys.md](keys.md).
+
+## Commands on the : line
+
+Type a colon in the terminal view, then the command, then Enter.
+
+| Command | What it does |
+|---|---|
+| `:find` TEXT | Search every name, value and scene. Enter goes there. |
+| `:version` [LABEL] | Number the state the story is in. |
+| `:versions` | List the numbered states, and go back to one. |
+| `:compare` N [M] | What changed between two numbered states, or since one. |
+| `:compare` vN [vM] | Compare versions of the scene under the cursor in Draft, or one with the current version. |
+| `:compare` dN [dM] | Compare two drafts of the book, or one with the book as it stands. |
+| `:draft` [LABEL] | Keep the whole book as it stands as a numbered draft. |
+| `:drafts` | List the drafts, and go back to one. |
+| `:branches` | Where each branch of the history ends. Enter goes there. |
+| `:kind` [NAME] | Add a kind of thing of your own. |
+| `:define` [KIND] | Edit the definition of what the cursor is on, or of a kind, in your editor. |
+| `:knows` | For the event under the cursor, what each character knows beside what the reader knows. |
+| `:content` | The book's content notes, topic by topic: the most each is shown, and in which chapters. |
+| `:stale` | Every stale scene, in the order the book tells them, with what changed. |
+| `:checks` | Every finding of the checks. Enter goes to it. |
+| `:authorship` [scene [NAME]] | Who wrote the book, or the scene under the cursor in Draft, or the scene called NAME, as `storypnt authorship` prints it. |
+| `:files` [FOLDER] | Keep the manuscript as a folder of Markdown files, one a scene, beside the story or in FOLDER, in step with it both ways. |
+| `:files off` | Stop keeping the files in step, and leave them as they are. |
+| `:export` [FORMAT] [FILE] | Write the book, as `storypnt export` does. |
+| `:run` WHAT | Plan a model run: `book`, `stale`, `premise`, or `chapter`, `part` or `scene` and a name. |
+| `:direct` on, or off | Let agents write to this story directly, on this machine only, or make them propose again. |
+| `:world`, `:plot`, `:draft-view`, `:runs`, `:review` | Go to that view. `:1` to `:5` do the same. |
+| `:help` | The keys. |
+| `:q` | Quit. A run at work is stopped first. |
+| `:q!` | Quit even while a run is at work, stopping it. |
+
+## Writing prose
+
+A scene is plain text with a little Markdown, as any editor writes it:
+
+| Write | For |
+|---|---|
+| A blank line | A new paragraph. |
+| `*words*` or `_words_` | Emphasis. |
+| `***` alone on a line | A scene break. Three hyphens or three underscores do the same. |
+| `>` at the start of lines | A quoted block. |
+| `\|` at the start of lines | Verse, or any lines whose breaks must stay. |
+| A backslash before one of those marks | The mark as itself. |
+
+[writing.md](writing.md) says more.
+
+## Files
+
+| File | What it is |
+|---|---|
+| STORY, such as `tides.storypnt` | The story: one SQLite database, which other programs can read. While it is open, SQLite may keep `tides.storypnt-wal` and `tides.storypnt-shm` beside it; they are gone when the last program closes it. |
+| `providers.ini` | The models storypnt may call, in the config folder. |
+| `colors.ini` | In the same folder: a built-in theme by name (`catppuccin-mocha`, the default, `catppuccin-macchiato`, `catppuccin-frappe`, `catppuccin-latte`, `tokyo-night`, `gruvbox-dark`, `nord` or `rose-pine`), and any colour of it changed. See [colours.md](colours.md). |
+| The state folder | What this machine remembers about stories, never written into them: where each one's manuscript files are kept, and which stories agents may write to directly. |
+
+| Folder | Linux and macOS | Windows |
+|---|---|---|
+| Config | `$XDG_CONFIG_HOME/storypnt`, or `~/.config/storypnt` | `%APPDATA%\storypnt` |
+| State | `$XDG_STATE_HOME/storypnt`, or `~/.local/state/storypnt` | `%LOCALAPPDATA%\storypnt` |
+
+storypnt may also make these beside a story called `tides.storypnt`:
+
+| File | What it is |
+|---|---|
+| `tides-draft-3.md`, and the like | A book `storypnt export` or `:export` wrote, named for the story and the draft. |
+| `tides.storypnt.txt` | The story as text, from `storypnt dump`. |
+| `tides-manuscript` | The folder `:files` keeps the manuscript in, unless you name another. |
+| `tides.storypnt-run3.lock` | Held while run 3 is at work, so no other storypnt works on it at once. It is taken away when the run ends; one left by a storypnt that was killed holds nothing. |
+| `tides.format-3.storypnt` | A story from an older storypnt is upgraded when it opens, and a copy of it as it was is kept beside it, named for its old format. |
+
+## Environment
+
+| Variable | What it does |
+|---|---|
+| `VISUAL`, `EDITOR` | The editor scenes and definitions open in, in that order. Without either, `vi`, or `notepad` on Windows. `storypnt config edit` needs one of them set. |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` | The usual place of each vendor's key, unless a model's `key_env` or `key_command` says otherwise. |
+| `ALL_PROXY`, `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | The proxy for calls to a hosted model: the first of the first three that is set, for every call, and `NO_PROXY` for hosts reached directly. Each may be in lower case. A model on this machine is never called through one. |
+| `NO_COLOR` | When set and not empty, no colour. |
+| `TERM`, `COLORTERM` | How many colours the terminal can show; each theme steps down to fit. `TERM=dumb` means no colour. |
+| `WT_SESSION` | Set by Windows Terminal, which shows every colour. |
+| `XDG_CONFIG_HOME`, `XDG_STATE_HOME` | Where the config and state folders are, on Linux and macOS. |
+| `APPDATA`, `LOCALAPPDATA` | Where the config and state folders are, on Windows. |
+| `HOME` (`USERPROFILE` on Windows) | Your home folder: what `~` means in a place given to `:files` or `:export`, and on Linux and macOS where the folders are when the XDG variables are not set. |
+
+## Exit status
+
+0 on success, and 1 on failure. A failure is reported on standard error, on
+a line that starts `storypnt:`; arguments storypnt cannot read print the
+usage there as well. `storypnt check` also exits with 1 when it finds
+anything, and `storypnt write` when a run ends without finishing.
+
+## Examples
+
+Start a story and open it:
+
+```sh
+storypnt new tides
+storypnt tides.storypnt
+```
+
+Set up a model, then draft the book without the terminal view, within five
+dollars:
+
+```sh
+storypnt config add opus --api anthropic --model claude-opus-5-5
+storypnt write tides.storypnt --limit 5
+```
+
+Write an ebook, a manuscript to submit, and a record of who wrote it:
+
+```sh
+storypnt export tides.storypnt --format epub
+storypnt export tides.storypnt --format docx
+storypnt authorship tides.storypnt > tides-authorship.txt
+```
+
+Keep the story in git as text, and make a story file of it again:
+
+```sh
+storypnt dump tides.storypnt
+storypnt load tides.storypnt.txt --out again.storypnt
+```
+
+## See also
+
+[keys.md](keys.md) for every key, [colours.md](colours.md) for
+`colors.ini`, [models.md](models.md) for `providers.ini`,
+[agents.md](agents.md) for `storypnt mcp`, [books.md](books.md) for what
+`storypnt export` writes, and [writing.md](writing.md) for prose.

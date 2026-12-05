@@ -1,12 +1,24 @@
-//! The man page against the program (CLI-004). Every command and flag
-//! that `storypnt --help` and `storypnt config --help` name must be in
-//! the page, every flag the page names must be one the parser takes, and
-//! every command of the terminal view's `:` line must be described. A
-//! command or a flag added without a word in the page fails here.
+//! Keeps the documentation in step with the program.
+//!
+//! - The man page (CLI-004) and `docs/cli.md`, its twin in Markdown, name
+//!   every command and flag that `storypnt --help` and `storypnt config
+//!   --help` list, and every command of the terminal view's `:` line; and
+//!   every flag either names is one the parser takes. A command or a flag
+//!   added without a word in both fails here.
+//! - Every relative link and heading anchor in `README.md` and `docs/`
+//!   resolves.
+//! - Pages in `docs/` keep to what the website's build accepts (ENG-010):
+//!   tables without alignment markers, no HTML, and images only from
+//!   inside `docs/`.
+
+#[path = "common/markdown.rs"]
+mod markdown;
 
 use std::collections::BTreeSet;
 use std::fs;
+use std::path::{Path, PathBuf};
 
+use markdown::{anchors, html_tags, is_external, is_table_separator, links_in, prose_blocks, prose_lines, resolve};
 use storypnt::{cli, config_cli};
 
 /// The sources that parse the command line, where every flag storypnt
@@ -14,13 +26,35 @@ use storypnt::{cli, config_cli};
 /// dashes.
 const PARSERS: [&str; 3] = ["src/cli.rs", "src/config_cli.rs", "src/write_cli.rs"];
 
+fn repo() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+fn read(path: &Path) -> String {
+    fs::read_to_string(path).unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()))
+}
+
+/// A path as the messages show it: from the repository, with `/`.
+fn shown(path: &Path) -> String {
+    let path = path.strip_prefix(repo()).unwrap_or(path);
+    path.to_string_lossy().replace('\\', "/")
+}
+
 /// The man page as a reader sees its words: troff's escaped hyphens made
 /// plain and its changes of font taken out.
 fn man_page() -> String {
-    let page = fs::read_to_string("man/storypnt.1").expect("man/storypnt.1 is readable");
+    let page = read(&repo().join("man/storypnt.1"));
     ["\\fB", "\\fI", "\\fR", "\\fP"]
         .iter()
         .fold(page.replace("\\-", "-"), |page, font| page.replace(font, ""))
+}
+
+/// The two pages that must name every command and flag, by name and text.
+fn references() -> [(&'static str, String); 2] {
+    [
+        ("man/storypnt.1", man_page()),
+        ("docs/cli.md", read(&repo().join("docs/cli.md"))),
+    ]
 }
 
 /// A character that can be part of a name, a flag or a command.
@@ -75,7 +109,7 @@ fn commands(usage: &str, prefix: &str) -> Vec<String> {
 /// one is not known. The list is private to the view, so it is read from
 /// its source.
 fn colon_commands() -> Vec<String> {
-    let source = fs::read_to_string("src/tui/app/command.rs").expect("the : line's source is readable");
+    let source = read(&repo().join("src/tui/app/command.rs"));
     let start = source
         .find("const COMMANDS: &str = \"")
         .expect("COMMANDS is in the : line's source");
@@ -94,56 +128,61 @@ fn missing<'a>(names: impl IntoIterator<Item = &'a String>, want: impl Fn(&str) 
 }
 
 #[test]
-fn every_command_in_the_help_is_in_the_man_page() {
-    let page = man_page();
+fn every_command_in_the_help_is_in_the_man_page_and_cli_md() {
     let mut listed = commands(cli::USAGE, "storypnt ");
     listed.extend(commands(config_cli::USAGE, "storypnt config "));
     assert!(listed.len() >= 18, "the help's commands were not all found: {listed:?}");
-    let lacking = missing(&listed, |command| mentions(&page, command));
-    assert!(lacking.is_empty(), "the man page does not describe {lacking:?}");
+    for (name, page) in references() {
+        let lacking = missing(&listed, |command| mentions(&page, command));
+        assert!(lacking.is_empty(), "{name} does not describe {lacking:?}");
+    }
 }
 
 #[test]
-fn every_flag_in_the_help_is_in_the_man_page() {
-    let page = man_page();
+fn every_flag_in_the_help_is_in_the_man_page_and_cli_md() {
     let mut named = flags(cli::USAGE);
     named.extend(flags(config_cli::USAGE));
     assert!(named.contains("--limit-tokens") && named.contains("-f"), "{named:?}");
-    let lacking = missing(&named, |flag| mentions(&page, flag));
-    assert!(lacking.is_empty(), "the man page does not describe {lacking:?}");
+    for (name, page) in references() {
+        let lacking = missing(&named, |flag| mentions(&page, flag));
+        assert!(lacking.is_empty(), "{name} does not describe {lacking:?}");
+    }
 }
 
 #[test]
-fn every_flag_in_the_man_page_is_one_storypnt_takes() {
-    let parsers: String = PARSERS
-        .iter()
-        .map(|path| fs::read_to_string(path).expect("the parser's source is readable"))
-        .collect();
-    let named = flags(&man_page());
-    assert!(named.contains("--key-command") && named.contains("-V"), "{named:?}");
+fn every_flag_the_man_page_and_cli_md_name_is_one_storypnt_takes() {
+    let parsers: String = PARSERS.iter().map(|path| read(&repo().join(path))).collect();
     let taken = |flag: &str| {
         parsers.contains(&format!("\"{flag}\""))
             || flag
                 .strip_prefix("--")
                 .is_some_and(|bare| parsers.contains(&format!("(\"{bare}\", ")))
     };
-    let unknown = missing(&named, taken);
-    assert!(
-        unknown.is_empty(),
-        "the man page names flags storypnt does not take: {unknown:?}"
-    );
+    for (name, page) in references() {
+        let named = flags(&page);
+        assert!(
+            named.contains("--key-command") && named.contains("-V"),
+            "{name}: {named:?}"
+        );
+        let unknown = missing(&named, taken);
+        assert!(
+            unknown.is_empty(),
+            "{name} names flags storypnt does not take: {unknown:?}"
+        );
+    }
 }
 
 #[test]
-fn every_command_of_the_colon_line_is_in_the_man_page() {
-    let page = man_page();
+fn every_command_of_the_colon_line_is_in_the_man_page_and_cli_md() {
     let listed = colon_commands();
     assert!(
         listed.len() >= 20,
         "the : line's commands were not all found: {listed:?}"
     );
-    let lacking = missing(&listed, |command| mentions(&page, command));
-    assert!(lacking.is_empty(), "the man page does not describe {lacking:?}");
+    for (name, page) in references() {
+        let lacking = missing(&listed, |command| mentions(&page, command));
+        assert!(lacking.is_empty(), "{name} does not describe {lacking:?}");
+    }
 }
 
 #[test]
@@ -155,5 +194,127 @@ fn a_name_is_found_alone_and_not_inside_a_longer_one() {
     assert_eq!(
         flags("use -f, --format=epub or --out place; not Ctrl-c, -wal or ---"),
         ["--format", "--out", "-f"].map(str::to_string).into()
+    );
+}
+
+// ---- links, and the website's rules ----
+
+/// `README.md` and every page in `docs/`.
+fn markdown_files() -> Vec<PathBuf> {
+    let mut files = vec![repo().join("README.md")];
+    files.extend(docs_pages());
+    files
+}
+
+/// Every Markdown page in `docs/`, in a stable order.
+fn docs_pages() -> Vec<PathBuf> {
+    let mut pages: Vec<PathBuf> = fs::read_dir(repo().join("docs"))
+        .expect("docs/ is readable")
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ending| ending == "md"))
+        .collect();
+    pages.sort();
+    pages
+}
+
+#[test]
+fn relative_links_and_anchors_resolve() {
+    let mut problems = Vec::new();
+    for file in markdown_files() {
+        for link in links_in(&read(&file)) {
+            if is_external(&link.target) {
+                continue;
+            }
+            let at = format!("{}:{}", shown(&file), link.line);
+            let (path, anchor) = match resolve(&repo(), &file, &link.target) {
+                Ok(resolved) => resolved,
+                Err(problem) => {
+                    problems.push(format!("{at}: {problem}"));
+                    continue;
+                }
+            };
+            if !path.exists() {
+                problems.push(format!("{at}: `{}` does not exist", link.target));
+                continue;
+            }
+            let Some(anchor) = anchor else { continue };
+            let is_page = path.extension().is_some_and(|ending| ending == "md");
+            if !(is_page && anchors(&read(&path)).contains(&anchor)) {
+                problems.push(format!("{at}: `{}` has no heading `#{anchor}`", shown(&path)));
+            }
+        }
+    }
+    assert!(problems.is_empty(), "broken links:\n  {}\n", problems.join("\n  "));
+}
+
+#[test]
+fn the_docs_are_the_pages_the_index_lists() {
+    let index = read(&repo().join("docs/index.md"));
+    let listed: BTreeSet<String> = links_in(&index)
+        .into_iter()
+        .filter(|link| !is_external(&link.target))
+        .map(|link| link.target)
+        .collect();
+    let lacking: Vec<String> = docs_pages()
+        .iter()
+        .map(|page| page.file_name().unwrap().to_string_lossy().into_owned())
+        .filter(|page| page != "index.md" && !listed.contains(page))
+        .collect();
+    assert!(lacking.is_empty(), "docs/index.md does not link to {lacking:?}");
+}
+
+#[test]
+fn docs_tables_have_no_alignment_markers() {
+    let mut problems = Vec::new();
+    for page in docs_pages() {
+        for (number, line) in prose_lines(&read(&page)) {
+            if is_table_separator(line) && line.contains(':') {
+                problems.push(format!("{}:{number}: `{}`", shown(&page), line.trim()));
+            }
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "the website rejects table alignment markers; use plain `|---|` separators:\n  {}\n",
+        problems.join("\n  ")
+    );
+}
+
+#[test]
+fn docs_images_come_from_inside_docs() {
+    let docs = repo().join("docs");
+    let mut problems = Vec::new();
+    for page in docs_pages() {
+        for image in links_in(&read(&page)).into_iter().filter(|link| link.image) {
+            let inside = !is_external(&image.target)
+                && resolve(&repo(), &page, &image.target).is_ok_and(|(path, _)| path.starts_with(&docs));
+            if !inside {
+                let at = format!("{}:{}", shown(&page), image.line);
+                problems.push(format!("{at}: `{}` is not a file inside docs/", image.target));
+            }
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "images on docs pages must come from inside docs/:\n  {}\n",
+        problems.join("\n  ")
+    );
+}
+
+#[test]
+fn docs_pages_have_no_html() {
+    let mut problems = Vec::new();
+    for page in docs_pages() {
+        for (first_line, block) in prose_blocks(&read(&page)) {
+            for (offset, tag) in html_tags(&block) {
+                problems.push(format!("{}:{}: {tag}", shown(&page), first_line + offset));
+            }
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "docs pages may not hold HTML (a placeholder such as <name> belongs in `code`):\n  {}\n",
+        problems.join("\n  ")
     );
 }

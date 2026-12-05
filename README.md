@@ -4,16 +4,19 @@ storypnt is a story-writing harness: keep your story as data, shape the plot,
 and have any AI model write the draft. In your terminal, beside your editor,
 and for your AI agent.
 
-> **Status: early.** The planning side works: the story file, and views
-> where you keep the world, shape the plot and write the scenes in your own
-> editor. An AI agent you already use can draft from it, through `storypnt
-> mcp`, and storypnt calls models too: `r` in Draft, or `storypnt write`,
-> drafts with any model you set up. "Where it is going" below is the plan,
-> not a list of features.
+> **Status: early, with no release yet.** The story file works, and so do
+> the views where you keep the world, shape the plot and write the scenes
+> in your own editor. An AI agent you already use can draft from it,
+> through `storypnt mcp`, and storypnt calls models too: `r` in Draft, or
+> `storypnt write`, drafts with any model you set up. The book comes out as
+> an ebook or a manuscript. "Where it is going" below is the plan, not a
+> list of features.
+
+![storypnt's Plot view of a short novel: nine events in three chapters, its arcs as lanes, magnitude and tension as dials, and below them what the event under the cursor does to whom](docs/images/plot.svg)
 
 ## What works now
 
-Build it (see below), then:
+Install it (see below), then:
 
 ```sh
 storypnt new mybook               # makes mybook.storypnt
@@ -340,7 +343,18 @@ storypnt is a sibling of [gridpnt](https://github.com/ls-ads/gridpnt) and
 keeps the same rules: one binary, few dependencies, no telemetry, and your
 editor stays your editor.
 
-## Build
+## Documentation
+
+The full documentation is in [docs](docs/index.md): installing, a first
+story, writing, books, models, agents, every key and every command.
+`man storypnt` describes every command and flag, and
+[What storypnt promises](docs/trust.md) is the security model.
+
+## Install
+
+[Installing storypnt](docs/install.md) covers the downloads (x86-64 and
+arm64 builds for Linux, macOS and Windows), how to check them, and
+building from source, which needs Rust and a C compiler:
 
 ```sh
 cargo build --release --locked
