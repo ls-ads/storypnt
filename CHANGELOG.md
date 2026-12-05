@@ -332,6 +332,17 @@ This project follows [Semantic Versioning](https://semver.org/).
 - Markdown's metadata block, which Pandoc reads, and HTML's head carry the
   publishing sheet's details: subtitle, author, publisher, rights,
   description, series, categories and keywords.
+- A man page, `man storypnt`, for every command and flag, the `:` line,
+  the files storypnt keeps and the environment it reads. A test fails when
+  a command or a flag is missing from it, or when it names a flag storypnt
+  does not take.
+- Releases: a tag builds storypnt for Linux, macOS and Windows, each on
+  x86-64 and arm64, and builds every program twice, on two machines from
+  two folders; the two must match to the byte, or nothing is published.
+  Each archive holds the program, the licence, the README and the man
+  page, and comes with SHA-256 checksums and a provenance attestation. The
+  Windows programs are signed once a signing account is set up, and a
+  final release cannot be published without it.
 
 ### Changed
 

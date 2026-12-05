@@ -1,0 +1,642 @@
+.\" storypnt(1), written by hand. tests/docs.rs checks it against the
+.\" commands and flags in --help and config --help, the flags the parser
+.\" accepts, and the commands the terminal view's : line takes.
+.TH STORYPNT 1 2026-12-05 storypnt "User Commands"
+.\" Option names and paths read badly when hyphenated.
+.nh
+.SH NAME
+storypnt \- a story-writing harness for the terminal
+.SH SYNOPSIS
+.B storypnt
+.I story
+.br
+.B storypnt new
+.I story
+.br
+.B storypnt check
+.I story
+.br
+.B storypnt authorship
+.I story
+.RB [ scene
+.IR name ]
+.br
+.B storypnt export
+.I story
+.RB [ \-\-format
+.IR format ]
+.RB [ \-\-out
+.IR place ]
+.br
+.B storypnt dump
+.I story
+.RB [ \-\-out
+.IR file ]
+.br
+.B storypnt load
+.I text
+.RB [ \-\-out
+.IR story ]
+.br
+.B storypnt write
+.I story
+.RI [ what ]
+.RB [ \-\-model
+.IR name ]
+.RB [ \-\-limit
+.IR dollars ]
+.RB [ \-\-limit\-tokens
+.IR n ]
+.RB [ \-\-no\-extract ]
+.RB [ \-\-no\-check ]
+.RB [ \-\-yes ]
+.RB [ \-\-new ]
+.br
+.B storypnt mcp
+.I story
+.br
+.B storypnt config
+.RI [ command ]
+.RI [ arguments ]
+.br
+.B storypnt \-\-help
+.br
+.B storypnt \-\-version
+.SH DESCRIPTION
+.B storypnt
+keeps a story as data: its characters, places, arcs, events, chapters
+and scenes, what each character knows, and the plot that orders them.
+A model from any vendor, or one running on your own machine, drafts
+the prose from that data, and you write and revise it in your own
+editor.
+.B storypnt
+is the program in between: it looks after the data, plans and prices
+each model run before anything is sent, checks every draft against the
+story, and writes the book out as an ebook or a manuscript to submit.
+.PP
+A story is one SQLite file, by custom ending in
+.IR .storypnt .
+Every change is written to it the moment it is made, so there is
+nothing to save, and undo and redo reach back across sessions.
+Nothing beside the story file is needed to open it on another machine.
+.PP
+No model is called unless you set one up with
+.BR "storypnt config" ,
+and no run starts until you have seen what it will send, to which
+model, and what it should cost.
+.B storypnt
+stores no key anywhere: it reads each from the environment, or from a
+command such as a password manager's, every time it calls the model.
+.SH COMMANDS
+.TP
+.BI storypnt " story"
+Open the story in the terminal view.
+.TP
+.BI "storypnt new" " story"
+Make a new, empty story file, adding the
+.I .storypnt
+ending when the name has none.
+It never replaces a file.
+.TP
+.BI "storypnt check" " story"
+Check the plan and the current prose of every scene against the story,
+and print what was found.
+A check only reports: it changes nothing.
+It exits with 1 when it finds anything, so a script can stop on it.
+After the findings it prints, apart, what a model found reading each
+scene's prose in a run; those do not change how it exits.
+.TP
+.BI "storypnt authorship" " story" " \fR[\fPscene" " name\fR]\fP"
+Print who wrote the book as it stands: each scene's words counted by
+who wrote them (you, a model or an agent) from the versions its text
+grew from, and every version listed with its writer, its date, and a
+model's tokens and cost.
+With
+.BI scene " name"
+it prints one scene, found by its name or the name of the event it
+tells.
+It changes nothing.
+.TP
+.BI "storypnt export" " story"
+Write the book as a file, from the newest draft of it, or from a draft
+made for the export if the book has changed since.
+Without
+.B \-\-out
+the file goes beside the story, named for it and the draft, such as
+.IR tides\-draft\-3.epub .
+It writes over no file but a book it made itself in the same format.
+.RS
+.TP
+.BR \-f ", " \-\-format " \fIformat\fP"
+.B markdown
+(the default),
+.B chapters
+(a folder with a Markdown file for each chapter),
+.BR text ,
+.B html
+(one file, to read in a browser),
+.B epub
+(an EPUB 3 ebook for any reader or store),
+.B kindle
+(the same ebook as Kindle Direct Publishing takes it), or
+.B docx
+(a manuscript in standard manuscript format, to send to agents and
+editors).
+Without it, the format follows the ending of
+.BR \-\-out .
+An ebook's cover is the JPEG or PNG beside the story named for it, as
+.I tides\-cover.jpg
+beside
+.IR tides.storypnt .
+.TP
+.BR \-o ", " \-\-out " \fIplace\fP"
+The file to write, or for
+.BR chapters ,
+the folder.
+.RE
+.TP
+.BI "storypnt dump" " story"
+Write the whole story as one text file, for git: its kinds, fields and
+objects, and the current prose of each scene.
+It goes beside the story as
+.I story.txt
+unless
+.BR \-o ", " \-\-out
+names the file.
+The history, the older versions of the prose, and the numbered state
+versions and drafts are not written.
+.TP
+.BI "storypnt load" " text"
+Make a new story file from what
+.B dump
+wrote: the same story, its ids unchanged, named for the text less its
+.I .txt
+unless
+.BR \-o ", " \-\-out
+names it.
+It never replaces a file.
+.TP
+.BI "storypnt write" " story" " \fR[\fPwhat\fR]\fP"
+Draft with a model, without the terminal view.
+.I what
+is
+.B book
+(the default),
+.B stale
+(the scenes whose story has changed since they were written),
+.BR chapter ,
+.B part
+or
+.B scene
+followed by a name, or
+.BR premise ,
+which asks a model for a starting state from the story's premise: a
+cast, places, arcs and events, which wait in Review until you apply
+them.
+It prints the plan, each step with its model and estimate, and waits for
+.BR y .
+A run that was stopped or killed carries on where it was the next time
+.B write
+is run.
+Each scene written is then read by a model, for what it established
+that the story does not hold, which is offered in Review, and against
+its content limits and the records.
+.RS
+.TP
+.BR \-m ", " \-\-model " \fIname\fP"
+The model to draft with, by its name in
+.IR providers.ini ,
+in place of the default.
+.TP
+.BI \-\-limit " dollars"
+Stop the run once it has spent this much.
+Without a limit, a run stops once it has cost one and a half times
+its estimate.
+.TP
+.BI \-\-limit\-tokens " n"
+Stop the run once it has used this many tokens.
+.TP
+.B \-\-no\-extract
+Leave out the reading of what each scene established.
+.TP
+.B \-\-no\-check
+Leave out the reading of each scene against its limits and the records.
+.TP
+.BR \-y ", " \-\-yes
+Start without asking, as it must where nobody can be asked.
+.TP
+.B \-\-new
+Start a new run even though one stopped before it finished.
+.RE
+.TP
+.BI "storypnt mcp" " story"
+Serve the story to an AI agent over the Model Context Protocol, on
+standard input and output.
+An agent reads the story and proposes changes, which wait in Review for
+you to apply, unless you let agents write to this story directly with
+.B :direct on
+in the terminal view.
+An agent never replaces prose you wrote: its version waits beside yours.
+.TP
+.BR "storypnt \-h" ", " "storypnt \-\-help"
+Print the usage and succeed.
+.TP
+.BR "storypnt \-V" ", " "storypnt \-\-version"
+Print the name and the version.
+.SH MODELS
+.B storypnt config
+looks after the models
+.B storypnt
+may call, in
+.IR providers.ini .
+A key never goes in it.
+.TP
+.B storypnt config
+Where
+.I providers.ini
+is, and the models in it.
+.TP
+.BI "storypnt config add" " name" " \fR[\fPflags\fR]\fP"
+Add a model, or change one.
+At a terminal it asks for what the flags leave out.
+.TP
+.B storypnt config list
+List the models.
+.TP
+.BI "storypnt config show" " name"
+Print one model's section.
+.TP
+.BI "storypnt config check" " \fR[\fPname\fR]\fP"
+Check
+.IR providers.ini ;
+with a name, ask the vendor about the model.
+.TP
+.B storypnt config edit
+Open
+.I providers.ini
+in your editor, then check it.
+.TP
+.BI "storypnt config remove" " name"
+Remove a model.
+.TP
+.B storypnt config path
+Print where
+.I providers.ini
+is.
+.PP
+The flags of
+.BR "config add" ;
+.B \-\-price\-in=4
+works as
+.BR "\-\-price\-in 4" :
+.TP
+.BI \-\-api " api"
+.BR anthropic ,
+.BR openai ,
+.B compatible
+(Chat Completions, spoken by most other vendors and by local servers)
+or
+.BR gemini .
+.TP
+.BI \-\-model " id"
+The vendor's name for the model, such as
+.BR claude\-opus\-5\-5 .
+.TP
+.BI \-\-url " url"
+Where the model answers; needed for
+.BR compatible ,
+such as
+.BR http://localhost:11434/v1 .
+.TP
+.BI \-\-vendor " name"
+Who sells it, kept with each version it writes.
+Otherwise it is taken from the api or the url.
+.TP
+.BI \-\-key\-env " var"
+The environment variable that holds the key, if not the vendor's usual
+one.
+.TP
+.BI \-\-key\-command " command"
+A command that prints the key, such as a password manager's.
+.TP
+.BI \-\-price\-in " dollars"
+Dollars a million tokens sent, if not those in
+.BR storypnt 's
+own table.
+.TP
+.BI \-\-price\-out " dollars"
+Dollars a million tokens written back.
+.TP
+.BI \-\-price\-cache " dollars"
+Dollars a million tokens read from the vendor's cache.
+.TP
+.BI \-\-for " jobs"
+The jobs it is for:
+.BR draft ,
+.BR check ,
+.BR extract ,
+or all of them when not given.
+.TP
+.BI \-\-above " \(aqkey band\(aq"
+It drafts every scene above this content level, such as
+.BR "\(aqsex 2\(aq" .
+.TP
+.B \-\-default yes
+The model to use when nothing says which.
+.TP
+.BR \-f ", " \-\-force
+Change a model that is set up already, without asking.
+.SH THE TERMINAL VIEW
+Five views, each a number:
+.B 1
+World, every kind of thing and the sheet of the one under the cursor;
+.B 2
+Plot, the events in order with their arcs, magnitude and tension;
+.B 3
+Draft, the parts, chapters and scenes of the book with their prose;
+.B 4
+Run, every model run and its steps;
+.B 5
+Review, the changes agents and models have proposed.
+.B gt
+and
+.B gT
+go to the next view and the one before, and
+.B 3gt
+to view 3.
+.B ?
+lists the keys of the pane in focus.
+.PP
+The keys are vim's:
+.B j k
+with counts,
+.B gg G
+.B Ctrl\-d Ctrl\-u
+and
+.B h l
+move;
+.B /
+searches the pane, and
+.B n N
+go to the next match and the one before;
+.B u
+and
+.B Ctrl\-r
+undo and redo, across sessions, and
+.B g\- g+
+move back and forth through each state the story has passed through,
+across the branches of its history;
+.B ma
+marks what is under the cursor and
+.B \(aqa
+goes back to it.
+.B Ctrl\-c
+stops a model run at once, and nothing of the answer it was writing is
+kept.
+.B q
+quits; every change is already saved.
+.PP
+In Draft,
+.B e
+opens the scene in your editor and saving it makes a new version;
+.B r
+drafts the scene, chapter or part with a model, and
+.B R
+rebuilds every stale scene, each after showing its plan and estimate
+and waiting for
+.BR y ;
+.B b
+shows the scene's brief,
+.B x
+checks it,
+.B c
+compares two of its versions word by word, and
+.B v
+lists its versions.
+.SS Commands on the : line
+.TP
+.BI :find " text"
+Search every name, value and scene; Enter goes there.
+.TP
+.BR :version " [\fIlabel\fP], " :versions
+Number the state the story is in; list the numbered states, and go back
+to one.
+.TP
+.BI :compare " n \fR[\fPm\fR]\fP"
+What changed between two numbered states, or since one.
+.BI :compare " vn \fR[\fPvm\fR]\fP"
+compares versions of the scene under the cursor, and
+.BI :compare " dn \fR[\fPdm\fR]\fP"
+two drafts of the book.
+.TP
+.BR :draft " [\fIlabel\fP], " :drafts
+Keep the whole book as it stands as a numbered draft; list the drafts,
+and go back to one.
+.TP
+.B :branches
+Where each branch of the history ends; Enter goes there.
+.TP
+.BR :kind " [\fIname\fP]"
+Add a kind of thing of your own.
+.TP
+.BR :define " [\fIkind\fP]"
+Edit the definition of what the cursor is on, or of a kind, in your
+editor.
+.TP
+.B :knows
+For the event under the cursor, what each character knows beside what
+the reader knows.
+.TP
+.B :content
+The book's content notes, topic by topic: the most each is shown, and
+in which chapters.
+.TP
+.B :stale
+Every stale scene, in the order the book tells them, with what changed.
+.TP
+.B :checks
+Every finding of the checks; Enter goes to it.
+.TP
+.BR :authorship " [\fBscene\fP [\fIname\fP]]"
+Who wrote the book, or the scene under the cursor in Draft, or the one
+called
+.IR name ,
+as
+.B storypnt authorship
+prints it.
+.TP
+.BR :files " [\fIfolder\fP|\fBoff\fP]"
+Keep the manuscript as a folder of Markdown files, one a scene, beside
+the story or in
+.IR folder ,
+in step with it both ways;
+.B off
+stops, and leaves the files.
+.TP
+.BR :export " [\fIformat\fP] [\fIfile\fP]"
+Write the book, as
+.B storypnt export
+does.
+.TP
+.BI :run " what"
+Plan a model run:
+.BR book ,
+.BR stale ,
+.BR premise ,
+or
+.BR chapter ,
+.B part
+or
+.B scene
+and a name.
+.TP
+.BR ":direct on" | off
+Let agents write to this story directly, on this machine only, or make
+them propose again.
+.TP
+.BR :world ", " :plot ", " :draft\-view ", " :runs ", " :review
+Go to that view, as
+.B 1
+to
+.B 5
+do.
+.TP
+.BR :help ", " :q ", " :q!
+The keys; quit; quit even while a run is at work, stopping it.
+.SH WRITING PROSE
+Prose is plain text with a little Markdown, as any editor writes it:
+a blank line between paragraphs;
+.B *words*
+or
+.B _words_
+for emphasis;
+.BR *** ,
+.B \-\-\-
+or
+.B ___
+alone on a line for a scene break;
+.B >
+at the start of lines for a quoted block, and
+.B |
+for verse or any lines whose breaks must stay.
+A backslash before one of those marks keeps it as itself.
+.SH FILES
+.TP
+.I story.storypnt
+The story: one SQLite database, which other programs can read.
+While it is open, SQLite may keep a
+.I \-wal
+and a
+.I \-shm
+file beside it; they are gone when the last program closes it.
+.TP
+.I providers.ini
+The models
+.B storypnt
+may call, in the config folder:
+.I $XDG_CONFIG_HOME/storypnt
+or
+.I ~/.config/storypnt
+on Linux and macOS,
+.I %APPDATA%\(rsstorypnt
+on Windows.
+.TP
+.I colors.ini
+In the same folder: a built-in theme by name
+.RB ( catppuccin\-mocha ,
+the default,
+.BR catppuccin\-macchiato ,
+.BR catppuccin\-frappe ,
+.BR catppuccin\-latte ,
+.BR tokyo\-night ,
+.BR gruvbox\-dark ,
+.B nord
+or
+.BR rose\-pine ),
+and any colour of it changed.
+.TP
+The state folder
+What this machine remembers about stories, never written into them:
+where each one's manuscript files are kept, and which stories agents may
+write to directly.
+.I $XDG_STATE_HOME/storypnt
+or
+.I ~/.local/state/storypnt
+on Linux and macOS,
+.I %LOCALAPPDATA%\(rsstorypnt
+on Windows.
+.SH ENVIRONMENT
+.TP
+.BR VISUAL ", " EDITOR
+The editor scenes and definitions open in, in that order.
+.TP
+.BR ANTHROPIC_API_KEY ", " OPENAI_API_KEY ", " GEMINI_API_KEY
+The usual place of each vendor's key, unless a model's
+.B key_env
+or
+.B key_command
+says otherwise.
+.TP
+.BR HTTPS_PROXY ", " ALL_PROXY ", " NO_PROXY
+The proxy for calls to a hosted model.
+A model on this machine is never called through one.
+.TP
+.B NO_COLOR
+When set and not empty, no colour.
+.TP
+.BR TERM ", " COLORTERM
+How many colours the terminal can show; each theme steps down to fit.
+.TP
+.BR XDG_CONFIG_HOME ", " XDG_STATE_HOME ", " HOME
+.RB ( APPDATA ", " LOCALAPPDATA ", " USERPROFILE
+on Windows)
+Where the config and state folders are.
+.SH EXIT STATUS
+0 on success, and 1 on failure, with one line on standard error that
+says what went wrong.
+.B check
+also exits with 1 when it finds anything.
+.SH EXAMPLES
+Start a story and open it:
+.PP
+.RS
+.nf
+storypnt new tides
+storypnt tides.storypnt
+.fi
+.RE
+.PP
+Set up a model, then draft the book without the terminal view, within
+five dollars:
+.PP
+.RS
+.nf
+storypnt config add opus \-\-api anthropic \-\-model claude\-opus\-5\-5
+storypnt write tides.storypnt \-\-limit 5
+.fi
+.RE
+.PP
+Write an ebook, a manuscript to submit, and a record of who wrote it:
+.PP
+.RS
+.nf
+storypnt export tides.storypnt \-\-format epub
+storypnt export tides.storypnt \-\-format docx
+storypnt authorship tides.storypnt > tides\-authorship.txt
+.fi
+.RE
+.SH SEE ALSO
+The documentation:
+.UR https://datapnt.com/tools/storypnt
+.UE .
+.SH BUGS
+Report them at
+.UR https://github.com/ls\-ads/storypnt/issues
+.UE ,
+and anything touching safety or security as
+.I SECURITY.md
+says.
+.SH COPYRIGHT
+.B storypnt
+is free software under the GNU General Public License, version 3 only.
+There is no warranty.

@@ -1,0 +1,304 @@
+name: release
+
+# A tag such as v0.2.0 makes a release (ENG-006, DIST-002):
+#
+# 1. build: storypnt is tested and built on each of six platforms, and
+#    built a second time on another machine, from another folder, with
+#    its crates kept somewhere else.
+# 2. sign: the Windows programs are signed, once signing is set up
+#    (DIST-006; see CONTRIBUTING.md).
+# 3. publish: the two builds of each program must match to the byte, or
+#    nothing is published. Each program is packed with its licence, the
+#    README and the man page (CLI-004), and the release is published with
+#    checksums and a provenance attestation.
+#
+# Run by hand from the Actions tab, it rehearses all of this on the
+# branch chosen, and publishes nothing.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # The compiler every release is built with. Anyone rebuilding a release
+  # needs this same version, so it changes only on purpose.
+  RUST_VERSION: "1.100.1"
+
+jobs:
+  build:
+    name: ${{ matrix.pass }} (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [linux-x86_64, linux-arm64, macos-arm64, macos-x86_64, windows-x86_64, windows-arm64]
+        pass: [build, rebuild]
+        include:
+          - target: linux-x86_64
+            os: ubuntu-latest
+          - target: linux-arm64
+            os: ubuntu-24.04-arm
+          - target: macos-arm64
+            os: macos-latest
+          - target: macos-x86_64
+            os: macos-15-intel
+          - target: windows-x86_64
+            os: windows-latest
+            exe: .exe
+            # The C runtime is linked in, so storypnt.exe needs no VC++
+            # redistributable (DIST-001). /Brepro stops the linker from
+            # stamping the time into the program, so two builds can match.
+            rustflags: -C target-feature=+crt-static -C link-arg=/Brepro
+          - target: windows-arm64
+            os: windows-11-arm
+            exe: .exe
+            rustflags: -C target-feature=+crt-static -C link-arg=/Brepro
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Where this build works from: the rebuild uses another folder.
+      SOURCE: ${{ matrix.pass == 'rebuild' && 'again/storypnt' || '.' }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: ${{ env.SOURCE }}
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt,clippy
+          rustup default "$RUST_VERSION"
+          rustc --version
+      # The folder a build runs in and the folder its crates are kept in
+      # find their way into a program through file names in panic
+      # messages. Both are written as fixed names instead, so the program
+      # is the same wherever it is built.
+      - name: Choose the folders
+        run: |
+          cd "$SOURCE"
+          here="$(pwd)"
+          crates="$RUNNER_TEMP/cargo-${{ matrix.pass }}"
+          if [ "$RUNNER_OS" = Windows ]; then
+            here="$(cygpath -w "$here")"
+            crates="$(cygpath -w "$crates")"
+          fi
+          echo "CARGO_HOME=$crates" >> "$GITHUB_ENV"
+          echo "RELEASE_RUSTFLAGS=--remap-path-prefix=$here=/storypnt --remap-path-prefix=$crates=/cargo ${{ matrix.rustflags }}" >> "$GITHUB_ENV"
+      - name: Format
+        if: matrix.pass == 'build'
+        run: cd "$SOURCE" && cargo fmt --check
+      - name: Lint
+        if: matrix.pass == 'build'
+        run: cd "$SOURCE" && cargo clippy --all-targets --locked -- -D warnings
+      - name: Test
+        if: matrix.pass == 'build'
+        run: cd "$SOURCE" && cargo test --locked
+      - name: Build
+        run: |
+          cd "$SOURCE"
+          RUSTFLAGS="$RELEASE_RUSTFLAGS" cargo build --release --locked
+          program="target/release/storypnt${{ matrix.exe }}"
+          if command -v sha256sum >/dev/null; then sha256sum "$program"; else shasum -a 256 "$program"; fi
+      - name: Check the version against the tag
+        if: github.ref_type == 'tag'
+        run: |
+          actual="$("$SOURCE/target/release/storypnt${{ matrix.exe }}" --version | tr -d '\r')"
+          tag="${GITHUB_REF_NAME#v}"
+          if [ "$actual" != "storypnt $tag" ] && [ "$actual" != "storypnt ${tag%%-*}" ]; then
+            echo "::error::the tag is $GITHUB_REF_NAME, but the program says '$actual'"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.pass }}-${{ matrix.target }}
+          path: ${{ env.SOURCE }}/target/release/storypnt${{ matrix.exe }}
+          if-no-files-found: error
+          retention-days: 7
+
+  # Signing needs an Azure Artifact Signing account. Until the repository's
+  # variables name one, this job is skipped, and only a prerelease or a
+  # rehearsal can go on without it.
+  sign:
+    name: sign (windows)
+    needs: build
+    if: vars.SIGNING_ENDPOINT != ''
+    runs-on: windows-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: build-windows-*
+          path: windows
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
+          files: |
+            ${{ github.workspace }}\windows\build-windows-x86_64\storypnt.exe
+            ${{ github.workspace }}\windows\build-windows-arm64\storypnt.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          description: storypnt
+          description-url: https://github.com/ls-ads/storypnt
+      - name: Check the signatures
+        shell: pwsh
+        run: |
+          foreach ($program in Get-ChildItem windows -Recurse -Filter storypnt.exe) {
+            $signature = Get-AuthenticodeSignature $program.FullName
+            if ($signature.Status -ne 'Valid') {
+              throw "$($program.FullName) is not signed: $($signature.Status) $($signature.StatusMessage)"
+            }
+            "$($program.FullName): signed by $($signature.SignerCertificate.Subject)"
+          }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: signed-windows-x86_64
+          path: windows/build-windows-x86_64/storypnt.exe
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v7
+        with:
+          name: signed-windows-arm64
+          path: windows/build-windows-arm64/storypnt.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: publish
+    needs: [build, sign]
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.sign.result == 'success' || needs.sign.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      TARGETS: linux-x86_64 linux-arm64 macos-arm64 macos-x86_64 windows-x86_64 windows-arm64
+      SIGNED: ${{ needs.sign.result == 'success' }}
+      # A tag without a hyphen, such as v1.2.0, is a final release; one
+      # with a hyphen, such as v1.2.0-rc.1, is a prerelease.
+      FINAL: ${{ github.ref_type == 'tag' && !contains(github.ref_name, '-') }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with:
+          path: built
+      - name: Check that a final release is signed
+        run: |
+          if [ "$SIGNED" != true ]; then
+            if [ "$FINAL" = true ]; then
+              echo "::error::Windows signing is not set up, and a final release must be signed (see CONTRIBUTING.md)"
+              exit 1
+            fi
+            echo "::warning::Windows signing is not set up: the Windows programs here are unsigned"
+          fi
+      - name: Check that both builds of each program match
+        run: |
+          for target in $TARGETS; do
+            case "$target" in windows-*) exe=.exe ;; *) exe= ;; esac
+            first="$(sha256sum < "built/build-$target/storypnt$exe" | cut -d' ' -f1)"
+            second="$(sha256sum < "built/rebuild-$target/storypnt$exe" | cut -d' ' -f1)"
+            echo "$target: $first $second"
+            if [ "$first" != "$second" ]; then
+              echo "::error::the two builds for $target differ"
+              exit 1
+            fi
+            echo "$first  $target/storypnt$exe" >> built-sums.txt
+          done
+      # Every file is given the time of the commit, and the same owner and
+      # order, so the archives too come out the same each time.
+      - name: Pack
+        run: |
+          version="$GITHUB_REF_NAME"
+          stamp="@$(git log -1 --format=%ct)"
+          mkdir -p pack dist
+          for target in $TARGETS; do
+            case "$target" in windows-*) exe=.exe ;; *) exe= ;; esac
+            from="built/build-$target"
+            if [ "$SIGNED" = true ] && [ -n "$exe" ]; then from="built/signed-$target"; fi
+            name="storypnt-$version-$target"
+            mkdir "pack/$name"
+            cp "$from/storypnt$exe" "pack/$name/"
+            cp LICENSE README.md man/storypnt.1 "pack/$name/"
+            chmod 0755 "pack/$name" "pack/$name/storypnt$exe"
+            chmod 0644 "pack/$name/LICENSE" "pack/$name/README.md" "pack/$name/storypnt.1"
+            touch -d "$stamp" "pack/$name" "pack/$name"/*
+            if [ -n "$exe" ]; then
+              (cd pack && find "$name" | LC_ALL=C sort | TZ=UTC zip -X -q -@ "../dist/$name.zip")
+            else
+              tar --sort=name --format=gnu --owner=0 --group=0 --numeric-owner --mtime="$stamp" \
+                -C pack -cf - "$name" | gzip -9 -n > "dist/$name.tar.gz"
+            fi
+          done
+          cd dist
+          sha256sum storypnt-* | LC_ALL=C sort -k2 > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          # The programs as the compiler made them, before any signature:
+          # what someone rebuilding a release compares theirs with.
+          LC_ALL=C sort -k2 ../built-sums.txt > BUILT-SHA256SUMS.txt
+          cat BUILT-SHA256SUMS.txt
+      - name: Write the release notes
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v heading="## [$version]" '
+            index($0, heading) == 1 { found = 1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then
+            if [ "$FINAL" = true ]; then
+              echo "::error::CHANGELOG.md has no section for $version"
+              exit 1
+            fi
+            echo "A prerelease of storypnt. See CHANGELOG.md for what has changed." > notes.md
+          fi
+          cat >> notes.md <<'EOF'
+
+          ## Checking a download
+
+          `SHA256SUMS.txt` holds the SHA-256 of each archive, and each archive
+          carries a provenance attestation, which the GitHub CLI checks:
+          `gh attestation verify FILE --repo ls-ads/storypnt`.
+          `BUILT-SHA256SUMS.txt` holds the SHA-256 of each program as it was
+          built, before the Windows programs were signed; CONTRIBUTING.md says
+          how to build one yourself and compare.
+          EOF
+          cat notes.md
+      - uses: actions/attest-build-provenance@v4
+        if: github.ref_type == 'tag'
+        with:
+          subject-path: dist/storypnt-*
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          extra=()
+          if [ "$FINAL" != true ]; then
+            extra+=(--prerelease)
+          fi
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --verify-tag \
+            --title "storypnt $GITHUB_REF_NAME" \
+            --notes-file notes.md \
+            "${extra[@]}"
+      - name: Keep the rehearsal's archives
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v7
+        with:
+          name: rehearsal
+          path: dist/
+          retention-days: 7
