@@ -866,10 +866,15 @@ impl Store {
     /// keeps, which is what will let two copies be recognised as the same
     /// story, and the program that made it.
     pub(super) fn write_identity(&self) -> Result<(), String> {
-        self.run(
-            &format!("INSERT INTO meta (key, value) VALUES ('story_id', {NEW_ID})"),
-            [],
-        )?;
+        let id = self.new_id()?;
+        self.keep_identity(&id)
+    }
+
+    /// Give a new file the identity of the story it holds: `id`, kept from
+    /// the story it was read back from (FILE-009), or new. Its history
+    /// starts empty either way.
+    pub(super) fn keep_identity(&self, id: &str) -> Result<(), String> {
+        self.set_meta("story_id", id)?;
         self.set_meta("made_with", concat!("storypnt ", env!("CARGO_PKG_VERSION")))?;
         self.set_head(0)
     }

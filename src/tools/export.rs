@@ -121,6 +121,37 @@ pub fn export_place(story: &Path, named: Option<&Path>, exported: &Exported) -> 
     }
 }
 
+/// Write `text` as the file at `path`, whole: it is written beside its
+/// place and moved in, so no reader sees half of it. A story, or any other
+/// SQLite database, is never written over, so a slip of `--out` cannot
+/// cost the author a story.
+pub fn write_whole(path: &Path, text: &str) -> Result<(), String> {
+    if path.is_dir() {
+        return Err(format!("{} is a folder", path.display()));
+    }
+    if is_database(path) {
+        return Err(format!(
+            "{} is a database, perhaps a story; storypnt will not write over it",
+            path.display()
+        ));
+    }
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let fresh = path.with_file_name(format!(".{name}.new"));
+    std::fs::write(&fresh, text).map_err(|error| format!("cannot write {}: {error}", fresh.display()))?;
+    std::fs::rename(&fresh, path).map_err(|error| format!("cannot write {}: {error}", path.display()))
+}
+
+/// Whether the file at `path` begins as every SQLite database begins.
+fn is_database(path: &Path) -> bool {
+    let mut start = [0u8; 16];
+    std::fs::File::open(path)
+        .and_then(|mut file| std::io::Read::read_exact(&mut file, &mut start))
+        .is_ok_and(|()| &start == b"SQLite format 3\0")
+}
+
 /// Refuse a place the author named before anything is made for it: the
 /// folder a file goes in must be there already. A book by chapter makes
 /// its own folder.
@@ -142,19 +173,7 @@ pub fn ready_to_write(named: Option<&Path>, format: Format) -> Result<(), String
 /// written beside its place and moved in, so no reader sees half of one.
 /// Gives back what was written.
 pub fn write_export(place: &Path, exported: &Exported) -> Result<Vec<PathBuf>, String> {
-    let write = |path: &Path, text: &str| -> Result<PathBuf, String> {
-        if path.is_dir() {
-            return Err(format!("{} is a folder", path.display()));
-        }
-        let name = path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let fresh = path.with_file_name(format!(".{name}.new"));
-        std::fs::write(&fresh, text).map_err(|error| format!("cannot write {}: {error}", fresh.display()))?;
-        std::fs::rename(&fresh, path).map_err(|error| format!("cannot write {}: {error}", path.display()))?;
-        Ok(path.to_path_buf())
-    };
+    let write = |path: &Path, text: &str| write_whole(path, text).map(|()| path.to_path_buf());
     match &exported.files {
         Files::One(text) => Ok(vec![write(place, text)?]),
         Files::Folder(files) => {

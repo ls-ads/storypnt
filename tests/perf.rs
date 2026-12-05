@@ -258,6 +258,29 @@ fn a_story_of_2000_objects_and_500000_words_stays_quick() {
     let exported = story.export(Format::Html, "big").unwrap();
     assert_eq!(exported.unwritten, 0);
     within("export the book as HTML", started.elapsed(), Duration::from_millis(500));
+
+    // FILE-009: the whole story written out as text, then loaded into a
+    // file of its own. Run from the command line, where a few seconds would do;
+    // held to less, so a slow query is noticed.
+    let started = Instant::now();
+    let text = story.dump().unwrap();
+    let took = started.elapsed();
+    eprintln!(
+        "the story as text: {:.1} MB, {} lines",
+        text.len() as f64 / 1e6,
+        text.lines().count()
+    );
+    within("dump the whole story", took, Duration::from_millis(1_000));
+    let started = Instant::now();
+    Story::load(&text, &folder.file("again.storypnt"))
+        .unwrap()
+        .close()
+        .unwrap();
+    within(
+        "load it into a new file",
+        started.elapsed(),
+        Duration::from_millis(2_000),
+    );
     story.close().unwrap();
 
     // PERF-001: from opening the file to the first screen drawn.

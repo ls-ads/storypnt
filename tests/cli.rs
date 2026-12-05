@@ -61,6 +61,8 @@ fn help_prints_the_usage_and_succeeds() {
         for line in [
             "storypnt STORY",
             "storypnt new STORY",
+            "storypnt dump STORY",
+            "storypnt load TEXT",
             "storypnt --help",
             "storypnt --version",
         ] {
@@ -329,6 +331,68 @@ fn export_writes_the_book_beside_the_story_named_for_its_draft() {
     );
     let bare = storypnt(&["export"]);
     assert_eq!(bare.status.code(), Some(1), "export needs a story");
+}
+
+/// `dump` writes the whole story as text beside it, and `load` reads it
+/// into a story of its own named for the text; neither writes over a story.
+/// (FILE-009)
+#[test]
+fn dump_writes_the_story_as_text_and_load_reads_it_back() {
+    let folder = Folder::new();
+    let path = folder.file("tides.storypnt");
+    let mut story = storypnt::tools::Story::create(&path).unwrap();
+    let event = story.add_event_near(None, true, "The stair gives way").unwrap();
+    story
+        .save_prose(&event, "The stair gave *way*.", storypnt::tools::AUTHOR, "")
+        .unwrap();
+    story.close().unwrap();
+
+    let dumped = storypnt_in(folder.path(), &["dump", "tides.storypnt"]);
+    assert_eq!(dumped.status.code(), Some(0), "{}", text(&dumped.stderr));
+    assert_eq!(
+        text(&dumped.stdout),
+        "wrote the story as text to tides.storypnt.txt\n\
+         read it back into a story with: storypnt load tides.storypnt.txt\n"
+    );
+    let written = std::fs::read_to_string(folder.file("tides.storypnt.txt")).unwrap();
+    assert!(written.contains("\n  text: The stair gave *way*.\n"), "{written}");
+
+    // The story is still there, so loading beside it needs another name.
+    let refused = storypnt_in(folder.path(), &["load", "tides.storypnt.txt"]);
+    assert_one_line_error(
+        &refused,
+        "storypnt: cannot load tides.storypnt.txt: tides.storypnt already exists; storypnt will not replace it",
+    );
+    let loaded = storypnt_in(
+        folder.path(),
+        &["load", "tides.storypnt.txt", "--out", "again.storypnt"],
+    );
+    assert_eq!(loaded.status.code(), Some(0), "{}", text(&loaded.stderr));
+    assert_eq!(
+        text(&loaded.stdout),
+        "made again.storypnt from tides.storypnt.txt\nopen it with: storypnt again.storypnt\n"
+    );
+    let again = storypnt::tools::Story::open(&folder.file("again.storypnt")).unwrap();
+    assert_eq!(again.dump().unwrap(), written);
+    again.close().unwrap();
+
+    // Text, or a book, is never written over a story.
+    for args in [
+        &["dump", "tides.storypnt", "--out", "again.storypnt"][..],
+        &["export", "tides.storypnt", "--out", "again.storypnt"],
+    ] {
+        assert_one_line_error(
+            &storypnt_in(folder.path(), args),
+            "storypnt: again.storypnt is a database, perhaps a story; storypnt will not write over it",
+        );
+    }
+    let not_text = storypnt_in(folder.path(), &["load", "again.storypnt", "--out", "third.storypnt"]);
+    assert_eq!(not_text.status.code(), Some(1));
+    assert!(text(&not_text.stderr).starts_with("storypnt: cannot read again.storypnt: "));
+    assert_eq!(
+        folder.names(),
+        vec!["again.storypnt", "tides.storypnt", "tides.storypnt.txt"]
+    );
 }
 
 #[test]

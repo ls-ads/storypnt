@@ -36,7 +36,7 @@ pub use crate::store::{DraftRow, VersionRow};
 pub use check::Checked;
 pub use compare::{DraftsCompared, SceneCompared};
 pub use define::DefinitionTarget;
-pub use export::{Exported, Files, export_place, ready_to_write, write_export};
+pub use export::{Exported, Files, export_place, ready_to_write, write_export, write_whole};
 pub use order::Order;
 pub use proposals::{Applied, Asked, EditLine, Proposal, Proposed, SavedProse, Standing, Target};
 pub use versions::{Difference, SceneLine, StateVersion, count_words};
@@ -80,6 +80,20 @@ impl Story {
 
     pub fn open(path: &Path) -> Result<Story, String> {
         Store::open(path).map(Story::with)
+    }
+
+    /// Make a new story file at `path` from text that `dump` wrote: the
+    /// same story, with the same ids, and no history yet. (FILE-009)
+    pub fn load(text: &str, path: &Path) -> Result<Story, String> {
+        Store::load(path, text).map(Story::with)
+    }
+
+    /// The whole story as plain text: its state and the current prose of
+    /// each scene, which `load` reads back with nothing lost. The format is
+    /// described in `crate::dump`, and what goes in it in `store::dump`.
+    /// (FILE-009)
+    pub fn dump(&self) -> Result<String, String> {
+        self.store.dump()
     }
 
     fn with(store: Store) -> Story {

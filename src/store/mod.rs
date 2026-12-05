@@ -7,6 +7,7 @@
 
 mod builtin;
 mod define;
+mod dump;
 mod proposals;
 mod rows;
 mod schema;
@@ -60,6 +61,17 @@ impl Store {
     /// Make a new story file at `path`, holding the built-in kinds and
     /// nothing else. Never replaces a file that is already there.
     pub fn create(path: &Path) -> Result<Store, String> {
+        let title = title_from(path);
+        Self::make(path, |store| {
+            store.seed_built_in(&title)?;
+            store.write_identity()
+        })
+    }
+
+    /// Make a new story file at `path`, its tables filled by `fill`. Never
+    /// replaces a file that is already there, and leaves none behind when
+    /// `fill` fails.
+    fn make(path: &Path, fill: impl FnOnce(&Store) -> Result<(), String>) -> Result<Store, String> {
         // `create_new` claims the name in one step, so two storypnts started
         // together cannot both believe they made the file.
         OpenOptions::new()
@@ -73,7 +85,7 @@ impl Store {
                 _ => format!("cannot create {}: {error}", path.display()),
             })?;
 
-        let made = Self::fill_new_file(path);
+        let made = Self::fill_new_file(path, fill);
         if made.is_err() {
             // A half-made file would only confuse the next attempt.
             let _ = std::fs::remove_file(path);
@@ -81,18 +93,16 @@ impl Store {
         made
     }
 
-    fn fill_new_file(path: &Path) -> Result<Store, String> {
+    fn fill_new_file(path: &Path, fill: impl FnOnce(&Store) -> Result<(), String>) -> Result<Store, String> {
         let mut store = Store {
             conn: Self::connect(path)?,
             notice: None,
         };
-        let title = title_from(path);
         // The tables go in before write-ahead logging is switched on, so the
         // finished file is complete on disk by itself from its first moment.
         store.transaction(|store| {
             store.conn.execute_batch(schema::TABLES).map_err(failed)?;
-            store.seed_built_in(&title)?;
-            store.write_identity()?;
+            fill(store)?;
             store
                 .conn
                 .pragma_update(None, "application_id", schema::APPLICATION_ID)

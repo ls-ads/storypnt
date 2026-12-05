@@ -24,6 +24,8 @@ fn main() -> ExitCode {
         Command::Mcp(path) => storypnt::mcp::run(&path),
         Command::Check(path) => return check_story(&path),
         Command::Export { story, format, out } => export_story(&story, format.as_deref(), out.as_deref()),
+        Command::Dump { story, out } => dump_story(&story, out.as_deref()),
+        Command::Load { text, out } => load_story(&text, out.as_deref()),
         Command::Usage => {
             eprintln!("{}", cli::USAGE);
             return ExitCode::FAILURE;
@@ -86,6 +88,34 @@ fn export_story(path: &Path, format: Option<&str>, out: Option<&Path>) -> Result
     let place = tools::export_place(path, out, &exported);
     tools::write_export(&place, &exported)?;
     println!("{}", exported.told(&place).join("\n"));
+    Ok(())
+}
+
+/// Write the whole story as text, beside it unless told where. (FILE-009)
+fn dump_story(path: &Path, out: Option<&Path>) -> Result<(), String> {
+    let story = Story::open(path)?;
+    let text = story.dump();
+    story.close()?;
+    let text = text?;
+    let place = out.map_or_else(|| cli::dump_path(path), Path::to_path_buf);
+    tools::write_whole(&place, &text)?;
+    println!("wrote the story as text to {}", place.display());
+    println!(
+        "read it back into a story with: storypnt load {}",
+        cli::shell_word(&place)
+    );
+    Ok(())
+}
+
+/// Make a new story file from text that `dump` wrote. (FILE-009)
+fn load_story(text_path: &Path, out: Option<&Path>) -> Result<(), String> {
+    let shown = text_path.display();
+    let text = std::fs::read_to_string(text_path).map_err(|error| format!("cannot read {shown}: {error}"))?;
+    let place = out.map_or_else(|| cli::load_path(text_path), Path::to_path_buf);
+    let story = Story::load(&text, &place).map_err(|error| format!("cannot load {shown}: {error}"))?;
+    story.close()?;
+    println!("made {} from {shown}", place.display());
+    println!("open it with: storypnt {}", cli::shell_word(&place));
     Ok(())
 }
 

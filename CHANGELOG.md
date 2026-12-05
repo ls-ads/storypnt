@@ -155,6 +155,19 @@ This project follows [Semantic Versioning](https://semver.org/).
 - `:stale` lists every stale scene in the order the book tells them, each
   with every line of its brief that reads differently now: what it said,
   and what it says.
+- `storypnt dump STORY` writes the whole story as one plain text file:
+  every object, deleted ones too, with a line for each value named by its
+  field's key, options by their labels, prose and other long text between
+  fences of tildes as it stands, and the kinds and fields last. It is
+  written beside the story as `STORY.txt` unless `--out` names the file.
+  `storypnt load TEXT` makes a story file of it again, with the same ids,
+  so it is the same story; a typo is refused with its line, and a
+  file is never replaced. The history, older versions of the prose, state
+  versions and drafts are left out. A story of 500,000 words dumps in
+  about 0.3 s and loads in about 0.25 s.
+- Several processes writing to one story at once, the author's and three
+  agents', lose nothing and keep one line of history: `tests/processes.rs`
+  runs them.
 
 ### Changed
 
@@ -185,6 +198,8 @@ This project follows [Semantic Versioning](https://semver.org/).
   A tab typed in an option is read as a space.
 - Returning the story to an earlier state leaves the prose alone, and
   restoring a draft takes away prose written after it.
+- `storypnt export --out` naming a story file no longer writes the book
+  over it: storypnt never writes text over a SQLite database.
 - A scene is held to the content ceilings of the chapter the book puts it
   in. Two scenes telling one event are both placed with it. A secret
   learned at an event since deleted is no longer known from the start.

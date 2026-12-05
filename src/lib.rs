@@ -30,6 +30,8 @@
 //! - `content` — content levels and the ceilings that hold them. Pure.
 //! - `diff` — what differs between two versions of prose, word by word.
 //!   Pure.
+//! - `dump` — a whole story as one plain text file, and the reading of it
+//!   back: the format of `storypnt dump` and `storypnt load`. Pure.
 //! - `export` — the book as Markdown, plain text or HTML, from a draft.
 //!   Pure.
 //! - `names` — the names storypnt gives files, from cleaned titles.
@@ -54,6 +56,7 @@ pub mod cli;
 pub mod compile;
 pub mod content;
 pub mod diff;
+pub mod dump;
 pub mod export;
 pub mod folders;
 pub mod history;

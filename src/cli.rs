@@ -16,6 +16,10 @@ Usage:
   storypnt check STORY    check the plan and the drafts against the story
   storypnt export STORY [--format FORMAT] [--out PLACE]
                           write the book as markdown, chapters, text or html
+  storypnt dump STORY [--out FILE]
+                          write the whole story as one text file, for git
+  storypnt load TEXT [--out STORY]
+                          make a new story file from what dump wrote
   storypnt mcp STORY      serve the story to an agent over MCP, on stdio
   storypnt --help         show this help
   storypnt --version      show the version
@@ -32,6 +36,13 @@ changed since, so every file can be traced to a draft. Without --out the
 file goes beside the story, named for it and the draft; the format, when
 not named, follows the ending of --out, or else is markdown. chapters is a
 folder with a Markdown file for each chapter.
+
+dump writes the story's kinds, fields and objects and the current prose
+of each scene, beside the story as STORY.txt unless --out names the file.
+load makes a story file of it again: the same story, with the same ids,
+named for the text less its .txt unless --out names it. It never
+replaces a file. Neither carries the history, the older versions of the
+prose, or the numbered versions and drafts.
 
 A story file whose name is a command word or starts with a dash is opened
 with its folder in front: storypnt ./new";
@@ -63,6 +74,11 @@ pub enum Command {
         format: Option<String>,
         out: Option<PathBuf>,
     },
+    /// `dump STORY [--out FILE]`: write the whole story as text. (FILE-009)
+    Dump { story: PathBuf, out: Option<PathBuf> },
+    /// `load TEXT [--out STORY]`: make a new story file from that text.
+    /// (FILE-009)
+    Load { text: PathBuf, out: Option<PathBuf> },
     /// Anything else, or nothing at all: print the usage as an error.
     Usage,
 }
@@ -78,6 +94,14 @@ pub fn parse(args: &[OsString]) -> Command {
         [word, target] if word == "mcp" && !is_flag(target) => Command::Mcp(PathBuf::from(target)),
         [word, target] if word == "check" && !is_flag(target) => Command::Check(PathBuf::from(target)),
         [word, rest @ ..] if word == "export" => parse_export(rest),
+        [word, rest @ ..] if word == "dump" => match parse_with_out(rest) {
+            Some((story, out)) => Command::Dump { story, out },
+            None => Command::Usage,
+        },
+        [word, rest @ ..] if word == "load" => match parse_with_out(rest) {
+            Some((text, out)) => Command::Load { text, out },
+            None => Command::Usage,
+        },
         [target] if !is_command(target) && !is_flag(target) => Command::Open(PathBuf::from(target)),
         _ => Command::Usage,
     }
@@ -86,7 +110,9 @@ pub fn parse(args: &[OsString]) -> Command {
 /// A word that names a command, so a story by that name is opened as
 /// `./new`, as the usage says.
 fn is_command(arg: &OsStr) -> bool {
-    arg == "new" || arg == "mcp" || arg == "check" || arg == "export"
+    ["new", "mcp", "check", "export", "dump", "load"]
+        .iter()
+        .any(|word| arg == *word)
 }
 
 /// What follows `export`: the story, and the format and the place in any
@@ -113,6 +139,49 @@ fn parse_export(args: &[OsString]) -> Command {
         Some(story) => Command::Export { story, format, out },
         None => Command::Usage,
     }
+}
+
+/// One path, and `--out` with another, in either order.
+fn parse_with_out(args: &[OsString]) -> Option<(PathBuf, Option<PathBuf>)> {
+    let mut first = None;
+    let mut out = None;
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        if arg == "--out" || arg == "-o" {
+            out = Some(PathBuf::from(args.next()?));
+        } else if is_flag(arg) || first.is_some() {
+            return None;
+        } else {
+            first = Some(PathBuf::from(arg));
+        }
+    }
+    Some((first?, out))
+}
+
+/// Where `dump` writes when not told: beside the story, its whole name
+/// with `.txt` after it, so `tides.storypnt` gives `tides.storypnt.txt`.
+pub fn dump_path(story: &Path) -> PathBuf {
+    let mut name = story.as_os_str().to_owned();
+    name.push(".txt");
+    PathBuf::from(name)
+}
+
+/// The story `load` makes when not told: the text's name less its `.txt`,
+/// ending in `.storypnt`, so `tides.storypnt.txt` gives `tides.storypnt`
+/// back and `notes.txt` gives `notes.storypnt`.
+pub fn load_path(text: &Path) -> PathBuf {
+    let stem = if text.extension().is_some_and(|ending| ending == "txt") {
+        text.with_extension("")
+    } else {
+        text.to_path_buf()
+    };
+    if stem.extension().is_some_and(|ending| ending == EXTENSION) {
+        return stem;
+    }
+    let mut name = stem.into_os_string();
+    name.push(".");
+    name.push(EXTENSION);
+    PathBuf::from(name)
 }
 
 fn is_flag(arg: &OsStr) -> bool {
@@ -191,6 +260,56 @@ mod tests {
         assert_eq!(parsed(&["export", "tides", "--verbose"]), Command::Usage);
         // A story called `export` is opened with its folder in front.
         assert_eq!(parsed(&["./export"]), Command::Open(PathBuf::from("./export")));
+    }
+
+    #[test]
+    fn dump_and_load_take_a_path_and_where_to_write() {
+        let dump = |story: &str, out: Option<&str>| Command::Dump {
+            story: PathBuf::from(story),
+            out: out.map(PathBuf::from),
+        };
+        assert_eq!(parsed(&["dump", "tides"]), dump("tides", None));
+        assert_eq!(parsed(&["dump", "-o", "t.txt", "tides"]), dump("tides", Some("t.txt")));
+        assert_eq!(
+            parsed(&["load", "tides.txt", "--out", "b.storypnt"]),
+            Command::Load {
+                text: PathBuf::from("tides.txt"),
+                out: Some(PathBuf::from("b.storypnt")),
+            }
+        );
+        for args in [
+            &["dump"][..],
+            &["load"],
+            &["dump", "a", "b"],
+            &["load", "a", "--out"],
+            &["dump", "a", "-f", "x"],
+        ] {
+            assert_eq!(parsed(args), Command::Usage, "{args:?}");
+        }
+        assert_eq!(parsed(&["./dump"]), Command::Open(PathBuf::from("./dump")));
+        assert_eq!(
+            parsed(&["load"]),
+            Command::Usage,
+            "a story called load is opened as ./load"
+        );
+    }
+
+    #[test]
+    fn dump_and_load_name_what_they_write_after_what_they_read() {
+        assert_eq!(
+            dump_path(Path::new("tides.storypnt")),
+            PathBuf::from("tides.storypnt.txt")
+        );
+        assert_eq!(dump_path(Path::new("drafts/tides")), PathBuf::from("drafts/tides.txt"));
+        assert_eq!(
+            load_path(Path::new("tides.storypnt.txt")),
+            PathBuf::from("tides.storypnt")
+        );
+        assert_eq!(
+            load_path(Path::new("drafts/notes.txt")),
+            PathBuf::from("drafts/notes.storypnt")
+        );
+        assert_eq!(load_path(Path::new("tides.dump")), PathBuf::from("tides.dump.storypnt"));
     }
 
     #[test]
