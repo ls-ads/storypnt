@@ -7,8 +7,8 @@
 //! from start to end, and a scene whose draft is clean. A change to what
 //! the checks report shows up as a difference from the file, to be read
 //! and accepted on purpose: run with `STORYPNT_BLESS=1` to write it
-//! afresh, then read the diff. (CHECK-001, CHECK-002, CHECK-006,
-//! CHECK-008, CHECK-009, TEXT-010)
+//! afresh, then read the diff. (CHECK-001, CHECK-002, CHECK-004,
+//! CHECK-006, CHECK-008, CHECK-009, TEXT-010)
 
 mod common;
 
@@ -136,8 +136,23 @@ By dark the coast was a line of small lights, each one a house that owed money t
 She slept in the end, with her boots on and her hand on the lid, and dreamed of nothing at all.";
 
 /// A clean draft: speech, names the story has, and its length.
-const THE_DEBT: &str = "Cora counted it twice. The debt came to more than the ship.\n\n“Ada will pay,” said \
+const THE_DEBT: &str = "Cora counted it twice. The debt came to more than the ship.\n\n“Ada will pay,” Cora told \
 Bram Holt, who had not been asked.\n\n“Ada Vale pays nobody,” Cora said.";
+
+/// Told in the present where the story is told in the past, seen through
+/// Cora's eyes without naming her, with Bram speaking where the scene's
+/// event does not have him, and a phrase it keeps coming back to.
+const THE_CONFESSION: &str = "She stands at the window and looks at the harbour. The tide is out. The \
+boats are on their sides in the mud, and she thinks of the debt. She knows what it is. It is more than \
+the ship.\n\n“Ada knows,” Bram Holt says behind her.\n\nShe turns from the window. He is right: Ada \
+knows, and has known all along. The light is going. The gulls are loud.\n\nShe turns from the window \
+and looks at him. He looks tired. He has the letter in his hand, and he does not give it to her.\n\nShe \
+turns from the window a third time, and the room is empty.";
+
+/// Narration that says "I", where the story is told in close third.
+const THE_WATCH: &str = "I kept the lamp lit until the oil ran low. I counted the boats that came in, and \
+I wrote each one down. My hand shook. I did not stop until dawn, and by then the harbour was grey and \
+still.";
 
 fn harbour() -> Book {
     let mut book = Book::new();
@@ -153,6 +168,8 @@ fn harbour() -> Book {
             ("paragraph", "3"),
             ("paragraph_spread", "1"),
             ("language", "1"),
+            ("pov", "close third"),
+            ("tense", "past"),
         ],
     );
     let ada = book.add("character", "Ada Vale");
@@ -264,6 +281,14 @@ fn harbour() -> Book {
         Some(THE_DEBT),
     );
     book.scene("An empty room", &[], None);
+    book.event("The debt comes due", &[("who", "Ada Vale")]);
+    book.scene(
+        "The confession",
+        &[("tells", "The debt comes due"), ("pov", "Cora")],
+        Some(THE_CONFESSION),
+    );
+    book.event("Cora keeps watch", &[("who", "Cora")]);
+    book.scene("The watch", &[("tells", "Cora keeps watch")], Some(THE_WATCH));
     book
 }
 
@@ -328,6 +353,11 @@ fn the_story_holds_a_mistake_of_every_sort_and_each_is_found() {
         Check::Paragraphs,
         Check::Banned,
         Check::Language,
+        Check::Tense,
+        Check::Person,
+        Check::Viewpoint,
+        Check::Speaker,
+        Check::Repeated,
     ] {
         assert!(found.contains(&check), "nothing was found for {check:?}");
     }

@@ -1,4 +1,4 @@
-3 of 5 scenes drafted
+5 of 7 scenes drafted
 
 The plan: 9 findings
 - scene with no event: The scene "An empty room" tells no event, so the plan says nothing of what happens in it.
@@ -20,3 +20,13 @@ Scene 1, "The letter": 4 findings
 Scene 3, "The ship": 2 findings
 - sentences: Narration's sentences run to 21 words typically, against about 10 set on the story, most within 3 of that: 0% of 11 are within 3.
 - paragraphs: Narration's paragraphs run to 1 sentence typically, against about 3 set on the story, most within 1 of that: 0% of 11 are within 1.
+
+Scene 5, "The confession": 5 findings
+- sentences: Narration's sentences run to 5 words typically, against about 10 set on the story, most within 3 of that: 28% of 14 are within 3.
+- tense: Narration is in the present tense: words such as "is" and "looks" come 22 times in it, against 0 in the past, and the story is told in the past.
+- point of view: The scene is seen through the eyes of Cora, who is not named in it.
+- speaker not in the scene: Bram Holt speaks here, "…Ada knows,” Bram Holt says behind her…", and is in none of the events the scene tells.
+- repeated phrase: "turns from the window" comes 3 times.
+
+Scene 6, "The watch": 1 finding
+- person: Narration says "I" or "my" 5 times outside speech and italics, and the story is told in close third; first: "…I kept the lamp…".

@@ -9,6 +9,7 @@
 use std::collections::HashSet;
 
 use super::measure::{measure, median};
+use super::telling;
 use super::words::{NOT_NAMES, strong};
 use super::{Check, Finding};
 use crate::compile::{Book, Spread};
@@ -93,11 +94,12 @@ impl<'b, 'a> Drafts<'b, 'a> {
         let scene: Vec<Id> = slot.id().cloned().into_iter().collect();
         let pieces = pieces(text);
         let mut found = Vec::new();
-        let finding = |check: Check, about: Vec<Id>, text: String| Finding {
+        let finding = |check: Check, about: Vec<Id>, text: String, place: Option<String>| Finding {
             check,
             scene: Some(at),
             about: scene.iter().cloned().chain(about).collect(),
             text,
+            place,
         };
         if self.english {
             for (name, times, context) in self.unknown_names(&pieces) {
@@ -107,7 +109,7 @@ impl<'b, 'a> Drafts<'b, 'a> {
                         format!("\"{name}\" is not a name the story has, and comes {n} times; first: \"…{context}…\".")
                     }
                 };
-                found.push(finding(Check::Name, Vec::new(), text));
+                found.push(finding(Check::Name, Vec::new(), text, Some(context)));
             }
         }
         let measured = measure(text);
@@ -125,6 +127,7 @@ impl<'b, 'a> Drafts<'b, 'a> {
                         thousands(target.words),
                         off.abs()
                     ),
+                    None,
                 ));
             }
         }
@@ -133,13 +136,13 @@ impl<'b, 'a> Drafts<'b, 'a> {
             && measured.sentences.len() >= FEWEST_SENTENCES
             && let Some(text) = off_target(world, target, &measured.sentences, "sentences", "words")
         {
-            found.push(finding(Check::Sentences, vec![target.set_on.clone()], text));
+            found.push(finding(Check::Sentences, vec![target.set_on.clone()], text, None));
         }
         if let Some(target) = &targets.paragraph
             && measured.paragraphs.len() >= FEWEST_PARAGRAPHS
             && let Some(text) = off_target(world, target, &measured.paragraphs, "paragraphs", "sentences")
         {
-            found.push(finding(Check::Paragraphs, vec![target.set_on.clone()], text));
+            found.push(finding(Check::Paragraphs, vec![target.set_on.clone()], text, None));
         }
         let lower: Vec<String> = pieces.iter().map(|piece| folded(&piece.to_lowercase())).collect();
         for phrase in &self.banned {
@@ -149,13 +152,16 @@ impl<'b, 'a> Drafts<'b, 'a> {
                     1 => format!("\"{phrase}\" is used, and the story bans it."),
                     n => format!("\"{phrase}\" is used {n} times, and the story bans it."),
                 };
-                found.push(finding(Check::Banned, Vec::new(), text));
+                found.push(finding(Check::Banned, Vec::new(), text, Some(phrase.clone())));
             }
         }
         if self.english
-            && let Some(text) = self.strong_language(at, &pieces)
+            && let Some((text, first)) = self.strong_language(at, &pieces)
         {
-            found.push(finding(Check::Language, Vec::new(), text));
+            found.push(finding(Check::Language, Vec::new(), text, Some(first)));
+        }
+        if self.english {
+            found.extend(telling::check(self.book, at, text));
         }
         found
     }
@@ -198,9 +204,10 @@ impl<'b, 'a> Drafts<'b, 'a> {
     }
 
     /// The strong language the scene uses beyond the most its level
-    /// allows: each word with its band and how often it comes. `None`
-    /// when it uses none, or no level reaches the scene.
-    fn strong_language(&self, at: usize, pieces: &[String]) -> Option<String> {
+    /// allows: each word with its band and how often it comes, and the
+    /// first of them. `None` when it uses none, or no level reaches the
+    /// scene.
+    fn strong_language(&self, at: usize, pieces: &[String]) -> Option<(String, String)> {
         let limit = self.book.content_limit(at, "language")?;
         let mut used: Vec<(String, i64, usize)> = Vec::new();
         for piece in pieces {
@@ -235,19 +242,20 @@ impl<'b, 'a> Drafts<'b, 'a> {
                 }
             })
             .collect();
-        Some(format!(
+        let said = format!(
             "Strong language past the level set by {}, {} ({}): {}.",
             limit.from,
             limit.level,
             limit.words,
             listed.join(", ")
-        ))
+        );
+        Some((said, used[0].0.clone()))
     }
 }
 
 /// The text of a draft in pieces a sentence cannot run across: each
 /// paragraph, each paragraph of a quoted block, each line of verse.
-fn pieces(text: &str) -> Vec<String> {
+pub(super) fn pieces(text: &str) -> Vec<String> {
     let mut found = Vec::new();
     for block in prose::parse(text) {
         match block {
@@ -264,17 +272,17 @@ fn pieces(text: &str) -> Vec<String> {
 
 /// A word as written, and whether a sentence or a speech starts with it,
 /// where a capital says nothing.
-struct Word {
-    text: String,
-    starts_sentence: bool,
+pub(super) struct Word {
+    pub(super) text: String,
+    pub(super) starts_sentence: bool,
     /// Where it is in its piece, in bytes.
-    start: usize,
-    end: usize,
+    pub(super) start: usize,
+    pub(super) end: usize,
 }
 
 /// The words of one piece, each with whether it starts a sentence: the
 /// first, and any after an end of sentence, a colon or an opening quote.
-fn words_of(piece: &str) -> Vec<Word> {
+pub(super) fn words_of(piece: &str) -> Vec<Word> {
     let mut words = Vec::new();
     let mut current = String::new();
     let mut start = 0;
@@ -321,7 +329,7 @@ fn words_of(piece: &str) -> Vec<Word> {
 
 /// Whether a word is written with a capital and is not all capitals,
 /// which is shouting or an abbreviation rather than a name.
-fn is_capitalised(word: &str) -> bool {
+pub(super) fn is_capitalised(word: &str) -> bool {
     let mut letters = word.chars().filter(|c| c.is_alphabetic());
     let Some(first) = letters.next() else { return false };
     let rest: Vec<char> = letters.collect();
@@ -330,7 +338,7 @@ fn is_capitalised(word: &str) -> bool {
 
 /// A word without the possessive on its end: `Ada's` is `Ada`, whichever
 /// apostrophe it is written with.
-fn bare(word: &str) -> String {
+pub(super) fn bare(word: &str) -> String {
     for apostrophe in APOSTROPHES {
         for ending in [format!("{apostrophe}s"), apostrophe.to_string()] {
             if let Some(stem) = word.strip_suffix(ending.as_str())
@@ -345,7 +353,7 @@ fn bare(word: &str) -> String {
 
 /// The words of a name or a text, lower case, bare and folded, for
 /// knowing a name when it is met; a hyphened name gives each of its parts.
-fn name_words(text: &str) -> Vec<String> {
+pub(super) fn name_words(text: &str) -> Vec<String> {
     text.split(|c: char| !(c.is_alphanumeric() || APOSTROPHES.contains(&c)))
         .filter(|word| !word.is_empty())
         .map(|word| folded(&bare(word).to_lowercase()))
@@ -357,7 +365,7 @@ fn name_words(text: &str) -> Vec<String> {
 const APOSTROPHES: [char; 3] = ['\'', '’', 'ʼ'];
 
 /// `text` with every apostrophe made the straight one.
-fn folded(text: &str) -> String {
+pub(super) fn folded(text: &str) -> String {
     text.replace(APOSTROPHES, "'")
 }
 

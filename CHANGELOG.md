@@ -223,6 +223,16 @@ This project follows [Semantic Versioning](https://semver.org/).
   prompt cache, and the estimate counts the saving. Estimates are worked
   out on this machine, never by sending the story to be counted, and
   learn from the story's own versions how much each model writes.
+- More checks of a draft: narration in the other tense from the story's,
+  narration that says "I" where the story is told in the third person
+  (or seldom does where it is told in the first), a scene seen through
+  the eyes of someone it never names, someone who speaks in a scene
+  whose events do not have them, and a phrase that comes again and
+  again. Each reads only the narration, outside speech and italics.
+- `:checks` lists every finding about the book, and `Enter` goes to one:
+  a finding in a draft opens the scene's prose at the words it found,
+  and one about the plan opens the record it goes against. `Enter` on a
+  scene's findings (`x`) lists just those.
 
 ### Changed
 

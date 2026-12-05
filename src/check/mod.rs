@@ -1,6 +1,6 @@
 //! Checks: what a draft, or the plan itself, gets wrong against the story,
-//! found by plain rules. (CHECK-001, CHECK-002, CHECK-008, CHECK-009,
-//! TEXT-010)
+//! found by plain rules. (CHECK-001, CHECK-002, CHECK-004, CHECK-008,
+//! CHECK-009, TEXT-010)
 //!
 //! A check only reports. It never changes a word of prose or a value in
 //! the story, and it never gives a draft a score: each finding is one thing
@@ -11,6 +11,7 @@
 mod draft;
 mod measure;
 mod state;
+mod telling;
 mod words;
 
 pub use draft::{Drafts, LENGTH_TOLERANCE};
@@ -31,6 +32,9 @@ pub struct Finding {
     pub about: Vec<Id>,
     /// What was found, in plain words.
     pub text: String,
+    /// Where in the draft it was found: its words as written, to go to.
+    /// `None` for a finding about the plan, or the whole draft. (CHECK-004)
+    pub place: Option<String>,
 }
 
 /// Which check found something. The plan's come first.
@@ -67,6 +71,16 @@ pub enum Check {
     Banned,
     /// Strong language past the scene's level. (CHECK-008)
     Language,
+    /// Narration in the other tense from the story's. (CHECK-001)
+    Tense,
+    /// Narration in another person than the story's point of view.
+    Person,
+    /// A scene seen through a character's eyes who is not named in it.
+    Viewpoint,
+    /// A character who speaks in a scene whose events do not have them.
+    Speaker,
+    /// A phrase that comes again and again in one scene.
+    Repeated,
 }
 
 impl Check {
@@ -87,6 +101,11 @@ impl Check {
             Check::Paragraphs => "paragraphs",
             Check::Banned => "banned phrase",
             Check::Language => "strong language",
+            Check::Tense => "tense",
+            Check::Person => "person",
+            Check::Viewpoint => "point of view",
+            Check::Speaker => "speaker not in the scene",
+            Check::Repeated => "repeated phrase",
         }
     }
 

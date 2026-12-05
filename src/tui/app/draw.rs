@@ -346,7 +346,7 @@ impl App {
             return "j k scroll · b the prose · Tab back · ? keys".to_string();
         }
         if self.draft.reading && self.draft.shows == Shows::Findings {
-            return "j k scroll · x the prose · Tab back · ? keys".to_string();
+            return "j k scroll · Enter go to one · x the prose · Tab back · ? keys".to_string();
         }
         if self.draft.reading && matches!(self.draft.shows, Shows::Compared(_)) {
             return "j k scroll · c the prose · Tab back · ? keys".to_string();

@@ -2192,7 +2192,7 @@ fn x_shows_what_the_checks_find_in_a_scene() {
         "{:#?}",
         session.screen()
     );
-    assert!(session.shows("1 finding · x shows the prose"));
+    assert!(session.shows("1 finding · Enter goes to it"));
     assert_eq!(
         session.status(),
         "Enter read · x the prose · e write · v versions · ? keys"
@@ -3903,4 +3903,80 @@ fn review_find_brings_a_phrase_into_view_when_the_pane_wraps_it() {
     let screen = session.screen().join("\n");
     assert!(screen.contains("watch the ship"), "{screen}");
     assert!(!screen.contains("Paragraph 0 "), "{screen}");
+}
+
+/// `:checks` lists every finding about the book, the plan's first, and
+/// Enter goes to one: a draft's into the scene's prose, at the words it
+/// found; the plan's to the record it goes against. In Draft, Enter on a
+/// scene's findings lists just those. (CHECK-004)
+#[test]
+fn checks_lists_every_finding_and_enter_goes_to_it() {
+    let mut session = Session::made(|story| {
+        let scene = kind(story, "scene");
+        story.add_object(&scene, "An empty room").unwrap();
+        let flood = story.add_event_near(None, true, "The quay floods").unwrap();
+        // Long, so the reader must move to show what was found.
+        let mut long = String::new();
+        for n in 0..40 {
+            long.push_str(&format!("Paragraph {n} of the flood.\n\n"));
+        }
+        long.push_str("At last Hollis Vane went down to the water.\n");
+        story.save_prose(&flood, &long, AUTHOR, "").unwrap();
+    });
+    session.keys(":checks\n");
+    let listed: Vec<String> = session
+        .boxed("3 findings · 1 of 2 scenes drafted · Enter goes to one")
+        .iter()
+        .map(|line| line.trim().to_string())
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            // Cut to fit the box.
+            "the plan · scene with no event: The scene \"An empty room\" tells no event, s…",
+            "1 The quay floods · name not in the story: \"Hollis\" is not a name the story…",
+            "1 The quay floods · name not in the story: \"Vane\" is not a name the story h…",
+            "",
+            "j k move · Enter choose · Esc leave",
+        ],
+        "{}",
+        session.screen().join("\n")
+    );
+
+    // The plan's: the record it goes against, to put right there, with the
+    // finding whole on the message line.
+    session.keys("\n");
+    assert_eq!(session.app.view(), View::World);
+    assert!(session.shows("An empty room · scene"));
+    assert!(
+        session
+            .status()
+            .starts_with("scene with no event: The scene \"An empty room\""),
+        "{}",
+        session.status()
+    );
+
+    // A draft's: the scene read in Draft, at the words it found.
+    session.keys(":checks\nj\n");
+    assert_eq!(session.app.view(), View::Draft);
+    assert!(session.shows("Hollis Vane went down"));
+    assert!(!session.shows("Paragraph 0 "));
+    assert!(session.status().starts_with("name not in the story: \"Hollis\""));
+
+    // From the scene's own findings: just those, and Enter goes as well.
+    session.keys("gg");
+    assert!(session.shows("Paragraph 0 "));
+    session.keys("x");
+    assert!(session.shows("2 findings · Enter goes to one"));
+    assert!(session.shows("j k scroll · Enter go to one · x the prose"));
+    session.keys("\n");
+    assert!(session.shows("2 findings · Enter goes to one"));
+    session.keys("j\n");
+    assert!(session.shows("Hollis Vane went down"));
+    assert!(!session.shows("Paragraph 0 "));
+    assert!(session.status().starts_with("name not in the story: \"Vane\""));
+
+    let mut empty = Session::made(|_| {});
+    empty.keys(":checks\n");
+    assert_eq!(empty.status(), "the checks find nothing · 0 of 0 scenes drafted");
 }

@@ -115,7 +115,7 @@ pub fn manifest() -> Vec<Json> {
         }),
         json!({
             "name": "check",
-            "description": "What plain rules find wrong: in the plan (a setup never paid off, an effect before its cause, an arc that never ends…) and in drafts (a name the story lacks, length, sentence and paragraph length off target, banned phrases, strong language past the scene's level). Give scene for one scene. Changes nothing.",
+            "description": "What plain rules find wrong: in the plan (a setup never paid off, an effect before its cause, an arc that never ends…) and in drafts (a name the story lacks, length, sentence and paragraph length off target, banned phrases, strong language past the scene's level, the wrong tense or person, a point-of-view character never named, someone speaking who is in none of the scene's events, a phrase repeated). Give scene for one scene. Changes nothing.",
             "inputSchema": { "type": "object", "properties": {
                 "scene": { "type": "string", "description": "A scene, or the event it tells: name or id." },
             } },

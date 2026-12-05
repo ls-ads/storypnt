@@ -34,7 +34,10 @@ its prose was written, and the pane on the right says what changed.
   b                the brief: what a writer is told for the scene; b again
                    goes back to the prose
   x                check the scene against the story: what its draft and
-                   the plan get wrong; x again goes back to the prose
+                   the plan get wrong; Enter there lists them, and goes
+                   to the words one found or the record it goes against;
+                   x again goes back to the prose. :checks lists every
+                   finding in the book
   c                compare the current version with the newest other one:
                    words taken out struck through, words put in underlined;
                    c again goes back to the prose
@@ -56,6 +59,7 @@ impl App {
                 KeyCode::Char('b') => self.toggle_shows(Shows::Brief),
                 KeyCode::Char('x') => self.toggle_shows(Shows::Findings),
                 KeyCode::Char('c') => self.compare_newest(),
+                KeyCode::Enter if self.draft.shows == Shows::Findings => self.list_scene_checks(),
                 _ => {}
             }
             return;
@@ -140,8 +144,8 @@ impl App {
                 Ok(Some(findings)) => {
                     let footer = match findings.len() {
                         0 => "the checks find nothing · x shows the prose".to_string(),
-                        1 => "1 finding · x shows the prose".to_string(),
-                        n => format!("{n} findings · x shows the prose"),
+                        1 => "1 finding · Enter goes to it · x shows the prose".to_string(),
+                        n => format!("{n} findings · Enter goes to one · x shows the prose"),
                     };
                     (crate::check::report(&self.world, &findings), footer)
                 }

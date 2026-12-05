@@ -58,6 +58,7 @@ fn untold(book: &Book, found: &mut Vec<Finding>) {
         found.push(Finding {
             check: Check::Untold,
             scene: Some(at),
+            place: None,
             about: vec![scene.clone()],
             text: format!(
                 "The scene {} tells no event, so the plan says nothing of what happens in it.",
@@ -91,6 +92,7 @@ fn causes(book: &Book, telling: &[Id], time: &HashMap<Id, usize>, found: &mut Ve
             found.push(Finding {
                 check: Check::Cause,
                 scene: scene_of(book, effect),
+                place: None,
                 about: vec![effect.clone(), cause],
                 text,
             });
@@ -111,6 +113,7 @@ fn techniques(book: &Book, told: &HashMap<Id, usize>, time: &HashMap<Id, usize>,
             (Some(start), None) if NEED_AN_END.contains(&sort) => found.push(Finding {
                 check: Check::Setup,
                 scene: scene_of(book, start),
+                place: None,
                 about: vec![id.clone(), start.clone()],
                 text: format!(
                     "The {sort} {} is set up at {} and never paid off: it names no event where it ends.",
@@ -125,6 +128,7 @@ fn techniques(book: &Book, told: &HashMap<Id, usize>, time: &HashMap<Id, usize>,
                     found.push(Finding {
                         check: Check::Payoff,
                         scene: scene_of(book, end),
+                        place: None,
                         about: vec![id.clone(), end.clone(), start.clone()],
                         text: format!(
                             "The {sort} {} pays off at {}, which the book tells before its setup, {}.",
@@ -185,6 +189,7 @@ fn irony(
             found.push(Finding {
                 check: Check::Irony,
                 scene: scene_of(book, start),
+                place: None,
                 about: vec![technique.clone(), (*fact).clone()],
                 text: format!(
                     "The dramatic irony {} turns on someone not knowing {}, but everyone in the events it \
@@ -205,6 +210,7 @@ fn irony(
             found.push(Finding {
                 check: Check::Irony,
                 scene: scene_of(book, start),
+                place: None,
                 about: vec![technique.clone(), (*fact).clone(), person.clone()],
                 text: format!(
                     "The dramatic irony {} turns on {} not knowing {}, but {} knows it by {}, where it starts.",
@@ -260,6 +266,7 @@ fn kept_from_the_reader(
     found.push(Finding {
         check: Check::Withheld,
         scene: scene_of(book, start),
+        place: None,
         about: vec![technique.clone(), fact.clone()],
         text: format!(
             "The dramatic irony {} needs the reader to know {} by {}, where it starts, but {when}.",
@@ -328,6 +335,7 @@ fn seeing(book: &Book, telling: &[Id], found: &mut Vec<Finding>) {
                 found.push(Finding {
                     check: Check::Seeing,
                     scene: scene_of(book, event),
+                    place: None,
                     about: vec![event.clone(), impact.clone(), seer.clone()],
                     text: format!(
                         "The event {} changes how {} sees {} ({}), but {} takes no part in it.",
@@ -373,6 +381,7 @@ fn arcs(book: &Book, found: &mut Vec<Finding>) {
         found.push(Finding {
             check: Check::Arc,
             scene: events.first().map(|(at, _)| *at),
+            place: None,
             about: std::iter::once(id.clone())
                 .chain(events.into_iter().map(|(_, event)| event))
                 .collect(),

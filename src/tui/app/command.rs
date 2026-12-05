@@ -13,7 +13,7 @@ use crate::world::{World, thousands};
 
 /// Every command, for the message that answers one not known.
 const COMMANDS: &str = ":find :version :versions :compare :draft :drafts :branches :kind :define :knows \
-                        :content :stale :files :export :run :direct :world :plot :draft-view :runs :review :q";
+                        :content :stale :checks :files :export :run :direct :world :plot :draft-view :runs :review :q";
 
 impl App {
     pub(super) fn run_command(&mut self, typed: &str) {
@@ -67,6 +67,7 @@ impl App {
             "knows" => self.show_knowing(),
             "content" => self.list_content(),
             "stale" => self.list_stale(),
+            "checks" => self.list_checks(),
             other => self.message = Some((format!("not a command: {other} · the commands are {COMMANDS}"), true)),
         }
     }
@@ -399,7 +400,7 @@ impl App {
 
 /// The number the Draft view gives each scene, in reading order: 2.1 for
 /// the first scene of chapter 2, a plain count for a scene in no chapter.
-fn scene_numbers<'a>(world: &World, slots: impl IntoIterator<Item = &'a plot::Slot>) -> Vec<String> {
+pub(super) fn scene_numbers<'a>(world: &World, slots: impl IntoIterator<Item = &'a plot::Slot>) -> Vec<String> {
     let chapters: HashMap<Id, usize> = plot::chapters(world)
         .into_iter()
         .enumerate()

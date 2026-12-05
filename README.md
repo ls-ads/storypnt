@@ -97,7 +97,12 @@ round them.
   another shifted by an event they miss. In a draft: a
   name found nowhere in the story, the length against the target,
   sentences and paragraphs that run longer or shorter than you asked, a
-  phrase you banned, and strong language past the scene's level. A check
+  phrase you banned, strong language past the scene's level, narration
+  in the wrong tense or person, a scene that never names the one whose
+  eyes it is seen through, someone speaking who is in none of the
+  scene's events, and a phrase that keeps coming back. `:checks` lists
+  every finding, and `Enter` goes to it: to its words in the prose, or
+  to the record it goes against. A check
   only reports: it never changes a word, and it never grades your prose.
 - **Runs.** `r` on a scene in Draft drafts it with a model; on a chapter
   or a part, each of its scenes not yet drafted or gone stale. `R`

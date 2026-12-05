@@ -62,7 +62,7 @@ fn sentences(paragraph: &str) -> (Vec<usize>, bool) {
         let after = chars.get(at + 1).copied();
         match speech {
             Some(closer) => {
-                if c == closer && (!matches!(closer, '’' | '\'') || !after.is_some_and(char::is_alphanumeric)) {
+                if closes(c, closer, after) {
                     speech = None;
                     // `“Wait.” Then he left.`: the speech ended a sentence,
                     // and the narration starts another.
@@ -96,7 +96,7 @@ fn sentences(paragraph: &str) -> (Vec<usize>, bool) {
 /// The mark that closes speech opened by `c`, if `c` opens speech. A
 /// single quote, curly or straight, opens it only where a word could
 /// start, since the mark that closes it is an apostrophe inside a word.
-fn opens(c: char, before: Option<char>) -> Option<char> {
+pub(super) fn opens(c: char, before: Option<char>) -> Option<char> {
     let word_could_start = before.is_none_or(|b| b.is_whitespace() || "([—–-".contains(b));
     match c {
         '“' => Some('”'),
@@ -105,6 +105,12 @@ fn opens(c: char, before: Option<char>) -> Option<char> {
         '\'' if word_could_start => Some('\''),
         _ => None,
     }
+}
+
+/// Whether `c` closes speech that `closer` closes: a single quote does
+/// only where it is not an apostrophe inside a word.
+pub(super) fn closes(c: char, closer: char, after: Option<char>) -> bool {
+    c == closer && (!matches!(closer, '’' | '\'') || !after.is_some_and(char::is_alphanumeric))
 }
 
 /// Whether the next word after `rest` starts with a capital.

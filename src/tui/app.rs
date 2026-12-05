@@ -11,6 +11,7 @@
 //! (`world`, `plot`, `draft`, `run`, `review`); the `:` commands are in
 //! `command`; how it all looks is in `draw`.
 
+mod checks;
 mod command;
 mod draft;
 mod draw;
@@ -218,6 +219,10 @@ enum Goal {
     Found {
         pattern: String,
         found: Vec<crate::find::Found>,
+    },
+    /// A line of the list `:checks` gives: one of `findings`.
+    Checked {
+        findings: Vec<crate::check::Finding>,
     },
     Branch,
     StateVersion,
@@ -1015,6 +1020,12 @@ impl App {
                     self.go_to_found(hit, pattern);
                 }
             }
+            Goal::Checked { findings } => {
+                let at = picked.value.and_then(|at| at.parse::<usize>().ok());
+                if let Some(finding) = at.and_then(|at| findings.into_iter().nth(at)) {
+                    self.go_to_finding(finding);
+                }
+            }
             Goal::SetValue { object, field, side } => {
                 let value = picked.value.map(crate::model::Value::Text);
                 let set = self.story.set_value(&object, &field, side, value);
@@ -1476,7 +1487,7 @@ Everywhere
   :find TEXT       search every name, value and scene; Enter goes there
   :                a command: :version :versions :compare :draft :drafts
                    :branches :kind :define :knows :content :stale
-                   :files :export :run
+                   :checks :files :export :run
   Ctrl-c           stop a run at work
   ?                this list
   q                quit; every change is already saved (a run at work
