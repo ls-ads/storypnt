@@ -354,6 +354,40 @@ impl World {
         self.names.get(object).map_or(UNNAMED, String::as_str)
     }
 
+    /// The objects called `name`, in any case. A scene with no name of its
+    /// own goes by the event it tells: where a name is shared by one object
+    /// named in its own right and others named after it, it means that one.
+    pub fn called(&self, name: &str) -> Vec<Id> {
+        let name = name.trim();
+        let found: Vec<Id> = self
+            .all()
+            .iter()
+            .filter(|object| self.name(&object.id).eq_ignore_ascii_case(name))
+            .map(|object| object.id.clone())
+            .collect();
+        if found.len() > 1 {
+            let own: Vec<Id> = found.iter().filter(|id| self.names_itself(id)).cloned().collect();
+            if own.len() == 1 {
+                return own;
+            }
+        }
+        found
+    }
+
+    /// Whether an object's name is in its own name field, rather than made
+    /// from what it joins or tells.
+    fn names_itself(&self, id: &Id) -> bool {
+        let Some(object) = self.object(id) else { return false };
+        self.fields(&object.kind)
+            .iter()
+            .find(|field| field.is_name)
+            .and_then(|field| object.value(&field.id, Side::Both))
+            .is_some_and(|value| match value {
+                Value::Text(text) => !text.trim().is_empty(),
+                Value::Number(_) => true,
+            })
+    }
+
     /// A name for each object: its name field, or, for the kinds named by
     /// what they join (a relationship by its two people, an impact by its
     /// event and target), words made from those.

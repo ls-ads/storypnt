@@ -6,7 +6,7 @@
 mod common;
 
 use common::Folder;
-use storypnt::model::{Id, Side};
+use storypnt::model::{Id, Shape, Side, Value};
 use storypnt::policy::{Agent, Asked, StoryKey, Target, Trust, agent_name};
 use storypnt::tools::{Standing, Story};
 
@@ -402,9 +402,39 @@ fn an_agent_saves_prose_only_for_a_scene_that_is_there() {
     let folder = Folder::new();
     let (mut story, mut agent, mira) = story_and_agent(&folder);
     let event = story.world().unwrap().kind_by_key("event").unwrap().id.clone();
+    // An event on the page is a scene in the book before anyone makes the
+    // scene: the agent's prose makes it, as the author's does, and undo
+    // takes both back.
     let storm = story.add_object(&event, "The storm").unwrap();
-    let untold = agent.save_prose(&storm, "Rain.").unwrap_err();
-    assert!(untold.contains("no scene tells"), "{untold}");
+    let saved = agent.save_prose(&storm, "Rain.").unwrap().unwrap();
+    assert!(saved.current);
+    assert_eq!(story.prose(&storm).unwrap().unwrap().1, "Rain.");
+    assert_eq!(story.undo().unwrap().unwrap().who, "claude-code");
+    let made = story.undo().unwrap().unwrap();
+    assert_eq!(
+        (made.who.as_str(), made.text.as_str()),
+        ("claude-code", "add scene for The storm")
+    );
+    assert!(story.world().unwrap().objects_of_key("scene").is_empty());
+
+    // An event told only in passing has no scene to keep prose in.
+    let calm = story.add_object(&event, "The calm").unwrap();
+    let shown = field(&mut story, "event", "shown");
+    let world = story.world().unwrap();
+    let Shape::Choice(options) = &world.field(&shown).unwrap().shape else {
+        panic!("shown is a choice")
+    };
+    let reported = options
+        .iter()
+        .find(|option| option.label == "reported")
+        .unwrap()
+        .id
+        .clone();
+    story
+        .set_value(&calm, &shown, Side::Both, Some(Value::Text(reported.0)))
+        .unwrap();
+    let untold = agent.save_prose(&calm, "Quiet.").unwrap_err();
+    assert!(untold.contains("not told on the page"), "{untold}");
     assert!(agent.save_prose(&mira, "Rain.").is_err());
     assert!(agent.save_prose(&Id::new("../../outside"), "Rain.").is_err());
 

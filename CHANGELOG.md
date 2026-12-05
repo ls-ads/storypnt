@@ -102,6 +102,16 @@ This project follows [Semantic Versioning](https://semver.org/).
 - `:direct on` lets agents write to a story directly, on this machine
   only: it is kept outside the story, so a copy anywhere else still waits
   for review. `:direct off` makes them propose again.
+- `storypnt mcp STORY` serves a story to an agent over the Model Context
+  Protocol, on its 2025 revisions and its 2026 one. Seven tools read: the
+  outline, the kinds, lists of objects, one object with its values at the
+  opening or just after a chosen event, the events, and a scene's brief
+  and prose. Two more ask for changes and keep prose.
+  Three prompts set out building a world from a premise, drafting a scene
+  and finding contradictions. All an agent loads on connecting comes to
+  about 2,300 tokens.
+- Prose an agent keeps for an event told on the page, before any scene
+  is made for it, makes that scene first, as the author's prose does.
 
 ### Changed
 

@@ -1,0 +1,279 @@
+//! `storypnt mcp STORY`: the Model Context Protocol on standard input and
+//! output, for whichever agent the author works with. (AGENT-001)
+//!
+//! Newline-delimited JSON-RPC 2.0, one message to a line, as gridpnt serves
+//! it. Two revisions of the protocol are in use at once. In the 2025 ones a
+//! client begins with `initialize` and the two sides agree a version. In the
+//! 2026 one nothing is agreed: every request names its version, and the
+//! client's name, in its `_meta`. Both are served from one process: a
+//! request that carries the 2026 `_meta` is answered in that form, and any
+//! other as 2025.
+//!
+//! This face holds a `policy::Agent` and nothing else, so every rule about
+//! what agents may do has been kept before a call reaches the story. Nothing
+//! is written to standard output but replies: anything else would break
+//! the protocol, so a note for a person goes to standard error.
+
+mod prompts;
+mod read;
+mod tools;
+
+use std::io::{self, BufRead, Write};
+use std::path::Path;
+
+use serde_json::{Value as Json, json};
+
+use crate::policy::{Agent, Trust};
+
+/// The 2025 revisions, newest first: a client asking for one of these gets
+/// it, and one asking for anything else gets the newest.
+const LEGACY_VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+
+/// The revisions served without `initialize`.
+const MODERN_VERSIONS: &[&str] = &["2026-07-28"];
+
+/// Where a 2026 request says which revision it speaks.
+const VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
+const CLIENT_KEY: &str = "io.modelcontextprotocol/clientInfo";
+const SERVER_KEY: &str = "io.modelcontextprotocol/serverInfo";
+
+/// How long a client may keep the lists of tools and prompts: they change
+/// only with storypnt itself.
+const LIST_TTL_MS: u64 = 3_600_000;
+
+/// JSON-RPC's own error codes, and the protocol's for a revision it does
+/// not know.
+const PARSE_ERROR: i64 = -32700;
+const INVALID_REQUEST: i64 = -32600;
+const NO_SUCH_METHOD: i64 = -32601;
+const INVALID_PARAMS: i64 = -32602;
+const UNSUPPORTED_VERSION: i64 = -32022;
+
+/// Serve the story at `path` until standard input ends.
+pub fn run(path: &Path) -> Result<(), String> {
+    let agent = Agent::open(path, Trust::here())?;
+    let mut server = Server::new(agent);
+    let stdin = io::stdin();
+    let stdout = io::stdout();
+    server
+        .serve(stdin.lock(), stdout.lock())
+        .map_err(|error| format!("the connection to the agent failed: {error}"))?;
+    server.agent.close()
+}
+
+/// One agent's connection to one story.
+pub struct Server {
+    agent: Agent,
+}
+
+impl Server {
+    pub fn new(agent: Agent) -> Server {
+        Server { agent }
+    }
+
+    /// The agent, to close it once the connection is over.
+    pub fn into_agent(self) -> Agent {
+        self.agent
+    }
+
+    /// Read requests from `input` and answer them on `output`, until
+    /// `input` ends.
+    pub fn serve(&mut self, mut input: impl BufRead, mut output: impl Write) -> io::Result<()> {
+        let mut line = String::new();
+        loop {
+            line.clear();
+            if input.read_line(&mut line)? == 0 {
+                return Ok(());
+            }
+            let text = line.trim();
+            if text.is_empty() {
+                continue;
+            }
+            let reply = match serde_json::from_str::<Json>(text) {
+                Ok(message) => self.answer(&message),
+                Err(error) => Some(failure(Json::Null, PARSE_ERROR, &format!("not JSON: {error}"))),
+            };
+            if let Some(reply) = reply {
+                serde_json::to_writer(&mut output, &reply).map_err(io::Error::other)?;
+                output.write_all(b"\n")?;
+                output.flush()?;
+            }
+        }
+    }
+
+    /// The reply to one message, or `None` for a notification, which is
+    /// never answered.
+    pub fn answer(&mut self, message: &Json) -> Option<Json> {
+        if message.is_array() {
+            return Some(failure(
+                Json::Null,
+                INVALID_REQUEST,
+                "send one message to a line, not a batch",
+            ));
+        }
+        let id = message.get("id").cloned();
+        let Some(method) = message.get("method").and_then(Json::as_str) else {
+            return id.map(|id| failure(id, INVALID_REQUEST, "a request needs a method"));
+        };
+        let id = id?;
+        let params = message.get("params").cloned().unwrap_or_else(|| json!({}));
+        let meta = params.get("_meta");
+        let modern = meta.and_then(|meta| meta.get(VERSION_KEY)).and_then(Json::as_str);
+        if let Some(client) = meta.and_then(|meta| meta.get(CLIENT_KEY)) {
+            self.take_name(client);
+        }
+        match modern {
+            Some(version) if !MODERN_VERSIONS.contains(&version) => Some(failure_with(
+                id,
+                UNSUPPORTED_VERSION,
+                &format!("storypnt does not speak protocol version {version}"),
+                json!({ "supported": MODERN_VERSIONS, "requested": version }),
+            )),
+            Some(_) => Some(self.modern(id, method, &params)),
+            None => Some(self.legacy(id, method, &params)),
+        }
+    }
+
+    /// The agent says who it is: its changes carry that name. (AGENT-005)
+    fn take_name(&mut self, client: &Json) {
+        if let Some(name) = client.get("name").and_then(Json::as_str) {
+            self.agent.call(name);
+        }
+    }
+
+    /// A request in the 2025 manner.
+    fn legacy(&mut self, id: Json, method: &str, params: &Json) -> Json {
+        match method {
+            "initialize" => {
+                if let Some(client) = params.get("clientInfo") {
+                    self.take_name(client);
+                }
+                let asked = params.get("protocolVersion").and_then(Json::as_str);
+                let version = asked
+                    .filter(|asked| LEGACY_VERSIONS.contains(asked))
+                    .unwrap_or(LEGACY_VERSIONS[0]);
+                success(
+                    id,
+                    json!({
+                        "protocolVersion": version,
+                        "capabilities": capabilities(),
+                        "serverInfo": server_info(),
+                        "instructions": tools::INSTRUCTIONS,
+                    }),
+                )
+            }
+            "ping" => success(id, json!({})),
+            _ => match self.common(method, params) {
+                Ok(result) => success(id, result),
+                Err((code, message)) => failure(id, code, &message),
+            },
+        }
+    }
+
+    /// A request in the 2026 manner: each result says it is complete and
+    /// who answered, and the lists say how long they may be kept.
+    fn modern(&mut self, id: Json, method: &str, params: &Json) -> Json {
+        let result = match method {
+            "server/discover" => Ok(json!({
+                "supportedVersions": MODERN_VERSIONS,
+                "capabilities": capabilities(),
+                "instructions": tools::INSTRUCTIONS,
+                "ttlMs": LIST_TTL_MS,
+                "cacheScope": "public",
+            })),
+            _ => self.common(method, params),
+        };
+        match result {
+            Ok(mut result) => {
+                if let Some(fields) = result.as_object_mut() {
+                    fields.insert("resultType".to_string(), json!("complete"));
+                    fields.insert("_meta".to_string(), json!({ SERVER_KEY: server_info() }));
+                    if method.ends_with("/list") {
+                        fields.insert("ttlMs".to_string(), json!(LIST_TTL_MS));
+                        fields.insert("cacheScope".to_string(), json!("public"));
+                    }
+                }
+                success(id, result)
+            }
+            Err((code, message)) => failure(id, code, &message),
+        }
+    }
+
+    /// What both revisions ask the same way.
+    fn common(&mut self, method: &str, params: &Json) -> Result<Json, (i64, String)> {
+        match method {
+            "tools/list" => {
+                no_cursor(params)?;
+                Ok(json!({ "tools": tools::manifest() }))
+            }
+            "tools/call" => {
+                let name = params
+                    .get("name")
+                    .and_then(Json::as_str)
+                    .ok_or((INVALID_PARAMS, "say which tool: name".to_string()))?;
+                let arguments = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+                if !arguments.is_object() {
+                    return Err((INVALID_PARAMS, "a tool's arguments are an object".to_string()));
+                }
+                let outcome = tools::call(&mut self.agent, name, &arguments)
+                    .ok_or_else(|| (INVALID_PARAMS, format!("storypnt has no tool called {name}")))?;
+                Ok(tool_result(outcome))
+            }
+            "prompts/list" => {
+                no_cursor(params)?;
+                Ok(json!({ "prompts": prompts::manifest() }))
+            }
+            "prompts/get" => {
+                let name = params
+                    .get("name")
+                    .and_then(Json::as_str)
+                    .ok_or((INVALID_PARAMS, "say which prompt: name".to_string()))?;
+                let arguments = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+                prompts::get(name, &arguments).map_err(|message| (INVALID_PARAMS, message))
+            }
+            _ => Err((NO_SUCH_METHOD, format!("storypnt does not answer {method}"))),
+        }
+    }
+}
+
+/// The lists fit on one page, so a cursor can only be one storypnt never
+/// gave out.
+fn no_cursor(params: &Json) -> Result<(), (i64, String)> {
+    match params.get("cursor") {
+        None | Some(Json::Null) => Ok(()),
+        Some(_) => Err((INVALID_PARAMS, "that cursor is not one storypnt gave".to_string())),
+    }
+}
+
+fn capabilities() -> Json {
+    json!({ "tools": {}, "prompts": {} })
+}
+
+fn server_info() -> Json {
+    json!({ "name": "storypnt", "version": env!("CARGO_PKG_VERSION") })
+}
+
+/// A tool's answer: its text, or what went wrong, which the agent reads
+/// and can act on. (A failure here is not a failure of the protocol.)
+fn tool_result(outcome: Result<String, String>) -> Json {
+    let (text, failed) = match outcome {
+        Ok(text) => (text, false),
+        Err(error) => (error, true),
+    };
+    json!({
+        "content": [{ "type": "text", "text": text }],
+        "isError": failed,
+    })
+}
+
+fn success(id: Json, result: Json) -> Json {
+    json!({ "jsonrpc": "2.0", "id": id, "result": result })
+}
+
+fn failure(id: Json, code: i64, message: &str) -> Json {
+    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
+}
+
+fn failure_with(id: Json, code: i64, message: &str, data: Json) -> Json {
+    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message, "data": data } })
+}

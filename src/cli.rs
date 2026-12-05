@@ -13,6 +13,7 @@ storypnt — a story-writing harness for the terminal
 Usage:
   storypnt STORY          open a story
   storypnt new STORY      make a new, empty story file
+  storypnt mcp STORY      serve the story to an agent over MCP, on stdio
   storypnt --help         show this help
   storypnt --version      show the version
 
@@ -37,6 +38,9 @@ pub enum Command {
     New(PathBuf),
     /// `STORY`: open the story file at this path.
     Open(PathBuf),
+    /// `mcp STORY`: serve the story to an agent on standard input and
+    /// output. (AGENT-001)
+    Mcp(PathBuf),
     /// Anything else, or nothing at all: print the usage as an error.
     Usage,
 }
@@ -49,9 +53,16 @@ pub fn parse(args: &[OsString]) -> Command {
         [flag] if flag == "--help" || flag == "-h" => Command::Help,
         [flag] if flag == "--version" || flag == "-V" => Command::Version,
         [word, target] if word == "new" && !is_flag(target) => Command::New(new_story_path(target)),
-        [target] if target != "new" && !is_flag(target) => Command::Open(PathBuf::from(target)),
+        [word, target] if word == "mcp" && !is_flag(target) => Command::Mcp(PathBuf::from(target)),
+        [target] if !is_command(target) && !is_flag(target) => Command::Open(PathBuf::from(target)),
         _ => Command::Usage,
     }
+}
+
+/// A word that names a command, so a story by that name is opened as
+/// `./new`, as the usage says.
+fn is_command(arg: &OsStr) -> bool {
+    arg == "new" || arg == "mcp"
 }
 
 fn is_flag(arg: &OsStr) -> bool {
@@ -133,6 +144,19 @@ mod tests {
             parsed(&["new", "drafts/mybook.db"]),
             Command::New(PathBuf::from("drafts/mybook.db"))
         );
+    }
+
+    #[test]
+    fn mcp_serves_a_story_as_it_is_named() {
+        assert_eq!(
+            parsed(&["mcp", "mybook.storypnt"]),
+            Command::Mcp(PathBuf::from("mybook.storypnt"))
+        );
+        // No ending is added: it serves a story, it does not make one.
+        assert_eq!(parsed(&["mcp", "mybook"]), Command::Mcp(PathBuf::from("mybook")));
+        assert_eq!(parsed(&["./mcp"]), Command::Open(PathBuf::from("./mcp")));
+        assert_eq!(parsed(&["mcp"]), Command::Usage);
+        assert_eq!(parsed(&["mcp", "--stdio"]), Command::Usage);
     }
 
     #[test]

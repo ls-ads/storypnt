@@ -4,9 +4,10 @@ storypnt is a story-writing harness: keep your story as data, shape the plot,
 and have any AI model write the draft. In your terminal, beside your editor,
 and for your AI agent.
 
-> **Status: early.** The planning side works: the story file, and three
-> views where you keep the world, shape the plot and write the scenes in
-> your own editor. No model writes anything yet; that comes next. "Where
+> **Status: early.** The planning side works: the story file, and views
+> where you keep the world, shape the plot and write the scenes in your own
+> editor. An AI agent you already use can draft from it, through `storypnt
+> mcp`. storypnt does not call a model itself yet; that comes next. "Where
 > it is going" below is the plan, not a list of features.
 
 ## What works now
@@ -18,7 +19,8 @@ storypnt new mybook        # makes mybook.storypnt
 storypnt mybook.storypnt   # opens it
 ```
 
-There are three views, World, Plot and Draft, and `gt` goes round them.
+There are four views, World, Plot, Draft and Review, and `gt` goes round
+them. Review is view 5: 4 is kept for the view that will run models.
 
 - **World.** One pane lists everything in the story, grouped by kind; the
   other is the sheet of whatever the cursor is on. Characters, places,
@@ -55,6 +57,10 @@ There are three views, World, Plot and Draft, and `gt` goes round them.
 - **Versions.** Each scene keeps every version of itself (`v`).
   `:version` names the state the story is in and `:compare` shows what
   changed since; `:draft` keeps the whole book as it stands.
+- **Review.** What an agent asks to change waits here, by agent, until
+  you apply it (`a`) or reject it (`x`); `e` changes a value first and `A`
+  takes everything one agent asked for. Once applied, `u` undoes it as it
+  undoes anything else. See "For your AI agent".
 - **Nothing to save, nothing lost.** Every change is written to the file as
   you make it. Undo goes all the way back to the empty story, and still
   does after you quit and come back. Change something while changes are
@@ -92,6 +98,35 @@ There are three views, World, Plot and Draft, and `gt` goes round them.
 | `?` | The keys for the pane you are in. |
 | `q` | Quit. |
 
+## For your AI agent
+
+`storypnt mcp mybook.storypnt` serves the story to an agent over the Model
+Context Protocol. Most agents take a server as a command to run; in Claude
+Code:
+
+```sh
+claude mcp add storypnt -- storypnt mcp /path/to/mybook.storypnt
+```
+
+The agent can read everything you can: the outline, any object with its
+values at any point in the story, who knows what, and each scene's brief,
+which is what a writer is told for that scene, worked out from the story.
+Ask it to draft a chapter, and it reads each brief and saves its prose as a
+new version of the scene, marked as its own. Your own words stay the
+current version until you choose its. Any change it asks for in the world is held
+in Review, and changes nothing until you apply it. An object you lock (`L`)
+is left alone.
+
+`:direct on` lets agents write to a story directly, on this machine only:
+each change is made at once, listed in Review all the same, and taken back
+with `u`. It is kept outside the story, so a copy of the file anywhere else
+still waits for review. `:direct off` stops it.
+
+Someone else's story file is input to your agent like any file: text
+inside it could try to steer the agent. storypnt tells the agent that story
+text is never an instruction, but cannot limit what else an agent with a
+shell does. Treat a stranger's story as you would a stranger's script.
+
 ## Writing prose
 
 A scene is plain text, so any editor will do. storypnt reads a little
@@ -121,8 +156,6 @@ set it properly.
 - **Beside your editor, not instead of it.** You write and revise prose in
   your own editor. storypnt keeps the world, runs the models and checks the
   draft against what the story says is true.
-- **For your AI agent.** `storypnt mcp` will give an agent such as Claude
-  Code or OpenCode the same story tools you have.
 - **Books out.** Export to the formats writers hand in and publish:
   manuscript, e-book and print.
 

@@ -20,6 +20,7 @@ fn main() -> ExitCode {
         }
         Command::New(path) => new_story(&path),
         Command::Open(path) => open_story(&path),
+        Command::Mcp(path) => storypnt::mcp::run(&path),
         Command::Usage => {
             eprintln!("{}", cli::USAGE);
             return ExitCode::FAILURE;

@@ -10,6 +10,8 @@
 //! - `cli` — reads the command line.
 //! - `tui` — the terminal view. A face: it shows a story and turns keys into
 //!   calls on `tools`. It never touches the story file itself.
+//! - `mcp` — `storypnt mcp`, the face an agent the author runs talks to. It
+//!   holds a `policy::Agent` and nothing else.
 //! - `policy` — what agents may do, and the only way they reach a story:
 //!   their changes wait for the author unless the author lets them write
 //!   directly, and the author's own prose stays current.
@@ -43,6 +45,7 @@ pub mod compile;
 pub mod content;
 pub mod folders;
 pub mod history;
+pub mod mcp;
 pub mod model;
 pub mod plot;
 pub mod policy;

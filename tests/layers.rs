@@ -38,7 +38,8 @@ fn code(source: &str) -> impl Iterator<Item = &str> {
 
 #[test]
 fn faces_reach_the_story_only_through_tools() {
-    let faces = |name: &str| name.starts_with("tui/") || name == "cli.rs" || name == "main.rs";
+    let faces =
+        |name: &str| name.starts_with("tui/") || name.starts_with("mcp/") || name == "cli.rs" || name == "main.rs";
     let mut checked = 0;
     for (name, source) in sources().iter().filter(|(name, _)| faces(name)) {
         checked += 1;
@@ -54,6 +55,31 @@ fn faces_reach_the_story_only_through_tools() {
         }
     }
     assert!(checked >= 5, "the faces were not found");
+}
+
+/// The agents' face holds a `policy::Agent` and nothing else (D-017,
+/// AGENT-004): a tool that could name a `Story` could step past the rules.
+#[test]
+fn the_agents_face_reaches_the_story_only_through_policy() {
+    let mut checked = 0;
+    for (name, source) in sources().iter().filter(|(name, _)| name.starts_with("mcp/")) {
+        checked += 1;
+        for line in code(source) {
+            for past in [
+                "crate::tools",
+                "storypnt::tools",
+                "crate::store",
+                "crate::history",
+                "Story::",
+                "&Story",
+                "mut Story",
+                ": Story",
+            ] {
+                assert!(!line.contains(past), "{name} reaches past policy: {line}");
+            }
+        }
+    }
+    assert!(checked >= 3, "the mcp files were not found");
 }
 
 /// storypnt needs the network only to call a hosted model (DIST-007), so

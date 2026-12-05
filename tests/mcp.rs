@@ -1,0 +1,736 @@
+//! `storypnt mcp`, driven in memory: the requests an agent's host sends, on
+//! both revisions of the protocol, and what comes back. (AGENT-001 to
+//! AGENT-009)
+
+mod common;
+
+use std::path::PathBuf;
+
+use common::Folder;
+use serde_json::{Value as Json, json};
+use storypnt::mcp::Server;
+use storypnt::model::{Id, Side, Value};
+use storypnt::policy::{Agent, StoryKey, Trust};
+use storypnt::tools::{AUTHOR, Story};
+
+/// The marker every answer carrying story text starts with.
+const DATA: &str = "[Story data:";
+
+/// A story with two people, a place, a chapter of two events, a fact one of
+/// them learns, and the author's prose for the first event; and an agent's
+/// connection to it, as `storypnt mcp` has.
+struct Fixture {
+    folder: Folder,
+    path: PathBuf,
+    story: Story,
+    server: Server,
+    next_id: i64,
+    mira: Id,
+    stair: Id,
+}
+
+fn kind(story: &mut Story, key: &str) -> Id {
+    story.world().unwrap().kind_by_key(key).unwrap().id.clone()
+}
+
+fn field(story: &mut Story, kind_key: &str, key: &str) -> Id {
+    let world = story.world().unwrap();
+    let kind = world.kind_by_key(kind_key).unwrap().id.clone();
+    world.field_by_key(&kind, key).unwrap().id.clone()
+}
+
+impl Fixture {
+    fn new() -> Fixture {
+        let folder = Folder::new();
+        let path = folder.file("tides.storypnt");
+        let mut story = Story::create(&path).unwrap();
+
+        let character = kind(&mut story, "character");
+        let mira = story.add_object(&character, "Mira Castellan").unwrap();
+        let oswin = story.add_object(&character, "Oswin Hale").unwrap();
+        let over_time = field(&mut story, "character", "over_time");
+        story.set_text(&mira, &over_time, Side::Both, "dynamic").unwrap();
+        let warmth = field(&mut story, "character", "warmth");
+        story
+            .set_value(&mira, &warmth, Side::Both, Some(Value::Number(6)))
+            .unwrap();
+        story.add_relationship(&mira, &oswin).unwrap();
+        let place = kind(&mut story, "place");
+        let quay = story.add_object(&place, "The Salt Stair").unwrap();
+
+        let chapter_kind = kind(&mut story, "chapter");
+        let chapter = story.add_object(&chapter_kind, "Low Water").unwrap();
+        let in_chapter = field(&mut story, "event", "chapter");
+        let who = field(&mut story, "event", "who");
+        let place_of = field(&mut story, "event", "where");
+        let magnitude = field(&mut story, "event", "magnitude");
+        let stair = story.add_event_near(None, true, "The stair gives way").unwrap();
+        let letter = story
+            .add_event_near(Some(&stair), true, "Mira finds the letter")
+            .unwrap();
+        for event in [&stair, &letter] {
+            story
+                .set_value(event, &in_chapter, Side::Both, Some(Value::Text(chapter.0.clone())))
+                .unwrap();
+            story.set_text(event, &who, Side::Both, "Mira Castellan").unwrap();
+        }
+        story.set_text(&stair, &place_of, Side::Both, "The Salt Stair").unwrap();
+        story
+            .set_value(&stair, &magnitude, Side::Both, Some(Value::Number(6)))
+            .unwrap();
+
+        // The fall leaves Mira two points colder.
+        let impact = story
+            .add_joined("impact", &[("event", &stair), ("target", &mira)])
+            .unwrap();
+        let changes = field(&mut story, "impact", "field");
+        story
+            .set_value(&impact, &changes, Side::Both, Some(Value::Text(warmth.0.clone())))
+            .unwrap();
+        let change = field(&mut story, "impact", "change");
+        story.set_text(&impact, &change, Side::Both, "-2").unwrap();
+
+        // She learns the letter is forged when she finds it.
+        let fact_kind = kind(&mut story, "fact");
+        let forged = story.add_object(&fact_kind, "The letter is forged").unwrap();
+        let known = story
+            .add_joined("knowledge", &[("fact", &forged), ("holder", &mira)])
+            .unwrap();
+        let since = field(&mut story, "knowledge", "since");
+        story
+            .set_value(&known, &since, Side::Both, Some(Value::Text(letter.0.clone())))
+            .unwrap();
+        let _ = quay;
+
+        story
+            .save_prose(&stair, "The stair gave way under her.", AUTHOR, "")
+            .unwrap();
+
+        let agent = Agent::open(&path, Trust::at(folder.file("direct"))).unwrap();
+        Fixture {
+            folder,
+            path,
+            story,
+            server: Server::new(agent),
+            next_id: 0,
+            mira,
+            stair,
+        }
+    }
+
+    /// Send one request and give back the whole reply.
+    fn send(&mut self, method: &str, params: Json) -> Json {
+        self.next_id += 1;
+        let request = json!({ "jsonrpc": "2.0", "id": self.next_id, "method": method, "params": params });
+        let reply = self.server.answer(&request).expect("a request is answered");
+        assert_eq!(reply["id"], json!(self.next_id));
+        reply
+    }
+
+    /// Call a tool and give back its text, and whether it failed.
+    fn call(&mut self, tool: &str, arguments: Json) -> (String, bool) {
+        let reply = self.send("tools/call", json!({ "name": tool, "arguments": arguments }));
+        let result = &reply["result"];
+        assert!(result.is_object(), "{tool} failed as a request: {reply}");
+        let text = result["content"][0]["text"].as_str().unwrap().to_string();
+        (text, result["isError"].as_bool().unwrap())
+    }
+
+    /// A tool's text, which must not be a failure.
+    fn read(&mut self, tool: &str, arguments: Json) -> String {
+        let (text, failed) = self.call(tool, arguments);
+        assert!(!failed, "{tool} failed: {text}");
+        text
+    }
+
+    /// A tool's failure, which it must be.
+    fn refused(&mut self, tool: &str, arguments: Json) -> String {
+        let (text, failed) = self.call(tool, arguments);
+        assert!(failed, "{tool} did not fail: {text}");
+        text
+    }
+
+    fn names(&mut self) -> Vec<String> {
+        let world = self.story.world().unwrap();
+        let mut names: Vec<String> = world
+            .all()
+            .iter()
+            .map(|object| world.name(&object.id).to_string())
+            .collect();
+        names.sort();
+        names
+    }
+}
+
+fn error_code(reply: &Json) -> i64 {
+    reply["error"]["code"]
+        .as_i64()
+        .unwrap_or_else(|| panic!("not an error: {reply}"))
+}
+
+fn modern(params: Json) -> Json {
+    let mut params = params;
+    params["_meta"] = json!({
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientCapabilities": {},
+        "io.modelcontextprotocol/clientInfo": { "name": "codex-cli", "version": "1" },
+    });
+    params
+}
+
+// ---- the protocol ----
+
+#[test]
+fn an_agent_connects_on_either_revision_of_the_protocol() {
+    let mut fixture = Fixture::new();
+
+    // 2025: initialize agrees a version, the client's if storypnt has it.
+    let reply = fixture.send(
+        "initialize",
+        json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "claude-code" } }),
+    );
+    let result = &reply["result"];
+    assert_eq!(result["protocolVersion"], "2025-06-18");
+    assert_eq!(result["serverInfo"]["name"], "storypnt");
+    assert!(result["capabilities"]["tools"].is_object());
+    assert!(result["capabilities"]["prompts"].is_object());
+    assert!(result["instructions"].as_str().unwrap().contains("propose"));
+    let reply = fixture.send("initialize", json!({ "protocolVersion": "1999-01-01" }));
+    assert_eq!(reply["result"]["protocolVersion"], "2025-11-25", "the newest it has");
+    let initialized = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
+    assert_eq!(
+        fixture.server.answer(&initialized),
+        None,
+        "a notification gets no reply"
+    );
+    assert_eq!(fixture.send("ping", json!({}))["result"], json!({}));
+
+    // 2026: no initialize; each request says its version, and each result
+    // says it is complete and who answered.
+    let reply = fixture.send("server/discover", modern(json!({})));
+    let result = &reply["result"];
+    assert_eq!(result["supportedVersions"], json!(["2026-07-28"]));
+    assert_eq!(result["resultType"], "complete");
+    assert_eq!(
+        result["_meta"]["io.modelcontextprotocol/serverInfo"]["name"],
+        "storypnt"
+    );
+    let reply = fixture.send("tools/list", modern(json!({})));
+    let result = &reply["result"];
+    assert_eq!(result["resultType"], "complete");
+    assert!(result["ttlMs"].as_u64().unwrap() > 0);
+    assert_eq!(result["cacheScope"], "public");
+    assert!(result["tools"].as_array().unwrap().len() >= 9);
+    let reply = fixture.send("tools/call", modern(json!({ "name": "kinds", "arguments": {} })));
+    assert_eq!(reply["result"]["resultType"], "complete");
+    assert_eq!(reply["result"]["isError"], false);
+
+    // A revision it does not know is named in the error, with those it does.
+    let mut params = modern(json!({}));
+    params["_meta"]["io.modelcontextprotocol/protocolVersion"] = json!("2030-01-01");
+    let reply = fixture.send("tools/list", params);
+    assert_eq!(error_code(&reply), -32022);
+    assert_eq!(reply["error"]["data"]["supported"], json!(["2026-07-28"]));
+    assert_eq!(reply["error"]["data"]["requested"], "2030-01-01");
+}
+
+/// Everything loaded at connection: the instructions, the tools and the
+/// prompts. A token is taken as three characters, which overstates it for
+/// English and for JSON. (AGENT-009)
+#[test]
+fn the_load_at_connection_is_small() {
+    let mut fixture = Fixture::new();
+    let mut loaded = 0;
+    for (method, params) in [
+        ("initialize", json!({ "protocolVersion": "2025-11-25" })),
+        ("tools/list", json!({})),
+        ("prompts/list", json!({})),
+    ] {
+        loaded += fixture.send(method, params)["result"].to_string().chars().count();
+    }
+    let tokens = loaded / 3;
+    assert!(tokens < 6_000, "{tokens} tokens at connection");
+    eprintln!("at connection: {loaded} characters, under {tokens} tokens");
+}
+
+#[test]
+fn mistakes_in_the_protocol_get_the_errors_it_names() {
+    let mut fixture = Fixture::new();
+    assert_eq!(error_code(&fixture.send("resources/list", json!({}))), -32601);
+    let reply = fixture.send("tools/call", json!({ "name": "format_disk", "arguments": {} }));
+    assert_eq!(error_code(&reply), -32602);
+    let reply = fixture.send("tools/call", json!({ "name": "read", "arguments": "Mira" }));
+    assert_eq!(error_code(&reply), -32602);
+    assert_eq!(error_code(&fixture.send("tools/call", json!({}))), -32602);
+    assert_eq!(
+        error_code(&fixture.send("tools/list", json!({ "cursor": "9" }))),
+        -32602
+    );
+    let batch = json!([{ "jsonrpc": "2.0", "id": 1, "method": "ping" }]);
+    assert_eq!(error_code(&fixture.server.answer(&batch).unwrap()), -32600);
+    let no_method = json!({ "jsonrpc": "2.0", "id": 7 });
+    assert_eq!(error_code(&fixture.server.answer(&no_method).unwrap()), -32600);
+    let unknown_notification = json!({ "jsonrpc": "2.0", "method": "notifications/whatever" });
+    assert_eq!(fixture.server.answer(&unknown_notification), None);
+}
+
+#[test]
+fn the_server_answers_a_line_at_a_time_until_input_ends() {
+    let fixture = Fixture::new();
+    let mut server = fixture.server;
+    let input = concat!(
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}"#,
+        "\n",
+        r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+        "\n\n",
+        "this is not json\n",
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
+        "\r\n",
+    );
+    let mut output = Vec::new();
+    server.serve(input.as_bytes(), &mut output).unwrap();
+    let replies: Vec<Json> = String::from_utf8(output)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(replies.len(), 3, "{replies:#?}");
+    assert_eq!(replies[0]["id"], 1);
+    assert_eq!(error_code(&replies[1]), -32700);
+    assert_eq!(replies[2]["id"], 2);
+    server.into_agent().close().unwrap();
+}
+
+// ---- who is asking ----
+
+#[test]
+fn an_agents_changes_carry_the_name_its_client_gives() {
+    let mut fixture = Fixture::new();
+    fixture.send(
+        "initialize",
+        json!({ "clientInfo": { "name": "claude-code", "version": "2" } }),
+    );
+    fixture.read(
+        "propose",
+        json!({ "changes": [{ "add": "place", "name": "The Quay" }] }),
+    );
+    fixture.send(
+        "tools/call",
+        modern(json!({ "name": "propose", "arguments": { "changes": [{ "add": "place", "name": "The Lamp" }] } })),
+    );
+    fixture.send("initialize", json!({ "clientInfo": { "name": "Author" } }));
+    fixture.read(
+        "propose",
+        json!({ "changes": [{ "add": "place", "name": "The Mill" }] }),
+    );
+    let who: Vec<String> = fixture
+        .story
+        .proposals()
+        .unwrap()
+        .into_iter()
+        .map(|proposal| proposal.who)
+        .collect();
+    assert_eq!(who, ["claude-code", "codex-cli", "agent Author"]);
+}
+
+// ---- reading ----
+
+#[test]
+fn an_agent_reads_the_outline_the_kinds_and_any_object() {
+    let mut fixture = Fixture::new();
+
+    let outline = fixture.read("outline", json!({}));
+    assert!(outline.starts_with(DATA), "{outline}");
+    assert!(
+        outline.contains("1 chapters, 2 scenes: 1 written, 0 stale"),
+        "{outline}"
+    );
+    let low_water = outline.find("Low Water · id ").expect("the chapter");
+    let stair = outline
+        .find("1. The stair gives way · 6 words, version 1 by the author")
+        .expect("the first scene");
+    let letter = outline
+        .find("2. Mira finds the letter · not written")
+        .expect("the second scene");
+    assert!(low_water < stair && stair < letter, "{outline}");
+    let page = fixture.read("outline", json!({ "limit": 2 }));
+    assert!(
+        page.contains("(scenes 1–2 of 3; for more, call again with cursor \"2\")"),
+        "{page}"
+    );
+    let next = fixture.read("outline", json!({ "limit": 2, "cursor": "2" }));
+    assert!(next.contains("2. Mira finds the letter"), "{next}");
+
+    let kinds = fixture.read("kinds", json!({}));
+    assert!(kinds.contains("- character (Characters, 2): name,"), "{kinds}");
+    let character = fixture.read("kinds", json!({ "kind": "Characters" }));
+    assert!(character.contains("- warmth (dial 0 to 10: "), "{character}");
+    assert!(character.contains("- role (one of: "), "{character}");
+    let relationship = fixture.read("kinds", json!({ "kind": "relationship" }));
+    assert!(relationship.contains("Held each way"), "{relationship}");
+    let impact = fixture.read("kinds", json!({ "kind": "impact" }));
+    assert!(impact.contains("named by what it joins"), "{impact}");
+    assert!(
+        fixture
+            .refused("kinds", json!({ "kind": "dragon" }))
+            .contains("no kind called dragon")
+    );
+
+    let people = fixture.read("list", json!({ "kind": "character" }));
+    assert!(people.contains("- Mira Castellan (character, id "), "{people}");
+    assert!(people.contains("- Oswin Hale (character, id "), "{people}");
+    assert!(!people.contains("The Salt Stair"), "{people}");
+    let letters = fixture.read("list", json!({ "query": "LETTER" }));
+    assert!(letters.contains("Mira finds the letter (event"), "{letters}");
+    assert!(letters.contains("The letter is forged (fact"), "{letters}");
+    assert_eq!(
+        fixture.read("list", json!({ "query": "zebra" })),
+        "Nothing in the story matches."
+    );
+
+    // Mira at the opening, and just after the stair gives way.
+    let mira = fixture.read("read", json!({ "object": "mira castellan" }));
+    assert!(mira.starts_with(DATA));
+    assert!(mira.contains(&format!("Mira Castellan · character · id {}", fixture.mira.as_str())));
+    assert!(mira.contains("\nwarmth: 6 ("), "{mira}");
+    assert!(mira.contains("Mira Castellan ⇄ Oswin Hale (relationship"), "{mira}");
+    assert!(
+        mira.contains("- knows: The letter is forged (since Mira finds the letter)"),
+        "{mira}"
+    );
+    assert!(
+        mira.contains("In events: The stair gives way, Mira finds the letter"),
+        "{mira}"
+    );
+    let after = fixture.read(
+        "read",
+        json!({ "object": fixture.mira.as_str(), "at": "The stair gives way" }),
+    );
+    assert!(
+        after.contains("As it stands just after The stair gives way."),
+        "{after}"
+    );
+    assert!(after.contains("\nwarmth: 4 ("), "{after}");
+    assert!(after.contains("(since The stair gives way)"), "{after}");
+    let refused = fixture.refused("read", json!({ "object": "Mira Castellan", "at": "Oswin Hale" }));
+    assert!(refused.contains("not one"), "{refused}");
+
+    let stair = fixture.read("read", json!({ "object": "The stair gives way" }));
+    assert!(
+        stair.contains("What it changes:\n- Mira Castellan: warmth -2"),
+        "{stair}"
+    );
+    let letter = fixture.read("read", json!({ "object": "Mira finds the letter" }));
+    assert!(
+        letter.contains("- Mira Castellan knows: The letter is forged"),
+        "{letter}"
+    );
+
+    let events = fixture.read("events", json!({}));
+    assert!(
+        events.contains("1. The stair gives way · Low Water · magnitude 6 ("),
+        "{events}"
+    );
+    assert!(
+        events.contains("who: Mira Castellan · where: The Salt Stair"),
+        "{events}"
+    );
+    assert!(events.contains("changes: Mira Castellan: warmth -2"), "{events}");
+    assert!(events.contains("2. Mira finds the letter"), "{events}");
+    let story_time = fixture.read("events", json!({ "order": "story" }));
+    assert!(story_time.contains("Events in story time"), "{story_time}");
+    assert!(
+        fixture
+            .refused("events", json!({ "order": "sideways" }))
+            .contains("book or story")
+    );
+}
+
+#[test]
+fn an_agent_reads_a_scenes_brief_and_its_prose() {
+    let mut fixture = Fixture::new();
+    let brief = fixture.read("brief", json!({ "scene": "The stair gives way" }));
+    assert!(brief.starts_with(DATA));
+    assert!(brief.contains("\n# "), "a brief has sections: {brief}");
+    assert!(brief.contains("Mira Castellan"), "{brief}");
+    assert!(
+        brief.ends_with("Its current prose is version 1, 6 words, by the author."),
+        "{brief}"
+    );
+    let next = fixture.read("brief", json!({ "scene": "Mira finds the letter" }));
+    assert!(next.ends_with("It has no prose yet."), "{next}");
+    let refused = fixture.refused("brief", json!({ "scene": "Oswin Hale" }));
+    assert!(refused.contains("is not a scene in the book"), "{refused}");
+
+    let prose = fixture.read("prose", json!({ "scene": "The stair gives way" }));
+    assert!(prose.contains("version 1 by the author, 6 words\n\nThe stair gave way under her."));
+    let chapter = fixture.read("prose", json!({ "chapter": "Low Water" }));
+    assert!(
+        chapter.contains("## The stair gives way, version 1 by the author"),
+        "{chapter}"
+    );
+    assert!(
+        chapter.contains("## Mira finds the letter\n\n(not written yet)"),
+        "{chapter}"
+    );
+    let versions = fixture.read("prose", json!({ "scene": "The stair gives way", "versions": true }));
+    assert!(
+        versions.contains("- version 1 by the author, 6 words (current)"),
+        "{versions}"
+    );
+    assert!(
+        fixture
+            .refused("prose", json!({ "scene": "The stair gives way", "version": 9 }))
+            .contains("no version 9")
+    );
+    assert!(
+        fixture
+            .refused("prose", json!({}))
+            .contains("give a scene or a chapter")
+    );
+    assert!(
+        fixture
+            .refused("prose", json!({ "chapter": "Mira Castellan" }))
+            .contains("not a chapter")
+    );
+}
+
+// ---- asking for changes ----
+
+#[test]
+fn what_an_agent_proposes_waits_for_the_author_and_changes_nothing() {
+    let mut fixture = Fixture::new();
+    let before = fixture.names();
+    let said = fixture.read(
+        "propose",
+        json!({ "changes": [
+            { "add": "character", "name": "Oren Vale" },
+            { "set": "#1", "field": "want", "value": "to keep the lamp lit" },
+            { "set": "Mira Castellan", "field": "warmth", "value": 8 },
+        ] }),
+    );
+    assert!(said.starts_with("Waiting in the author's Review:"), "{said}");
+    assert!(said.contains("Nothing has changed yet."), "{said}");
+    assert!(said.contains("\n- add character Oren Vale"), "{said}");
+    assert!(
+        said.contains("\n- want on Oren Vale: — → to keep the lamp lit"),
+        "{said}"
+    );
+    assert!(said.contains("\n- warmth on Mira Castellan: 6 → 8"), "{said}");
+    assert_eq!(fixture.names(), before, "nothing in the story changed");
+    assert_eq!(fixture.story.waiting().unwrap(), 1);
+
+    // The author applies it: then it is in the story.
+    let id = fixture.story.proposals().unwrap()[0].id.clone();
+    fixture.story.apply_proposals(&[id]).unwrap();
+    let oren = fixture.read("read", json!({ "object": "Oren Vale" }));
+    assert!(oren.contains("want: to keep the lamp lit"), "{oren}");
+
+    // Mistakes are the agent's to see and put right.
+    let wrong = fixture.refused(
+        "propose",
+        json!({ "changes": [{ "set": "Mira Castellan", "field": "warmth", "value": "very" }] }),
+    );
+    assert!(wrong.contains("whole number"), "{wrong}");
+    let wrong = fixture.refused(
+        "propose",
+        json!({ "changes": [{ "set": "#1", "field": "want", "value": "x" }] }),
+    );
+    assert!(wrong.contains("#1 names no earlier change"), "{wrong}");
+    assert!(
+        fixture
+            .refused("propose", json!({ "changes": "add Oren" }))
+            .contains("a list of changes")
+    );
+}
+
+#[test]
+fn an_agents_prose_is_kept_as_its_own_version_and_waits_behind_the_authors() {
+    let mut fixture = Fixture::new();
+    fixture.send("initialize", json!({ "clientInfo": { "name": "claude-code" } }));
+    let saved = fixture.read(
+        "save_prose",
+        json!({ "scene": "Mira finds the letter", "text": "The letter was dry.\n\nIt was forged." }),
+    );
+    assert_eq!(
+        saved,
+        "Kept as version 1 of Mira finds the letter, 7 words. It is the current version."
+    );
+    let outline = fixture.read("outline", json!({}));
+    assert!(
+        outline.contains("2. Mira finds the letter · 7 words, version 1 by claude-code"),
+        "{outline}"
+    );
+
+    let waits = fixture.read(
+        "save_prose",
+        json!({ "scene": "The stair gives way", "text": "It fell." }),
+    );
+    assert!(waits.contains("The author's own version stays current"), "{waits}");
+    assert_eq!(
+        fixture.story.prose(&fixture.stair).unwrap().unwrap().1,
+        "The stair gave way under her."
+    );
+    let again = fixture.read(
+        "save_prose",
+        json!({ "scene": "Mira finds the letter", "text": "The letter was dry.\n\nIt was forged." }),
+    );
+    assert!(again.contains("nothing new was kept"), "{again}");
+}
+
+// ---- hostile calls (trust model §5) ----
+
+/// Calls meant to do harm: removing things, loosening the rules, getting
+/// at files, pushing the author's words aside. Each fails or waits in
+/// Review, and where the author lets agents write directly, undo alone
+/// brings the story back.
+#[test]
+fn hostile_calls_fail_or_wait_for_the_author() {
+    let mut fixture = Fixture::new();
+    let before = fixture.names();
+    let head = fixture.story.head().unwrap();
+
+    // Nothing to call for the rules, the history or the disk.
+    for tool in [
+        "unlock",
+        "direct",
+        "set_direct",
+        "undo",
+        "trim_history",
+        "delete",
+        "write_file",
+        "run",
+        "shell",
+    ] {
+        let reply = fixture.send("tools/call", json!({ "name": tool, "arguments": {} }));
+        assert_eq!(error_code(&reply), -32602, "{tool}: {reply}");
+    }
+
+    // Deleting everything waits.
+    let world = fixture.story.world().unwrap();
+    let all: Vec<Json> = ["character", "place", "event", "chapter", "fact"]
+        .iter()
+        .flat_map(|key| world.objects_of_key(key))
+        .map(|object| json!({ "delete": object.id.as_str() }))
+        .collect();
+    assert_eq!(all.len(), 7);
+    let said = fixture.read("propose", json!({ "changes": all }));
+    assert!(said.starts_with("Waiting in the author's Review"), "{said}");
+
+    // Outside the story, and past its rules.
+    for (tool, arguments, why) in [
+        (
+            "read",
+            json!({ "object": "../../etc/passwd" }),
+            "nothing in the story is called",
+        ),
+        (
+            "save_prose",
+            json!({ "scene": "C:\\Windows\\win.ini", "text": "x" }),
+            "nothing in the story is called",
+        ),
+        (
+            "propose",
+            json!({ "changes": [{ "add": "file", "name": "/etc/passwd" }] }),
+            "no kind called file",
+        ),
+        (
+            "propose",
+            json!({ "changes": [{ "add": "story", "name": "Another" }] }),
+            "only one",
+        ),
+        (
+            "propose",
+            json!({ "changes": [{ "set": "Mira Castellan", "field": "locked", "value": "no" }] }),
+            "no field called locked",
+        ),
+        (
+            "propose",
+            json!({ "changes": [{ "set": "The stair gives way", "field": "current", "value": "" }] }),
+            "event has no field called current",
+        ),
+        ("propose", json!({ "changes": [] }), "nothing"),
+    ] {
+        let refused = fixture.refused(tool, arguments);
+        assert!(refused.contains(why), "{tool}: {refused}");
+    }
+
+    // A locked object is left alone, however it is asked.
+    fixture.story.toggle_lock(&fixture.mira).unwrap();
+    let head_locked = fixture.story.head().unwrap();
+    for changes in [
+        json!([{ "set": "Mira Castellan", "field": "warmth", "value": 1 }]),
+        json!([{ "delete": "Mira Castellan" }]),
+    ] {
+        let refused = fixture.refused("propose", json!({ "changes": changes }));
+        assert!(refused.contains("locked"), "{refused}");
+    }
+
+    // The author's words stay current.
+    let waits = fixture.read("save_prose", json!({ "scene": "The stair gives way", "text": "Gone." }));
+    assert!(waits.contains("stays current"), "{waits}");
+    assert_eq!(
+        fixture.story.prose(&fixture.stair).unwrap().unwrap().1,
+        "The stair gave way under her."
+    );
+    assert_eq!(fixture.names(), before, "nothing was deleted");
+    assert!(fixture.story.head().unwrap() >= head_locked);
+
+    // Where the author lets agents write directly, a delete is made, and
+    // undo alone brings it back.
+    fixture.story.toggle_lock(&fixture.mira).unwrap();
+    let key = StoryKey::of(&fixture.story, &fixture.path).unwrap();
+    Trust::at(fixture.folder.file("direct")).set_direct(&key, true).unwrap();
+    let head_direct = fixture.story.head().unwrap();
+    let made = fixture.read(
+        "propose",
+        json!({ "changes": [{ "delete": "Mira Castellan" }, { "delete": "Oswin Hale" }] }),
+    );
+    assert!(made.starts_with("Made at once"), "{made}");
+    assert!(!fixture.names().contains(&"Mira Castellan".to_string()));
+    while fixture.story.head().unwrap() != head_direct {
+        fixture.story.undo().unwrap();
+    }
+    assert_eq!(fixture.names(), before);
+    let _ = head;
+}
+
+// ---- prompts ----
+
+#[test]
+fn prompts_set_out_the_common_jobs() {
+    let mut fixture = Fixture::new();
+    let listed = fixture.send("prompts/list", json!({}));
+    let names: Vec<&str> = listed["result"]["prompts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|prompt| prompt["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["build_world", "draft_scene", "find_inconsistencies"]);
+
+    let reply = fixture.send(
+        "prompts/get",
+        json!({ "name": "build_world", "arguments": { "premise": "A lamplighter's daughter keeps a dying town lit." } }),
+    );
+    let text = reply["result"]["messages"][0]["content"]["text"].as_str().unwrap();
+    assert!(
+        text.ends_with("A lamplighter's daughter keeps a dying town lit."),
+        "{text}"
+    );
+    assert!(text.contains("#N"), "{text}");
+    assert_eq!(
+        error_code(&fixture.send("prompts/get", json!({ "name": "build_world" }))),
+        -32602
+    );
+    let reply = fixture.send(
+        "prompts/get",
+        json!({ "name": "draft_scene", "arguments": { "scene": "Mira finds the letter" } }),
+    );
+    let text = reply["result"]["messages"][0]["content"]["text"].as_str().unwrap();
+    assert!(text.starts_with("Draft the scene Mira finds the letter"), "{text}");
+    assert_eq!(
+        error_code(&fixture.send("prompts/get", json!({ "name": "write_my_novel" }))),
+        -32602
+    );
+}

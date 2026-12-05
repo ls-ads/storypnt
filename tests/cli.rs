@@ -197,3 +197,54 @@ fn a_story_opens_only_on_a_terminal_and_nothing_is_left_beside_it() {
     assert_one_line_error(&output, "needs a terminal");
     assert_eq!(folder.names(), ["mybook.storypnt"]);
 }
+
+/// `storypnt mcp` speaks JSON on standard output and nothing else, answers
+/// each line, and ends when its input does. (AGENT-001)
+#[test]
+fn mcp_answers_on_standard_output_until_its_input_ends() {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    let folder = Folder::new();
+    let story = folder.file("tides.storypnt");
+    assert!(storypnt(&["new", story.to_str().unwrap()]).status.success());
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_storypnt"))
+        .args(["mcp", story.to_str().unwrap()])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("storypnt should start");
+    let requests = concat!(
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"test"}}}"#,
+        "\n",
+        r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+        "\n",
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"outline","arguments":{}}}"#,
+        "\n",
+    );
+    child.stdin.take().unwrap().write_all(requests.as_bytes()).unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert!(output.stderr.is_empty(), "{}", text(&output.stderr));
+    let replies = text(&output.stdout);
+    let lines: Vec<&str> = replies.lines().collect();
+    assert_eq!(lines.len(), 2, "{replies}");
+    let first: serde_json::Value = serde_json::from_str(lines[0]).unwrap();
+    assert_eq!(first["id"], 1);
+    assert_eq!(first["result"]["serverInfo"]["name"], "storypnt");
+    assert!(lines[1].contains("0 chapters, 0 scenes"), "{}", lines[1]);
+    assert_eq!(folder.names(), ["tides.storypnt"], "nothing is left beside the story");
+}
+
+#[test]
+fn mcp_on_a_story_that_is_not_there_makes_nothing() {
+    let folder = Folder::new();
+    let missing = folder.file("missing.storypnt");
+    let output = storypnt(&["mcp", missing.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty(), "standard output is the protocol's alone");
+    assert!(text(&output.stderr).starts_with("storypnt: "));
+    assert!(folder.names().is_empty(), "no story was made");
+}

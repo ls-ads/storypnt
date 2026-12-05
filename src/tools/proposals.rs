@@ -23,7 +23,7 @@ use crate::store::{Edit, NewVersion, ProposalRow, ProposalState, Store, VersionR
 use crate::values::{one_line, parsed};
 use crate::world::World;
 
-use super::edit::{add, built_in_field, delete, field_of, live_kind, set};
+use super::edit::{add, built_in_field, create, delete, field_of, live_kind, set};
 use super::versions::count_words;
 use super::{Story, object_in};
 
@@ -176,14 +176,8 @@ fn target(world: &World, added: &[Id], target: &Target) -> Result<Id, String> {
             if world.contains(&id) {
                 return Ok(id);
             }
-            let found: Vec<&Id> = world
-                .all()
-                .iter()
-                .filter(|object| world.name(&object.id).eq_ignore_ascii_case(text))
-                .map(|object| &object.id)
-                .collect();
-            match found.as_slice() {
-                [one] => Ok((*one).clone()),
+            match world.called(text).as_slice() {
+                [one] => Ok(one.clone()),
                 [] => Err(format!("nothing in the story is called {text}")),
                 _ => Err(format!("more than one thing is called {text}: give its id")),
             }
@@ -522,6 +516,10 @@ impl Story {
     /// own words are current: then making it current waits in Review.
     /// Nothing is kept if it is the current version, word for word.
     /// (AGENT-006, SAFE-002, TEXT-003)
+    ///
+    /// An event on the page that no scene tells yet has a scene in the book
+    /// all the same; the scene that holds its prose is made first, as it is
+    /// for the author's prose, as a change in the agent's name.
     pub(crate) fn save_agent_prose(
         &mut self,
         who: &str,
@@ -533,12 +531,15 @@ impl Story {
         let scene = if world.is_kind(target, "scene") {
             target.clone()
         } else if world.is_kind(target, "event") {
-            world
+            let told = world
                 .objects_of_key("scene")
                 .into_iter()
                 .find(|scene| world.references(&scene.id, "tells").contains(target))
-                .map(|scene| scene.id.clone())
-                .ok_or("no scene tells that event yet: propose one that does first")?
+                .map(|scene| scene.id.clone());
+            match told {
+                Some(scene) => scene,
+                None => self.scene_for_event(who, &world, target)?,
+            }
         } else {
             return Err("prose belongs to a scene, or to the event a scene tells".to_string());
         };
@@ -616,6 +617,34 @@ impl Story {
             },
         )?;
         Ok(Some(saved.0))
+    }
+
+    /// Make the scene that tells `event`. The book already treats the
+    /// event as a scene; making it gives the agent's prose a place to be
+    /// kept. An event not told on the page has no scene to make.
+    fn scene_for_event(&mut self, who: &str, world: &World, event: &Id) -> Result<Id, String> {
+        if crate::compile::Book::new(world).position(event).is_none() {
+            return Err(
+                "that event is not told on the page, so it has no scene: propose a scene that tells it".to_string(),
+            );
+        }
+        if world.object(event).is_some_and(|found| found.locked) {
+            return Err(format!(
+                "{} is locked: the author has asked models and agents to leave it alone",
+                world.name(event)
+            ));
+        }
+        self.change_as(
+            who,
+            |recorder, world| {
+                let kind = world.kind_by_key("scene").ok_or("this story has no scene kind")?;
+                let tells = built_in_field(&world, "scene", "tells")?;
+                let given = vec![(tells.id.clone(), Side::Both, Value::Text(event.0.clone()))];
+                let scene = create(recorder, &world, kind, None, given)?;
+                Ok((scene, format!("add scene for {}", world.name(event))))
+            },
+            |_, _, _| Ok(()),
+        )
     }
 
     // ---- for the author ----
