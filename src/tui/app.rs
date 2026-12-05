@@ -537,6 +537,12 @@ impl App {
         self.keep_files_in_step() || changed
     }
 
+    /// Show `problem` on the status line as an error, from outside: what
+    /// storypnt found wrong before the story was shown.
+    pub fn warn(&mut self, problem: String) {
+        self.message = Some((problem, true));
+    }
+
     fn say(&mut self, message: impl Into<String>) {
         let message = message.into();
         let message = match &self.branch_note {

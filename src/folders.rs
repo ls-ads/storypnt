@@ -1,5 +1,5 @@
 //! Where storypnt keeps what is not in a story, as gridpnt does: models and
-//! colours (later) in the config folder, and what this machine remembers
+//! colours in the config folder, and what this machine remembers
 //! about stories in the state folder. Nothing in a story file ever names
 //! these places. (FILE-004)
 

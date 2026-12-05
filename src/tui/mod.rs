@@ -86,7 +86,11 @@ enum Message {
 pub fn run(story: Story, title: String, path: &Path) -> Result<(), String> {
     // Read the story before taking over the screen, so a file that cannot be
     // read fails with a plain line on a normal terminal.
-    let mut app = App::new(story, title, theme::load())?;
+    let (theme, problem) = theme::load();
+    let mut app = App::new(story, title, theme)?;
+    if let Some(problem) = problem {
+        app.warn(format!("{problem}; the default colours are used"));
+    }
     app.trusting(Trust::here(), path);
     app.copying(Places::here(), path);
 

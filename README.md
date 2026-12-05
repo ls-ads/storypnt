@@ -144,7 +144,11 @@ round them.
   words, a change in World or Plot is back on screen in under a sixtieth
   of a second. `tests/perf.rs` measures it.
 - **Your terminal's look.** Catppuccin Mocha colours on your terminal's own
-  background. `NO_COLOR` is honoured.
+  background, or another built-in theme: the other three Catppuccins,
+  Tokyo Night, Gruvbox Dark, Nord and Rosé Pine. `colors.ini` beside
+  `providers.ini` names one (`theme = nord`) and can change any colour on
+  top of it (`accent = #8aadf4`). A 256-colour terminal gets the nearest
+  colours, and `NO_COLOR` none.
 
 | Key | Does |
 |---|---|

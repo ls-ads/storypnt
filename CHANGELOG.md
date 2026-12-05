@@ -276,6 +276,11 @@ This project follows [Semantic Versioning](https://semver.org/).
   author, where an ebook lists its content notes, and a contact block for
   a manuscript's first page. Agents are told the contact block is there
   but never shown it, and no brief carries any of the sheet.
+- Eight built-in colour themes, gridpnt's: Catppuccin Mocha, Macchiato,
+  Frappé and Latte, Tokyo Night, Gruvbox Dark, Nord and Rosé Pine.
+  `colors.ini` in the config folder picks one with `theme = NAME` and sets
+  any of its colours with `slot = #RRGGBB`. A file storypnt cannot use is
+  named on the status line, with why, and the default colours are used.
 - Typography is set as a book goes out, in its language, and never kept:
   straight quotes become the language's own (“ ” in English, „ “ in
   German, « » in French, with French spacing), apostrophes curl, two or
