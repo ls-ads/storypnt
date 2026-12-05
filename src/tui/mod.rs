@@ -17,7 +17,7 @@ mod app;
 mod chord;
 mod clip;
 mod draft;
-mod editor;
+pub(crate) mod editor;
 mod line;
 mod overlay;
 mod pager;

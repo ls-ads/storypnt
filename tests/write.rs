@@ -323,6 +323,22 @@ fn the_authors_own_scene_is_left_alone_by_a_run_through_the_book() {
 }
 
 #[test]
+fn an_agents_scene_is_left_alone_and_named_as_the_agents() {
+    let standin = Standin::start(vec![written("the bell")]);
+    let bench = Bench::new(&["The storm", "The bell"], &standin, "");
+    let mut story = bench.open();
+    story
+        .save_prose(&bench.events[0], "The scribe wrote this.", "agent", "scribe")
+        .unwrap();
+    story.close().unwrap();
+    let shown = ok(&bench.draft(&["--yes"]));
+    assert!(shown.contains("      left     \"The storm\": scribe's"), "{shown}");
+    assert!(!shown.contains("yours"), "{shown}");
+    assert_eq!(asked(&standin).len(), 1);
+    assert_eq!(bench.prose(0).as_deref(), Some("The scribe wrote this."));
+}
+
+#[test]
 fn a_scene_can_say_which_model_writes_it() {
     let standin = Standin::start(vec![written("the quay"), written("the bell")]);
     let other = format!(

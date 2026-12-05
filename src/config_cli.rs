@@ -241,21 +241,8 @@ fn edit(path: &Path, out: &mut dyn Write) -> Result<(), String> {
             "; storypnt's models: storypnt config --help says what goes here\n",
         )?;
     }
-    let editor = std::env::var("VISUAL")
-        .ok()
-        .filter(|editor| !editor.trim().is_empty())
-        .or_else(|| std::env::var("EDITOR").ok().filter(|editor| !editor.trim().is_empty()))
-        .ok_or("set VISUAL or EDITOR to the editor to open providers.ini in")?;
-    let mut words = editor.split_whitespace();
-    let program = words.next().ok_or("VISUAL or EDITOR is empty")?;
-    let status = std::process::Command::new(program)
-        .args(words)
-        .arg(path)
-        .status()
-        .map_err(|error| format!("cannot run {program}: {error}"))?;
-    if !status.success() {
-        return Err(format!("{program} did not finish cleanly ({status})"));
-    }
+    // The same editor as `e` in the terminal view, run the same way.
+    crate::tui::editor::open(path)?;
     let models = config::models(&config::parse(&read(path)?))?;
     writeln!(out, "providers.ini is fine: {}", count(models.len())).map_err(|error| format!("cannot write: {error}"))
 }
@@ -340,6 +327,13 @@ fn add(path: &Path, args: &[&str], input: &mut dyn BufRead, out: &mut dyn Write,
     section.entries.extend(entries);
     if asking {
         fill_in(&mut section, input, out)?;
+    }
+    for (key, value) in &section.entries {
+        if let Some(what) = config::cut_short(value) {
+            return Err(format!(
+                "{key} cannot hold {what}: nothing was written (a command that needs one can go in a script)"
+            ));
+        }
     }
     let configured = config::model(&section)?;
     // A password in an address is a credential, which storypnt never
@@ -528,6 +522,31 @@ mod tests {
         assert_eq!(result, Ok(()), "{shown}");
         let text = read(&path).unwrap();
         assert!(text.contains("key_command = pass show anthropic"), "{text}");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn a_value_the_file_would_cut_short_is_refused_and_nothing_is_written() {
+        let path = scratch("cut");
+        for args in [
+            ["prog", "--api", "agent", "--command", "sh -c 'draft ; tidy'"],
+            ["opus", "--api", "anthropic", "--key-command", "pass show vendor #2"],
+            ["opus", "--api", "anthropic", "--key-command", "pass show\nvendor"],
+        ] {
+            let (result, shown) = add_answering(&path, &args, "claude-opus-5-5\n");
+            let error = result.unwrap_err();
+            assert!(error.contains("nothing was written"), "{error}");
+            assert!(!shown.contains("added"), "{shown}");
+            assert!(read(&path).unwrap().is_empty(), "{args:?}");
+        }
+        let (result, _) = add_answering(
+            &path,
+            &["prog", "--api", "agent", "--command", "sh -c 'draft;tidy'"],
+            "",
+        );
+        assert_eq!(result, Ok(()));
+        let sections = config::parse(&read(&path).unwrap());
+        assert_eq!(sections[0].get("command"), Some("sh -c 'draft;tidy'"));
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 }

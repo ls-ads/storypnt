@@ -139,6 +139,20 @@ pub fn parse(text: &str) -> Vec<Section> {
     sections
 }
 
+/// What in `value` the reader above would not keep, if anything: a comment
+/// marker after a space, where it would cut the value short, or a line
+/// break, which would end it. Such a value is refused before it is
+/// written, rather than saved and read back as less than was given.
+pub fn cut_short(value: &str) -> Option<&'static str> {
+    if value.contains('\n') || value.contains('\r') {
+        Some("a line break")
+    } else if value.contains(" ;") || value.contains(" #") {
+        Some("\" ;\" or \" #\", where providers.ini starts a comment")
+    } else {
+        None
+    }
+}
+
 /// The name a heading line gives its section: `[opus]`, with or without a
 /// comment after it (`[opus] ; the best`).
 fn heading(line: &str) -> Option<&str> {

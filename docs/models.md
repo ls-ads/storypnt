@@ -80,8 +80,9 @@ folder:
 | Linux and macOS | `$XDG_CONFIG_HOME/storypnt`, or `~/.config/storypnt` when that is not set |
 
 `storypnt config edit` opens it in the editor `VISUAL` or `EDITOR` names,
-making the file first if there is none, and checks it when the editor
-closes.
+or else `vi`, or Notepad on Windows, run as `e` runs it in the terminal
+view. It makes the file first if there is none, and checks it when the
+editor closes.
 
 ## The format of providers.ini
 
@@ -109,7 +110,9 @@ as `setting = value`.
 - A name is one word, and no two sections share one.
 - A line that starts with `;` or `#` is a comment. So is the rest of a line
   after a space and a `;` or `#`. A value cannot hold either, then, and
-  that includes a `key_command`.
+  that includes a `key_command` or a `command`: `storypnt config add`
+  refuses one that does, and one with a line break, and writes nothing. A
+  command that needs them can go in a script.
 - Setting names are read in any case. If a section gives one twice, the
   last counts. An empty value counts as not given.
 - Lines before the first section are ignored.
@@ -346,7 +349,8 @@ In a run over the whole book, one part or chapter, or the stale scenes:
   sent the scene and how its brief now differs, and sends back only the
   passages to change.
 - A scene whose current version a model did not write, because you wrote
-  it or an agent did, is left alone, and the plan says `yours`.
+  it or an agent did, is left alone. The plan says `yours`, or names the
+  agent, as in `scribe's`.
 - A scene marked final is left alone.
 
 A scene you name, with `r` on it or `scene NAME`, is drafted whatever it

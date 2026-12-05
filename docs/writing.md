@@ -123,7 +123,7 @@ ended instead: refused, cut off, failed or stopped.
 - `s` marks a scene final, or not.
 
 A run of a model over the book, a chapter or a part leaves alone the scenes
-you wrote and the scenes marked final. A scene you name by itself, with `r`
+you or an agent wrote and the scenes marked final. A scene you name by itself, with `r`
 on it, is drafted whatever it holds, and your version stays among its
 versions. `:authorship` counts who wrote the words of each scene: see
 [books.md](books.md).

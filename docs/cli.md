@@ -69,6 +69,9 @@ calls the model.
 `storypnt`. With anything after them, storypnt prints the usage as an
 error, as it does for any arguments it cannot read.
 
+A long flag takes its value after a space or after `=`: `--out book.epub`
+and `--out=book.epub` are the same. A short flag takes it after a space.
+
 ## Opening a story
 
 `storypnt` STORY opens the story in the terminal view. The name is used
@@ -385,7 +388,7 @@ storypnt may also make these beside a story called `tides.storypnt`:
 
 | Variable | What it does |
 |---|---|
-| `VISUAL`, `EDITOR` | The editor scenes and definitions open in, in that order. Without either, `vi`, or `notepad` on Windows. `storypnt config edit` needs one of them set. |
+| `VISUAL`, `EDITOR` | The editor scenes, definitions and `providers.ini` open in, in that order. Without either, `vi`, or `notepad` on Windows. |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` | The usual place of each vendor's key, unless a model's `key_env` or `key_command` says otherwise. These three and `GOOGLE_API_KEY` are taken out of the environment of an agent program, so that it drafts on your sign-in and bills no key by the token. |
 | `ALL_PROXY`, `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | The proxy for calls to a hosted model: the first of the first three that is set, for every call, and `NO_PROXY` for hosts reached directly. Each may be in lower case. A model on this machine is never called through one. |
 | `NO_COLOR` | When set and not empty, no colour. |

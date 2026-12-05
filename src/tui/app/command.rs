@@ -13,7 +13,7 @@ use crate::world::{World, thousands};
 
 /// Every command, for the message that answers one not known.
 const COMMANDS: &str = ":find :version :versions :compare :draft :drafts :branches :kind :define :knows \
-                        :content :stale :checks :authorship :files :export :run :talk :direct :world :plot :draft-view :runs :review :q";
+                        :content :stale :checks :authorship :files :export :run :talk :direct :world :plot :draft-view :runs :review :help :q :q!";
 
 impl App {
     pub(super) fn run_command(&mut self, typed: &str) {

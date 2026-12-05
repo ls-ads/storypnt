@@ -19,7 +19,7 @@ use crate::compile::Book;
 use crate::config::{self, Configured, Job};
 use crate::model::Id;
 use crate::provider::{KeySource, Model, Usage};
-use crate::tools::{ModelUse, RunRow, SceneLine, Story};
+use crate::tools::{ModelUse, RunRow, SceneLine, Story, VersionRow};
 use crate::world::World;
 
 /// What a run covers.
@@ -562,6 +562,17 @@ enum Decided {
     Current,
 }
 
+/// Whose a version is, as a plan tells the author: "yours", or the agent's
+/// that wrote it, by its name, so an agent's work is never passed off as
+/// the author's. (TEXT-003)
+fn whose(version: &VersionRow) -> String {
+    match (version.writer.as_str(), version.name.as_str()) {
+        ("agent", "") => "an agent's".to_string(),
+        ("agent", name) => format!("{name}'s"),
+        _ => "yours".to_string(),
+    }
+}
+
 /// What the scene in `line` needs. A scene named by the author is drafted
 /// whatever it holds; in a wider run, the author's own text and a final
 /// scene are left alone (SAFE-002), and a stale scene is redrafted,
@@ -570,11 +581,13 @@ fn decide(scope: &Scope, world: &World, line: &SceneLine) -> Decided {
     let Some(version) = &line.version else {
         return Decided::Do(Action::Draft, "not drafted yet".to_string());
     };
+    // Prose the author or an agent wrote is theirs, not a model's to redo.
     let theirs = version.writer != "model";
+    let whose = whose(version);
     let stale = line.stale.first().map(|change| format!("stale: {}", change.summary()));
     if matches!(scope, Scope::Scene(_)) {
         let why = match (theirs, stale) {
-            (true, _) => "yours: the new version becomes current, and yours stays among its versions".to_string(),
+            (true, _) => format!("{whose}: the new version becomes current, and {whose} stays among its versions"),
             (false, Some(stale)) => stale,
             (false, None) => "drafted again, as asked".to_string(),
         };
@@ -584,9 +597,10 @@ fn decide(scope: &Scope, world: &World, line: &SceneLine) -> Decided {
         return Decided::Pass("final".to_string());
     }
     if theirs {
-        let why = match stale {
-            Some(stale) => format!("{stale}; yours, so only you change it"),
-            None => "yours".to_string(),
+        let why = match (stale, version.writer == "agent") {
+            (Some(stale), false) => format!("{stale}; yours, so only you change it"),
+            (Some(stale), true) => format!("{stale}; {whose}, so a run leaves it"),
+            (None, _) => whose,
         };
         return Decided::Pass(why);
     }

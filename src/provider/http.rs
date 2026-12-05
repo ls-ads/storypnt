@@ -51,8 +51,8 @@ pub(super) fn agent(wait: Duration, local: bool) -> Agent {
 }
 
 /// rustls needs to be told which cryptography to use before its first
-/// connection, since ureq is built without its own choice (see
-/// `spec/dependencies.md`). Done once, for the whole program.
+/// connection, since ureq is built without its own choice (its features in
+/// Cargo.toml). Done once, for the whole program.
 ///
 /// rustls 0.23.48 deprecates `ring`, its other backend being the one with
 /// post-quantum key exchange. `ring` stays, as in gridpnt: it builds with

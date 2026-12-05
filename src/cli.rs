@@ -220,11 +220,16 @@ fn parse_export(args: &[OsString]) -> Command {
     let mut out = None;
     let mut args = args.iter();
     while let Some(arg) = args.next() {
-        if arg == "--format" || arg == "-f" {
-            let Some(name) = args.next() else { return Command::Usage };
+        let (flag, given) = flag_and_value(arg);
+        if flag == "--format" || flag == "-f" {
+            let Some(name) = given.or_else(|| args.next().cloned()) else {
+                return Command::Usage;
+            };
             format = Some(name.to_string_lossy().into_owned());
-        } else if arg == "--out" || arg == "-o" {
-            let Some(path) = args.next() else { return Command::Usage };
+        } else if flag == "--out" || flag == "-o" {
+            let Some(path) = given.or_else(|| args.next().cloned()) else {
+                return Command::Usage;
+            };
             out = Some(PathBuf::from(path));
         } else if is_flag(arg) || story.is_some() {
             return Command::Usage;
@@ -289,8 +294,9 @@ fn parse_with_out(args: &[OsString]) -> Option<(PathBuf, Option<PathBuf>)> {
     let mut out = None;
     let mut args = args.iter();
     while let Some(arg) = args.next() {
-        if arg == "--out" || arg == "-o" {
-            out = Some(PathBuf::from(args.next()?));
+        let (flag, given) = flag_and_value(arg);
+        if flag == "--out" || flag == "-o" {
+            out = Some(PathBuf::from(given.or_else(|| args.next().cloned())?));
         } else if is_flag(arg) || first.is_some() {
             return None;
         } else {
@@ -328,6 +334,21 @@ pub fn load_path(text: &Path) -> PathBuf {
 
 fn is_flag(arg: &OsStr) -> bool {
     arg.as_encoded_bytes().starts_with(b"-")
+}
+
+/// A long flag given with its value after `=`, as `--out=book.epub`, split
+/// into the two, so every command takes both forms as `write` does. Any
+/// other argument comes back whole, with no value; so does `--out=` with
+/// nothing after it, which then reads as a flag storypnt does not take.
+fn flag_and_value(arg: &OsString) -> (OsString, Option<OsString>) {
+    let split = arg
+        .to_str()
+        .and_then(|text| text.split_once('='))
+        .filter(|(flag, value)| flag.starts_with("--") && !value.is_empty());
+    match split {
+        Some((flag, value)) => (OsString::from(flag), Some(OsString::from(value))),
+        None => (arg.clone(), None),
+    }
 }
 
 /// The path `new` makes: the name as given, with `.storypnt` added when it
@@ -420,6 +441,13 @@ mod tests {
             parsed(&["export", "--format", "html", "tides"]),
             export("tides", Some("html"), None)
         );
+        // A long flag takes its value after `=` as well, as `write` does.
+        assert_eq!(
+            parsed(&["export", "tides", "--format=epub", "--out=b.epub"]),
+            export("tides", Some("epub"), Some("b.epub"))
+        );
+        assert_eq!(parsed(&["export", "tides", "--out="]), Command::Usage);
+        assert_eq!(parsed(&["export", "tides", "-f=epub"]), Command::Usage);
         assert_eq!(parsed(&["export"]), Command::Usage);
         assert_eq!(parsed(&["export", "tides", "--out"]), Command::Usage);
         assert_eq!(parsed(&["export", "tides", "other"]), Command::Usage);
@@ -436,6 +464,14 @@ mod tests {
         };
         assert_eq!(parsed(&["dump", "tides"]), dump("tides", None));
         assert_eq!(parsed(&["dump", "-o", "t.txt", "tides"]), dump("tides", Some("t.txt")));
+        assert_eq!(parsed(&["dump", "tides", "--out=t.txt"]), dump("tides", Some("t.txt")));
+        assert_eq!(
+            parsed(&["load", "--out=b.storypnt", "tides.txt"]),
+            Command::Load {
+                text: PathBuf::from("tides.txt"),
+                out: Some(PathBuf::from("b.storypnt")),
+            }
+        );
         assert_eq!(
             parsed(&["load", "tides.txt", "--out", "b.storypnt"]),
             Command::Load {

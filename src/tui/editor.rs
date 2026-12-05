@@ -53,6 +53,20 @@ pub fn edit(text: &str, suffix: &str) -> Outcome {
     edit_with(&chosen(&|name| std::env::var(name).ok()), text, suffix)
 }
 
+/// Open a file of storypnt's own in the author's editor, chosen and run as
+/// for `e`, and wait for it: `storypnt config edit` and `providers.ini`.
+pub fn open(path: &Path) -> Result<(), String> {
+    let editor = chosen(&|name| std::env::var(name).ok());
+    let status = shell(&editor, path)
+        .status()
+        .map_err(|error| format!("cannot start a shell to run the editor: {error}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(failure(&editor, status))
+    }
+}
+
 /// Open `text` in `editor`, a line for the shell.
 fn edit_with(editor: &str, text: &str, suffix: &str) -> Outcome {
     let path = scratch_path(suffix);

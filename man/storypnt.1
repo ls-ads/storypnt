@@ -254,6 +254,14 @@ Each of these must come alone after
 .BR storypnt :
 with anything after it, the usage is printed as an error, as for any
 arguments storypnt cannot read.
+.PP
+A long flag takes its value after a space or after
+.BR = :
+.B \-\-out book.epub
+and
+.B \-\-out=book.epub
+are the same.
+A short flag takes it after a space.
 .SH MODELS
 .B storypnt config
 looks after the models
@@ -641,14 +649,13 @@ it as it was is kept beside it, named for its old format.
 .SH ENVIRONMENT
 .TP
 .BR VISUAL ", " EDITOR
-The editor scenes and definitions open in, in that order; without
-either,
+The editor scenes, definitions and
+.I providers.ini
+open in, in that order; without either,
 .BR vi ,
 or
 .B notepad
 on Windows.
-.B storypnt config edit
-needs one of them set.
 .TP
 .BR ANTHROPIC_API_KEY ", " OPENAI_API_KEY ", " GEMINI_API_KEY
 The usual place of each vendor's key, unless a model's

@@ -414,3 +414,32 @@ fn a_model_id_in_any_script_is_priced_without_a_crash() {
         text(&added.stderr)
     );
 }
+
+/// `config edit` runs the editor as `e` in the terminal view does: the line
+/// in `VISUAL` goes to the shell whole, so a quoted path with a space in it
+/// stays one path, and a command the shell knows is found.
+#[test]
+fn config_edit_runs_the_editor_line_through_the_shell() {
+    let home = Folder::new();
+    let folder = home.path().join("my models");
+    std::fs::create_dir_all(&folder).unwrap();
+    let model = folder.join("model.ini");
+    std::fs::write(
+        &model,
+        "[pico]\napi = compatible\nmodel = qwen3\nurl = http://localhost:11434/v1\n",
+    )
+    .unwrap();
+    // An "editor" that adds the model to the file it is given.
+    let reader = if cfg!(windows) { "type" } else { "cat" };
+    let editor = format!("{reader} \"{}\" >>", model.display());
+    let output = Command::new(env!("CARGO_BIN_EXE_storypnt"))
+        .args(["config", "edit"])
+        .env("APPDATA", home.path())
+        .env("XDG_CONFIG_HOME", home.path())
+        .env("VISUAL", &editor)
+        .output()
+        .expect("storypnt should start");
+    assert_eq!(ok(&output), "providers.ini is fine: 1 model\n");
+    let file = std::fs::read_to_string(providers(home.path())).unwrap();
+    assert!(file.contains("[pico]"), "{file}");
+}
