@@ -113,8 +113,8 @@ as `setting = value`.
   that includes a `key_command` or a `command`: `storypnt config add`
   refuses one that does, and one with a line break, and writes nothing. A
   command that needs them can go in a script.
-- Setting names are read in any case. If a section gives one twice, the
-  last counts. An empty value counts as not given.
+- Setting names are read in any case, and so are the words `api`, `for`
+  and `default` take. If a section gives one twice, the last counts. An empty value counts as not given.
 - Lines before the first section are ignored.
 
 storypnt checks the whole file each time it reads it, and names the section

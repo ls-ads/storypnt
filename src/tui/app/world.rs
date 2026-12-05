@@ -23,7 +23,7 @@ The list on the left: every kind of thing, and the things themselves.
   Ctrl-d  Ctrl-u   half a page down, up
   l  h             open a kind, or step into it; step out, or fold it
   Enter            fold or unfold a kind; on an object, go to its sheet
-  Tab              the other pane      (also Ctrl-w h and Ctrl-w l)
+  Tab              the other pane      (also Ctrl-w l, or Ctrl-w w)
   a                add one of the kind under the cursor
   dd               delete the object under the cursor
   L                lock it against models and agents, or unlock it
@@ -49,7 +49,7 @@ The sheet on the right: the object's fields, one to a line.
   y                copy the value
   E                edit the field's definition in your editor
   @                show values as they stand after an event
-  Tab              the other pane      (also Ctrl-w h and Ctrl-w l)";
+  Tab              the other pane      (also Ctrl-w h, or Ctrl-w w)";
 
 /// Which pane of the World view has the keys.
 #[derive(Clone, Copy, Debug, PartialEq)]

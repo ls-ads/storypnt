@@ -76,7 +76,7 @@ impl Job {
     }
 
     fn from_name(name: &str) -> Option<Job> {
-        Job::ALL.into_iter().find(|job| job.name() == name)
+        Job::ALL.into_iter().find(|job| job.name().eq_ignore_ascii_case(name))
     }
 }
 
@@ -337,7 +337,8 @@ pub fn model(section: &Section) -> Result<Configured, String> {
             Some((key.trim().to_lowercase(), level))
         }
     };
-    let default = match section.get("default") {
+    // Read in any case, as `api` is: `Yes` means what `yes` does.
+    let default = match section.get("default").map(str::to_ascii_lowercase).as_deref() {
         None | Some("no") => false,
         Some("yes") => true,
         Some(other) => return Err(format!("[{name}]: default is yes or no, not {other}")),
@@ -444,7 +445,9 @@ fn vendor_of_program(command: &str) -> String {
 }
 
 /// The model to use for `job` when nothing else says: the one marked
-/// default, else the first one set up for the job, else the first.
+/// default, if it does that job; else the first set up for the job by
+/// `for`; else the first with no `for`, which does every job; else the
+/// first of all.
 pub fn chosen(models: &[Configured], job: Job) -> Option<&Configured> {
     models
         .iter()
@@ -670,6 +673,19 @@ mod tests {
         assert_eq!(haiku.above, Some(("sex".to_string(), 2)));
         let half = model(&section("x", &[("api", "openai"), ("model", "m"), ("price_in", "1")])).unwrap_err();
         assert!(half.contains("go together"), "{half}");
+
+        // Values are read in any case, as `api` and `above` always were.
+        let opus = model(&section(
+            "opus",
+            &[
+                ("api", "Anthropic"),
+                ("model", "claude-opus-5-5"),
+                ("for", "Draft, CHECK"),
+                ("default", "Yes"),
+            ],
+        ))
+        .unwrap();
+        assert_eq!((opus.jobs, opus.default), (vec![Job::Draft, Job::Check], true));
     }
 
     #[test]

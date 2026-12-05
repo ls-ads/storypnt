@@ -326,7 +326,7 @@ fn add(path: &Path, args: &[&str], input: &mut dyn BufRead, out: &mut dyn Write,
     });
     section.entries.extend(entries);
     if asking {
-        fill_in(&mut section, input, out)?;
+        fill_in(&mut section, existing.is_some(), input, out)?;
     }
     for (key, value) in &section.entries {
         if let Some(what) = config::cut_short(value) {
@@ -369,8 +369,10 @@ fn add(path: &Path, args: &[&str], input: &mut dyn BufRead, out: &mut dyn Write,
     writeln!(out, "storypnt config check {name} {checks}").map_err(written)
 }
 
-/// Ask for whatever the section needs and does not have.
-fn fill_in(section: &mut Section, input: &mut dyn BufRead, out: &mut dyn Write) -> Result<(), String> {
+/// Ask for whatever the section needs and does not have. A model being
+/// `changing` keeps the key it had, perhaps the vendor's usual variable,
+/// so its key is not asked for again.
+fn fill_in(section: &mut Section, changing: bool, input: &mut dyn BufRead, out: &mut dyn Write) -> Result<(), String> {
     if section.get("api").is_none() {
         let api = ask(
             input,
@@ -413,7 +415,7 @@ fn fill_in(section: &mut Section, input: &mut dyn BufRead, out: &mut dyn Write) 
         )?;
         section.entries.push(("url".to_string(), url));
     }
-    if section.get("key_env").is_none() && section.get("key_command").is_none() {
+    if !changing && section.get("key_env").is_none() && section.get("key_command").is_none() {
         let usual = wire.and_then(Wire::default_key);
         let question = match usual {
             Some(var) => format!("The environment variable with its key, or ! and a command that prints it [{var}]"),
@@ -522,6 +524,24 @@ mod tests {
         assert_eq!(result, Ok(()), "{shown}");
         let text = read(&path).unwrap();
         assert!(text.contains("key_command = pass show anthropic"), "{text}");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    /// A model being changed keeps the key it had, which may be the
+    /// vendor's usual variable, so the question is not put again.
+    #[test]
+    fn changing_a_model_does_not_ask_for_its_key_again() {
+        let path = scratch("force");
+        let (result, _) = add_answering(
+            &path,
+            &["opus", "--api", "anthropic", "--model", "claude-opus-5-5"],
+            "\n",
+        );
+        assert_eq!(result, Ok(()));
+        let (result, shown) = add_answering(&path, &["opus", "--force", "--model", "claude-opus-5-6"], "\n");
+        assert_eq!(result, Ok(()), "{shown}");
+        assert!(!shown.contains("its key"), "{shown}");
+        assert!(shown.contains("changed opus: claude-opus-5-6 (Anthropic)"), "{shown}");
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
