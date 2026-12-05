@@ -75,6 +75,25 @@ impl Book {
         self.set_all(&impact, &[("change", change), ("direction", direction)]);
     }
 
+    /// That `holder`, or the reader if there is none, knows `fact`, from
+    /// the start or `since` an event.
+    fn knows(&mut self, fact: &Id, holder: Option<&Id>, since: Option<&str>) {
+        let knowledge = match holder {
+            Some(holder) => self
+                .story
+                .add_joined("knowledge", &[("fact", fact), ("holder", holder)])
+                .unwrap(),
+            None => {
+                let knowledge = self.story.add_joined("knowledge", &[("fact", fact)]).unwrap();
+                self.set(&knowledge, "reader", "yes");
+                knowledge
+            }
+        };
+        if let Some(since) = since {
+            self.set(&knowledge, "since", since);
+        }
+    }
+
     fn scene(&mut self, name: &str, pairs: &[(&str, &str)], prose: Option<&str>) -> Id {
         let scene = self.add("scene", name);
         self.set_all(&scene, pairs);
@@ -168,13 +187,18 @@ fn harbour() -> Book {
     book.change_seeing(&reads, &pair, "trust", "-1", "second to first");
     let _ = finds;
 
+    // The reader is told both secrets from the start; Ada knows the first
+    // already, so the irony on her is spent, and Bram does not know the
+    // second.
     let forged = book.add("fact", "The letter is forged");
-    let knowledge = book
-        .story
-        .add_joined("knowledge", &[("fact", &forged), ("holder", &ada)])
-        .unwrap();
-    let _ = knowledge;
-    book.add("fact", "Cora wrote it");
+    book.knows(&forged, Some(&ada), None);
+    book.knows(&forged, None, None);
+    let wrote = book.add("fact", "Cora wrote it");
+    book.knows(&wrote, None, None);
+    // Cora does not know the ship is sold, but the reader is told only
+    // after the irony on her starts.
+    let sold = book.add("fact", "The ship is sold");
+    book.knows(&sold, None, Some("Cora counts the debt"));
 
     let step = book.add("technique", "The cracked step");
     book.set_all(&step, &[("sort", "foreshadowing"), ("starts", "Ada finds the letter")]);
@@ -212,6 +236,15 @@ fn harbour() -> Book {
             ("sort", "dramatic irony"),
             ("about", "Cora wrote it, Bram Holt"),
             ("starts", "Bram reads the letter"),
+        ],
+    );
+    let sale = book.add("technique", "The sale");
+    book.set_all(
+        &sale,
+        &[
+            ("sort", "dramatic irony"),
+            ("about", "The ship is sold, Cora"),
+            ("starts", "The ship sails"),
         ],
     );
 
@@ -286,6 +319,7 @@ fn the_story_holds_a_mistake_of_every_sort_and_each_is_found() {
         Check::Setup,
         Check::Payoff,
         Check::Irony,
+        Check::Withheld,
         Check::Seeing,
         Check::Arc,
         Check::Name,
@@ -372,4 +406,74 @@ fn one_story_always_gives_the_same_findings() {
     let second = harbour().story.check().unwrap().findings;
     let texts = |findings: &[check::Finding]| findings.iter().map(|f| f.text.clone()).collect::<Vec<_>>();
     assert_eq!(texts(&first), texts(&second));
+}
+
+/// The findings about dramatic irony, as text.
+fn ironies(book: &mut Book) -> Vec<String> {
+    book.story
+        .check()
+        .unwrap()
+        .findings
+        .into_iter()
+        .filter(|finding| matches!(finding.check, Check::Irony | Check::Withheld))
+        .map(|finding| finding.text)
+        .collect()
+}
+
+/// Irony that names no character may turn on anyone in the events it
+/// covers. Whose secret it is often stands alone where it starts, and that
+/// spends nothing; everyone knowing already does. The reader has to be
+/// told by where it starts, whoever it turns on. (CHECK-002)
+#[test]
+fn irony_that_names_nobody_is_spent_only_when_everyone_it_covers_knows() {
+    let mut book = Book::new();
+    let ada = book.add("character", "Ada Vale");
+    let bram = book.add("character", "Bram Holt");
+    book.event("Bram walks the quay", &[("who", "Bram Holt")]);
+    book.event("Ada asks about the fire", &[("who", "Ada Vale, Bram Holt")]);
+    let fire = book.add("fact", "Bram set the fire");
+    book.knows(&fire, Some(&bram), None);
+    book.knows(&fire, None, Some("Bram walks the quay"));
+    let irony = book.add("technique", "The fire");
+    book.set_all(
+        &irony,
+        &[
+            ("sort", "dramatic irony"),
+            ("about", "Bram set the fire"),
+            ("starts", "Bram walks the quay"),
+            ("ends", "Ada asks about the fire"),
+        ],
+    );
+    assert_eq!(ironies(&mut book), Vec::<String>::new());
+
+    book.knows(&fire, Some(&ada), None);
+    assert_eq!(
+        ironies(&mut book),
+        vec![
+            "The dramatic irony \"The fire\" turns on someone not knowing \"Bram set the fire\", but everyone in \
+             the events it covers knows it by \"Bram walks the quay\", where it starts."
+                .to_string()
+        ]
+    );
+
+    let key = book.add("fact", "Ada hid the key");
+    let hidden = book.add("technique", "The key");
+    book.set_all(
+        &hidden,
+        &[
+            ("sort", "dramatic irony"),
+            ("about", "Ada hid the key, Bram Holt"),
+            ("starts", "Bram walks the quay"),
+        ],
+    );
+    let _ = key;
+    assert!(
+        ironies(&mut book).contains(
+            &"The dramatic irony \"The key\" needs the reader to know \"Ada hid the key\" by \"Bram walks the \
+              quay\", where it starts, but the book never tells the reader."
+                .to_string()
+        ),
+        "{:?}",
+        ironies(&mut book)
+    );
 }

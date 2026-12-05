@@ -70,7 +70,7 @@ paragraphs in this scene: about 3 sentences each
 # WHO KNOWS WHAT
 - The stair is rotten
   Mira Castellan knows it (saw it).
-  Not known to: Pell.
+  Not known to Pell, who is not to learn it here.
   The reader already knows it.
 - The Board sent the letter (untrue)
   Mira Castellan believes it, wrongly.

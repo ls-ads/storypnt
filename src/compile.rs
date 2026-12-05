@@ -1007,6 +1007,10 @@ impl<'a> Book<'a> {
                 line.push_str(" (untrue)");
             }
             lines.push(line);
+            // A fact comes with its notes in every brief that names it, as a
+            // character comes with theirs: a model drafting one scene with
+            // nothing but its brief cannot look the rest up.
+            lines.extend(self.fields(fact, None, &["truth", "about"]));
             let mut knowers = Vec::new();
             let mut reader = Known::Later;
             for entry in &knowledge {
@@ -1053,8 +1057,16 @@ impl<'a> Book<'a> {
                 .filter(|person| !knowers.iter().any(|(knower, _, _)| knower == *person))
                 .map(|person| world.name(person))
                 .collect();
-            if !unaware.is_empty() {
-                lines.push(format!("  Not known to: {}.", unaware.join(", ")));
+            // Not knowing is said as an order about this scene, like the
+            // reader's: whoever learns it here is among the knowers, so the
+            // rest must end the scene not knowing, even the point of view
+            // with the reader already in on it.
+            if let Some((last, rest)) = unaware.split_last() {
+                let (names, verb) = match rest {
+                    [] => (last.to_string(), "is"),
+                    _ => (format!("{} or {last}", rest.join(", ")), "are"),
+                };
+                lines.push(format!("  Not known to {names}, who {verb} not to learn it here."));
             }
             lines.push(
                 match reader {

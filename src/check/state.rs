@@ -2,7 +2,8 @@
 //!
 //! Each reads only the story: a technique set up and never paid off, or
 //! paid off before it is set up; dramatic irony spent before it begins,
-//! because its character has learned the secret already; an event placed
+//! because its character has learned the secret already, or not open
+//! where it starts, because the reader has not been told; an event placed
 //! before what caused it; an author's scene with nothing to tell; an arc
 //! the book never brings to an end; and one character's view of another
 //! shifted by an event the first is absent from. Pure.
@@ -98,7 +99,7 @@ fn causes(book: &Book, telling: &[Id], time: &HashMap<Id, usize>, found: &mut Ve
 }
 
 /// Setups left unpaid, payoffs that come before their setups in the
-/// telling, and dramatic irony spent before it starts.
+/// telling, and dramatic irony spent or unopened where it starts.
 fn techniques(book: &Book, told: &HashMap<Id, usize>, time: &HashMap<Id, usize>, found: &mut Vec<Finding>) {
     let world = book.world();
     for technique in world.objects_of_key("technique") {
@@ -139,33 +140,66 @@ fn techniques(book: &Book, told: &HashMap<Id, usize>, time: &HashMap<Id, usize>,
         if sort == "dramatic irony"
             && let Some(start) = &starts
         {
-            irony(book, id, start, time, found);
+            irony(book, id, start, ends.as_ref(), told, time, found);
         }
     }
 }
 
-/// Dramatic irony needs a character who does not know what the reader
-/// does. Each fact it is about is checked against each character it is
-/// about, or, if it names none, the characters in the event it starts at.
-fn irony(book: &Book, technique: &Id, start: &Id, time: &HashMap<Id, usize>, found: &mut Vec<Finding>) {
+/// Dramatic irony is a gap: the reader knows what a character does not.
+/// It has not opened if the book has not told the reader by the event
+/// where it starts, and it is spent before it begins if the character
+/// knows by then.
+///
+/// A technique that names its characters is checked against each. One
+/// that names none may turn on anyone in the events it covers, from its
+/// start to its end in the telling, so it is spent only when every one of
+/// them knows already: whose secret it is often stands alone where it
+/// starts, and that alone spends nothing.
+fn irony(
+    book: &Book,
+    technique: &Id,
+    start: &Id,
+    end: Option<&Id>,
+    told: &HashMap<Id, usize>,
+    time: &HashMap<Id, usize>,
+    found: &mut Vec<Finding>,
+) {
     let world = book.world();
     let about = world.references(technique, "about");
     let facts: Vec<&Id> = about.iter().filter(|id| world.is_kind(id, "fact")).collect();
-    let mut people: Vec<Id> = about
+    let named: Vec<Id> = about
         .iter()
         .filter(|id| world.is_kind(id, "character"))
         .cloned()
         .collect();
-    if people.is_empty() {
-        people = world
-            .references(start, "who")
-            .into_iter()
-            .filter(|id| world.is_kind(id, "character"))
-            .collect();
+    let knows = |person: &Id, fact: &Id| plot::known_by(world, person, fact, start, time).is_some();
+    for fact in &facts {
+        kept_from_the_reader(book, technique, fact, start, told, found);
     }
-    for person in &people {
+    if named.is_empty() {
+        let people = covered(world, start, end, told);
         for fact in &facts {
-            if plot::known_by(world, person, fact, start, time).is_none() {
+            if people.is_empty() || !people.iter().all(|person| knows(person, fact)) {
+                continue;
+            }
+            found.push(Finding {
+                check: Check::Irony,
+                scene: scene_of(book, start),
+                about: vec![technique.clone(), (*fact).clone()],
+                text: format!(
+                    "The dramatic irony {} turns on someone not knowing {}, but everyone in the events it \
+                     covers knows it by {}, where it starts.",
+                    quoted(world, technique),
+                    quoted(world, fact),
+                    quoted(world, start)
+                ),
+            });
+        }
+        return;
+    }
+    for person in &named {
+        for fact in &facts {
+            if !knows(person, fact) {
                 continue;
             }
             found.push(Finding {
@@ -183,6 +217,81 @@ fn irony(book: &Book, technique: &Id, start: &Id, time: &HashMap<Id, usize>, fou
             });
         }
     }
+}
+
+/// The reader's side of the gap: told the fact no later than the event
+/// where the irony starts. The reader learns as the book tells, so this
+/// goes by the telling, not by story time.
+fn kept_from_the_reader(
+    book: &Book,
+    technique: &Id,
+    fact: &Id,
+    start: &Id,
+    told: &HashMap<Id, usize>,
+    found: &mut Vec<Finding>,
+) {
+    let world = book.world();
+    let Some(&opens) = told.get(start) else {
+        return;
+    };
+    // When the book first tells the reader, and in which event.
+    let mut first: Option<(usize, Option<Id>)> = None;
+    for knowledge in world.pointing_at("knowledge", "fact", fact) {
+        if world.reference(&knowledge, "holder").is_some() || !world.flag(&knowledge, "reader") {
+            continue;
+        }
+        let at = match plot::since(world, &knowledge) {
+            plot::Since::Start => (0, None),
+            plot::Since::Event(event) => match told.get(&event) {
+                Some(&at) => (at, Some(event)),
+                None => continue,
+            },
+            plot::Since::Gone => continue,
+        };
+        if first.as_ref().is_none_or(|(earliest, _)| at.0 < *earliest) {
+            first = Some(at);
+        }
+    }
+    let when = match first {
+        Some((at, _)) if at <= opens => return,
+        Some((_, Some(event))) => format!("the book tells the reader only at {}", quoted(world, &event)),
+        _ => "the book never tells the reader".to_string(),
+    };
+    found.push(Finding {
+        check: Check::Withheld,
+        scene: scene_of(book, start),
+        about: vec![technique.clone(), fact.clone()],
+        text: format!(
+            "The dramatic irony {} needs the reader to know {} by {}, where it starts, but {when}.",
+            quoted(world, technique),
+            quoted(world, fact),
+            quoted(world, start)
+        ),
+    });
+}
+
+/// Everyone in the events an irony covers, from its start to its end in
+/// the telling, or to the end of the book if it names no end.
+fn covered(world: &World, start: &Id, end: Option<&Id>, told: &HashMap<Id, usize>) -> Vec<Id> {
+    let events: Vec<&Id> = match told.get(start) {
+        Some(&from) => {
+            let to = end.and_then(|end| told.get(end)).copied().filter(|to| *to >= from);
+            told.iter()
+                .filter(|(_, at)| **at >= from && to.is_none_or(|to| **at <= to))
+                .map(|(event, _)| event)
+                .collect()
+        }
+        None => vec![start],
+    };
+    let mut people: Vec<Id> = Vec::new();
+    for event in events {
+        for person in world.references(event, "who") {
+            if world.is_kind(&person, "character") && !people.contains(&person) {
+                people.push(person);
+            }
+        }
+    }
+    people
 }
 
 /// An event that shifts one character's view of another, held each way on

@@ -92,11 +92,13 @@ from the author: End on the sound of the stone hitting the water.
 # WHO KNOWS WHAT
 - The stair is rotten
   Mira Castellan knows it (saw it).
-  Not known to: Oswin Hale.
+  Not known to Oswin Hale, who is not to learn it here.
   The reader learns it here: leave no doubt of it.
 - The letter is forged
+  notes:
+    Oswin wrote it himself, copying the Board's seal from an old notice.
   Oswin Hale knows it.
-  Not known to: Mira Castellan.
+  Not known to Mira Castellan, who is not to learn it here.
   The reader is not to learn it here, not even by a hint.
 
 # LIMITS ON WHAT IS SHOWN

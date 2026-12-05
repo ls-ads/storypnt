@@ -47,6 +47,9 @@ pub enum Check {
     /// Dramatic irony spent before it begins: the character has learned
     /// the secret already.
     Irony,
+    /// Dramatic irony that has not opened where it starts: the book has
+    /// not told the reader the secret by then.
+    Withheld,
     /// One character's view of another shifted by an event the first is
     /// absent from. (CHECK-009)
     Seeing,
@@ -75,6 +78,7 @@ impl Check {
             Check::Setup => "setup with no payoff",
             Check::Payoff => "payoff before setup",
             Check::Irony => "irony already spent",
+            Check::Withheld => "irony kept from the reader",
             Check::Seeing => "changed while away",
             Check::Arc => "arc with no ending",
             Check::Name => "name not in the story",

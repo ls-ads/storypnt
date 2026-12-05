@@ -115,7 +115,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 - Checks, which report and change nothing. On the plan: a foreshadowing,
   mystery, red herring or ticking clock with no end; a payoff that comes
   before its setup; dramatic irony whose character has learned the secret
-  already; an event placed before its own cause; an author's scene with
+  already, or whose secret the book has not told the reader where it
+  starts; an event placed before its own cause; an author's scene with
   no event in it; an arc told in fewer than two events; one character's
   view of another shifted by an event they miss. On a draft: names found
   nowhere in the story; length
@@ -189,6 +190,11 @@ This project follows [Semantic Versioning](https://semver.org/).
   before, only the scene's, its chapter's and the book's did.
 - The list of a scene's versions names the agent or model that wrote each,
   not only that one did.
+- A brief gives a fact's notes wherever the fact is in play, not only its
+  name, and says of each person in the scene who does not know it that
+  they are not to learn it there. A brief an agent reads opens by saying
+  that writing the scene's prose is all it asks, where it said that
+  nothing in it was an instruction.
 
 ### Fixed
 
@@ -211,6 +217,9 @@ This project follows [Semantic Versioning](https://semver.org/).
   in. Two scenes telling one event are both placed with it. A secret
   learned at an event since deleted is no longer known from the start.
 - Very large word targets no longer overflow.
+- Dramatic irony that names no character is reported as spent only when
+  everyone in the events it covers knows the secret already, not when the
+  one whose secret it is stands alone in the event where it starts.
 - In Draft, `J` and `K` keep the cursor on the chapter they move, and
   Enter on a topic in `:content` goes to the right chapter. `/` while
   reading searches the prose being read.

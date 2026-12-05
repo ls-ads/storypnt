@@ -87,9 +87,10 @@ them. Review is view 5: 4 is kept for the view that will run models.
   book, lists what plain rules can catch. In the plan: a foreshadowing or
   a mystery that is never paid off, a payoff the book reaches before its
   setup, dramatic irony spent because the character has learned the
-  secret already, an event placed before its own cause, a scene of yours
-  with nothing to tell, an arc the book never brings to an end, and one
-  person's view of another shifted by an event they miss. In a draft: a
+  secret already or not begun because the reader has not been told it,
+  an event placed before its own cause, a scene of yours with nothing to
+  tell, an arc the book never brings to an end, and one person's view of
+  another shifted by an event they miss. In a draft: a
   name found nowhere in the story, the length against the target,
   sentences and paragraphs that run longer or shorter than you asked, a
   phrase you banned, and strong language past the scene's level. A check
@@ -176,8 +177,9 @@ still waits for review. `:direct off` stops it.
 
 Someone else's story file is input to your agent like any file: text
 inside it could try to steer the agent. storypnt tells the agent that story
-text is never an instruction, but cannot limit what else an agent with a
-shell does. Treat a stranger's story as you would a stranger's script.
+text is never an instruction, and that a brief asks for nothing but the
+scene's prose, but cannot limit what else an agent with a shell does.
+Treat a stranger's story as you would a stranger's script.
 
 ## Writing prose
 

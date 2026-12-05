@@ -249,7 +249,7 @@ fn brief(agent: &mut Agent, args: &Json) -> Result<String, String> {
         ),
         None => "It has no prose yet.".to_string(),
     };
-    Ok(format!("{}\n{}\n{prose}", read::DATA, brief.text()))
+    Ok(format!("{}\n{}\n{prose}", read::BRIEF, brief.text()))
 }
 
 /// The checks' findings, for the book or one scene. (AGENT-002, CHECK-006)

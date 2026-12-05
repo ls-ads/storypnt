@@ -275,6 +275,11 @@ fn tides() -> Book {
     book.knows(&rotten, Some(&mira), None, "saw it");
     book.knows(&rotten, None, Some("The stair gives way"), "");
     let forged = book.add("fact", "The letter is forged");
+    book.set(
+        &forged,
+        "notes",
+        "Oswin wrote it himself, copying the Board's seal from an old notice.",
+    );
     book.knows(&forged, Some(&oswin), None, "");
     let sent = book.add("fact", "The Board sent the letter");
     book.set(&sent, "truth", "false");

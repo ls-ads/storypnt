@@ -92,11 +92,13 @@ place: The lighthouse
 # WHO KNOWS WHAT
 - The stair is rotten
   Mira Castellan knows it (saw it).
-  Not known to: Oswin Hale, Pell.
+  Not known to Oswin Hale or Pell, who are not to learn it here.
   The reader already knows it.
 - The letter is forged
+  notes:
+    Oswin wrote it himself, copying the Board's seal from an old notice.
   Oswin Hale knows it.
-  Not known to: Mira Castellan, Pell.
+  Not known to Mira Castellan or Pell, who are not to learn it here.
   The reader is not to learn it here, not even by a hint.
 - The Board sent the letter (untrue)
   Mira Castellan believes it, wrongly.

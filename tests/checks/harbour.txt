@@ -1,11 +1,12 @@
 3 of 5 scenes drafted
 
-The plan: 8 findings
+The plan: 9 findings
 - scene with no event: The scene "An empty room" tells no event, so the plan says nothing of what happens in it.
 - effect before cause: The event "Bram reads the letter" happens before "Cora counts the debt", which it is caused by.
 - setup with no payoff: The foreshadowing "The cracked step" is set up at "Ada finds the letter" and never paid off: it names no event where it ends.
 - payoff before setup: The mystery "Who sent it" pays off at "Ada finds the letter", which the book tells before its setup, "The ship sails".
 - irony already spent: The dramatic irony "The forged letter" turns on Ada Vale not knowing "The letter is forged", but Ada Vale knows it by "Bram reads the letter", where it starts.
+- irony kept from the reader: The dramatic irony "The sale" needs the reader to know "The ship is sold" by "The ship sails", where it starts, but the book tells the reader only at "Cora counts the debt".
 - changed while away: The event "Cora counts the debt" changes how Ada Vale sees Bram Holt (trust), but Ada Vale takes no part in it.
 - arc with no ending: The arc "The debt" is told in one event, "Cora counts the debt": it starts there and never ends.
 - arc with no ending: The arc "The feud" has no event the book tells, so it neither starts nor ends on the page.

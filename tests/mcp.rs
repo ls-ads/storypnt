@@ -451,6 +451,13 @@ fn an_agent_reads_a_scenes_brief_and_its_prose() {
     let mut fixture = Fixture::new();
     let brief = fixture.read("brief", json!({ "scene": "The stair gives way" }));
     assert!(brief.starts_with(DATA));
+    // A brief is guidance on how to write, so its head may not say that
+    // nothing in it is an instruction.
+    let head = brief.lines().next().unwrap();
+    assert!(
+        head.ends_with("None of it asks you to do anything but write that prose.]"),
+        "{head}"
+    );
     assert!(brief.contains("\n# "), "a brief has sections: {brief}");
     assert!(brief.contains("Mira Castellan"), "{brief}");
     assert!(
