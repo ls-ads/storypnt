@@ -332,6 +332,152 @@ fn another_storys_working_copy_is_refused() {
     assert!(refused.contains("another story"), "{refused}");
 }
 
+/// A file whose scene left the book is left as it is, as the module says,
+/// even while the scene's event stays in the plan; and a save in it is not
+/// filed under a scene the look makes up for the event.
+#[test]
+fn a_save_in_a_deleted_scenes_file_makes_no_scene_of_its_own() {
+    let mut book = Book::new();
+    let folder = book.copy_folder();
+    let (mut copy, _) = WorkingCopy::make(&mut book.story, &folder).unwrap();
+    let scene = book.scene("The stair gives way");
+    save(&folder, "01.01-the-stair-gives-way.md", "An hour of revision.\n");
+    book.story.delete_object(&scene).unwrap();
+    copy.look(&mut book.story).unwrap();
+    let scenes = book.story.world().unwrap().objects_of_key("scene").len();
+    let on_disk = read(&folder, "01.01-the-stair-gives-way.md");
+    assert_eq!((scenes, on_disk.as_str()), (0, "An hour of revision.\n"));
+}
+
+/// A save under the name a file had before it moved is not taken in as the
+/// prose of a new scene whose title cleans to that name (the first forty
+/// letters alike).
+#[test]
+fn a_save_under_a_name_a_new_scene_took_stays_with_its_own_scene() {
+    let mut book = Book::new();
+    let pell = book.called("Pell finds the ledger");
+    let older = book.event("Mira walks down to the harbour and finds the boat", "Low Water");
+    book.story
+        .save_prose(&older, "The boat was there.", AUTHOR, "")
+        .unwrap();
+    let folder = book.copy_folder();
+    let (mut copy, _) = WorkingCopy::make(&mut book.story, &folder).unwrap();
+    // A new scene goes in before it: the older file moves on to 02.03, and
+    // the new scene's file takes 02.02.
+    let title = "Mira walks down to the harbour and finds the letter";
+    let newer = book.story.add_event_near(Some(&pell), true, title).unwrap();
+    copy.look(&mut book.story).unwrap();
+    // An editor that had the older file open saves it where it was.
+    let name = "02.02-mira-walks-down-to-the-harbour-and-finds.md";
+    save(&folder, name, "The boat was there, and empty.\n");
+    copy.look(&mut book.story).unwrap();
+    let mut prose = |event: &Id| {
+        book.story
+            .prose(event)
+            .unwrap()
+            .map(|(_, text)| text)
+            .unwrap_or_default()
+    };
+    let empty = "The boat was there, and empty.".to_string();
+    assert_eq!((prose(&newer), prose(&older)), (String::new(), empty));
+}
+
+/// When both changed and the file cannot be replaced (on Windows, another
+/// program holding it open, as sync clients do), the file's text is kept
+/// once, not again when `:files` takes the copy up afresh. (EDIT-004)
+#[cfg(windows)]
+#[test]
+fn a_file_kept_beside_the_current_version_is_kept_once_when_writing_it_back_fails() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let mut book = Book::new();
+    let folder = book.copy_folder();
+    let (mut copy, _) = WorkingCopy::make(&mut book.story, &folder).unwrap();
+    let fall = book.called("The stair gives way");
+    book.story.save_prose(&fall, "The story's change.", AUTHOR, "").unwrap();
+    save(&folder, "01.01-the-stair-gives-way.md", "The file's change.\n");
+    // Shared for reading and writing, not for deleting.
+    let file = folder.join("01.01-the-stair-gives-way.md");
+    let held = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1 | 2)
+        .open(file)
+        .unwrap();
+    assert!(copy.look(&mut book.story).is_err());
+    drop((copy, held));
+    WorkingCopy::open(&mut book.story, &folder).unwrap();
+    let scene = book.scene("The stair gives way");
+    let versions = book.story.scene_versions(&scene).unwrap();
+    let texts: Vec<_> = versions
+        .iter()
+        .map(|row| book.story.version_text(&row.id).unwrap())
+        .collect();
+    let kept = texts
+        .iter()
+        .filter(|text| text.as_deref() == Some("The file's change."));
+    assert_eq!(kept.count(), 1, "{texts:?}");
+}
+
+/// `e` keeps a byte order mark an editor saved; the working copy reads files
+/// without one. Taking the copy up again must not take in a save no one made.
+#[test]
+fn prose_saved_with_a_byte_order_mark_is_not_taken_in_again_unsaved() {
+    let mut book = Book::new();
+    let lie = book.called("Oswin lies");
+    book.story.save_prose(&lie, "\u{feff}He lied.", AUTHOR, "").unwrap();
+    let folder = book.copy_folder();
+    WorkingCopy::make(&mut book.story, &folder).unwrap();
+    let (_copy, looked) = WorkingCopy::open(&mut book.story, &folder).unwrap();
+    assert!(looked.taken.is_empty(), "took in {:?}", looked.taken);
+}
+
+/// A change another process commits while a look is under way is written
+/// out by a later look, not counted as seen. (EDIT-003, FILE-005)
+#[test]
+fn a_change_made_elsewhere_during_a_look_is_still_written_out() {
+    let mut book = Book::new();
+    let events: Vec<Id> = (0..150)
+        .map(|n| book.event(&format!("Scene {n}"), "The Letter"))
+        .collect();
+    for (n, event) in events.iter().enumerate() {
+        book.story
+            .save_prose(event, &format!("First of {n}."), AUTHOR, "")
+            .unwrap();
+    }
+    let first = book.story.make_draft("first").unwrap();
+    for (n, event) in events.iter().enumerate() {
+        book.story
+            .save_prose(event, &format!("Second of {n}."), AUTHOR, "")
+            .unwrap();
+    }
+    let folder = book.copy_folder();
+    let (mut copy, _) = WorkingCopy::make(&mut book.story, &folder).unwrap();
+    let watched = files(&folder)
+        .into_iter()
+        .find(|name| read(&folder, name) == "Second of 0.\n")
+        .unwrap();
+    // An agent restores the first draft and, once a look has begun writing
+    // it out, changes the first scene again.
+    let (path, watch, zero) = (
+        book.folder.file("tides.storypnt"),
+        folder.join(&watched),
+        events[0].clone(),
+    );
+    let agent = std::thread::spawn(move || {
+        let mut other = Story::open(&path).unwrap();
+        other.restore_draft(first).unwrap();
+        while std::fs::read_to_string(&watch).unwrap_or_default() != "First of 0.\n" {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        other.save_prose(&zero, "Third of 0.", "agent", "claude-code").unwrap();
+    });
+    while !agent.is_finished() {
+        copy.look(&mut book.story).unwrap();
+    }
+    agent.join().unwrap();
+    copy.look(&mut book.story).unwrap();
+    assert_eq!(read(&folder, &watched), "Third of 0.\n");
+}
+
 #[test]
 fn where_a_working_copy_is_kept_is_remembered_outside_the_story() {
     let book = Book::new();

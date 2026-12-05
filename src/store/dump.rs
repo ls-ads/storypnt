@@ -22,7 +22,9 @@
 //!   value for every column of its table that is set and not at the
 //!   column's default.
 //!
-//! A load reads the records in whatever order they come.
+//! A load reads the records in whatever order they come. It counts the
+//! words of each version again from its prose, and turns away a value that
+//! names no option or field where its field takes one.
 //!
 //! Left out is what the file keeps of the past: the history of changes,
 //! the other versions of each scene, the versions of the state, the drafts
@@ -190,11 +192,35 @@ impl Names {
     }
 
     /// A value as it is kept, from the text: a name read back as its id.
-    fn read_back(&self, field: &FieldName, value: &Cell) -> Cell {
-        match value {
-            Cell::Text(text) => self.named(field, text).map_or_else(|| value.clone(), Cell::Text),
-            Cell::Number(_) => value.clone(),
+    /// A choice must name one of its field's options, by label or by id,
+    /// and a field held as a value must name a field: anything else would
+    /// be kept as a value that nothing in the story can show.
+    fn read_back(&self, field: &FieldName, value: &Cell) -> Result<Cell, String> {
+        if let Cell::Text(text) = value
+            && let Some(id) = self.named(field, text)
+        {
+            return Ok(Cell::Text(id));
         }
+        let (known, wanted) = match (field.shape.as_str(), value) {
+            ("choice", Cell::Text(id)) => (
+                self.options
+                    .iter()
+                    .any(|(own, owner, _)| own == id && owner == &field.id),
+                "one of its options",
+            ),
+            ("field", Cell::Text(id)) => (self.field(id).is_some(), "a field, as kind.key"),
+            ("choice", Cell::Number(_)) => (false, "one of its options"),
+            ("field", Cell::Number(_)) => (false, "a field, as kind.key"),
+            _ => (true, ""),
+        };
+        if known {
+            return Ok(value.clone());
+        }
+        let shown = match value {
+            Cell::Text(text) => text.clone(),
+            Cell::Number(number) => number.to_string(),
+        };
+        Err(format!("{} takes {wanted}, and {shown:?} is not", field.key))
     }
 }
 
@@ -482,6 +508,21 @@ impl Store {
             names.push(&column.name);
             values.push(to_sql(&entry.value));
         }
+        // A version's words are counted again from its prose, so prose
+        // edited in the text needs no count edited beside it.
+        if table == "version"
+            && let Some(at) = names.iter().position(|name| *name == "text")
+            && let Sql::Text(prose) = &values[at]
+        {
+            let count = Sql::Integer(crate::prose::count_words(prose));
+            match names.iter().position(|name| *name == "words") {
+                Some(words) => values[words] = count,
+                None => {
+                    names.push("words");
+                    values.push(count);
+                }
+            }
+        }
         // The names are the table's own columns, checked above, so they can
         // stand in the statement.
         let sql = format!(
@@ -567,10 +608,13 @@ impl Store {
             }
             let field =
                 field_of(key).map_err(|_| format!("line {}: a {kind_key} has no field called {key}", entry.line))?;
+            let value = names
+                .read_back(field, &entry.value)
+                .map_err(|error| format!("line {}: {error}", entry.line))?;
             self.conn
                 .execute(
                     "INSERT INTO value (object_id, field_id, side, value) VALUES (?1, ?2, ?3, ?4)",
-                    params![id, field.id, side, to_sql(&names.read_back(field, &entry.value))],
+                    params![id, field.id, side, to_sql(&value)],
                 )
                 .map_err(|error| format!("line {}: {} cannot be kept: {error}", entry.line, entry.key))?;
         }

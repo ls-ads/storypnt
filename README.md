@@ -72,7 +72,8 @@ them. Review is view 5: 4 is kept for the view that will run models.
   scenes are parted by scene breaks. Every export is of a numbered draft,
   made for it unless the newest draft already holds the book as it
   stands, and the file names it; with no place given it goes beside the
-  story as `mybook-draft-3.md`. The Markdown is written for Pandoc, for
+  story as `mybook-draft-3.md`. It writes over no file but a book of its
+  own in the same format. The Markdown is written for Pandoc, for
   formats storypnt does not make yet.
 - **Versions.** Each scene keeps every version of itself (`v`), each
   named for who wrote it, and `c` compares two word by word: the words

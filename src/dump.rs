@@ -151,6 +151,18 @@ fn is_fence(text: &str) -> bool {
     text.len() >= 3 && text.chars().all(|c| c == '~')
 }
 
+/// Whether `head`, the start of a file, begins a story written out as
+/// text: notes and blank lines, then the record `format N` that every one
+/// starts with. Enough to tell such a file from any other a person keeps.
+pub fn begins_a_dump(head: &str) -> bool {
+    let head = head.strip_prefix('\u{feff}').unwrap_or(head);
+    head.lines()
+        .map(|line| line.trim_end_matches('\r'))
+        .find(|line| !line.trim().is_empty() && !line.trim_start().starts_with('#'))
+        .and_then(|line| line.strip_prefix("format "))
+        .is_some_and(|number| !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()))
+}
+
 /// Read text written by `Writer`, or by a person who kept to the same
 /// rules, into its records. The first thing that cannot be read is named
 /// with its line.
@@ -325,5 +337,14 @@ mod tests {
             fails("object 1\n\n  name: \"Mira"),
             "line 3: name has a quotation that does not end where the line does"
         );
+    }
+
+    #[test]
+    fn a_dump_is_known_by_the_format_record_it_starts_with() {
+        assert!(begins_a_dump("# A note\n# and more\n\nformat 2\n\nstory 0a\n"));
+        assert!(begins_a_dump("\u{feff}format 12\r\n"));
+        assert!(!begins_a_dump("# A note\nformatted by hand\n"));
+        assert!(!begins_a_dump("format two\n"));
+        assert!(!begins_a_dump(""));
     }
 }

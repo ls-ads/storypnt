@@ -81,6 +81,43 @@ impl Format {
     }
 }
 
+/// The line in an HTML book's head that names storypnt as its maker.
+const GENERATOR: &str = "<meta name=\"generator\" content=\"storypnt\">";
+
+/// The format of a book storypnt wrote, read from the start of its file,
+/// or `None` for any other text. Each format carries storypnt's mark at
+/// the top: the `storypnt` line of Markdown's metadata, the generator in
+/// HTML's head, and in plain text the stamp under the title. That is how
+/// an export tells its own earlier file, which it may write over, from a
+/// file of the author's that happens to have the same name.
+pub fn written_as(head: &str) -> Option<Format> {
+    let head = head.strip_prefix('\u{feff}').unwrap_or(head);
+    let mut lines = head.lines().map(|line| line.trim_end_matches('\r'));
+    let first = lines.next()?;
+    if first == "---" {
+        let marked = lines
+            .take_while(|line| *line != "---")
+            .any(|line| line.starts_with("storypnt: "));
+        return marked.then_some(Format::Markdown);
+    }
+    if first.eq_ignore_ascii_case("<!DOCTYPE html>") {
+        let top = head.split("</head>").next().unwrap_or(head);
+        return top.contains(GENERATOR).then_some(Format::Html);
+    }
+    lines.next().filter(|line| is_stamp(line)).map(|_| Format::Text)
+}
+
+/// Whether `line` is a draft's stamp in full, "draft 3 · state 14", as
+/// every draft made since drafts recorded their state is stamped. The
+/// shorter "draft 3" is not taken as one: an author's own draft may well
+/// be headed so.
+fn is_stamp(line: &str) -> bool {
+    let number = |text: &str| !text.is_empty() && text.chars().all(|c| c.is_ascii_digit());
+    line.strip_prefix("draft ")
+        .and_then(|rest| rest.split_once(" · state "))
+        .is_some_and(|(draft, state)| number(draft) && number(state))
+}
+
 /// The book as it goes out: its parts, their chapters, their scenes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Manuscript {
@@ -168,12 +205,6 @@ impl Manuscript {
             .map(|chapter| chapter.scenes.len())
             .sum()
     }
-
-    /// Whether the book has parts with names, so its chapters sit a level
-    /// below them.
-    fn in_parts(&self) -> bool {
-        self.parts.iter().any(|part| part.name.is_some())
-    }
 }
 
 /// A scene's blocks, without a scene break at either end: the break
@@ -211,7 +242,13 @@ fn lang_of(world: &World) -> Option<&'static str> {
 /// The book as a run of pieces, set out the same way for every format.
 enum Piece<'a> {
     Part(&'a str),
-    Chapter(&'a str),
+    /// A chapter's name, and whether it sits in a part, so a level below
+    /// the part's heading. A chapter in no part is a heading of the part's
+    /// own level, so one after the parts is not read as inside the last.
+    Chapter {
+        name: &'a str,
+        in_part: bool,
+    },
     Break,
     Block(&'a Block),
 }
@@ -224,15 +261,15 @@ fn pieces(book: &Manuscript) -> Vec<Piece<'_>> {
         }
         for chapter in &part.chapters {
             let after_text = pieces.iter().any(|piece| matches!(piece, Piece::Block(_)));
-            chapter_pieces(chapter, after_text, &mut pieces);
+            chapter_pieces(chapter, part.name.is_some(), after_text, &mut pieces);
         }
     }
     pieces
 }
 
-fn chapter_pieces<'a>(chapter: &'a Chapter, after_text: bool, pieces: &mut Vec<Piece<'a>>) {
+fn chapter_pieces<'a>(chapter: &'a Chapter, in_part: bool, after_text: bool, pieces: &mut Vec<Piece<'a>>) {
     match &chapter.name {
-        Some(name) => pieces.push(Piece::Chapter(name)),
+        Some(name) => pieces.push(Piece::Chapter { name, in_part }),
         // Scenes in no chapter, after the chapters: set apart by a break.
         None if after_text => pieces.push(Piece::Break),
         None => {}
@@ -267,7 +304,7 @@ pub fn markdown_chapters(book: &Manuscript) -> Vec<(String, String)> {
             {
                 pieces.push(Piece::Part(name));
             }
-            chapter_pieces(chapter, false, &mut pieces);
+            chapter_pieces(chapter, part.name.is_some(), false, &mut pieces);
             let title = chapter.name.as_deref().unwrap_or(&book.title);
             let name = format!("{:0width$}-{}.md", files.len() + 1, file_title(title));
             files.push((name, render_markdown(book, &pieces)));
@@ -287,12 +324,14 @@ fn render_markdown(book: &Manuscript, pieces: &[Piece]) -> String {
     }
     out.push_str(&format!("storypnt: {}\n", yaml_string(&book.stamp)));
     out.push_str("---\n");
-    let chapter_mark = if book.in_parts() { "##" } else { "#" };
     for piece in pieces {
         out.push('\n');
         match piece {
             Piece::Part(name) => out.push_str(&format!("# {}\n", markdown_inline(name))),
-            Piece::Chapter(name) => out.push_str(&format!("{chapter_mark} {}\n", markdown_inline(name))),
+            Piece::Chapter { name, in_part } => {
+                let mark = if *in_part { "##" } else { "#" };
+                out.push_str(&format!("{mark} {}\n", markdown_inline(name)));
+            }
             Piece::Break => out.push_str("* * *\n"),
             Piece::Block(block) => out.push_str(&markdown_block(block)),
         }
@@ -413,7 +452,7 @@ pub fn text(book: &Manuscript) -> String {
         out.push('\n');
         match piece {
             // Two blank lines before a heading, so it stands apart.
-            Piece::Part(name) | Piece::Chapter(name) => out.push_str(&format!("\n{name}\n")),
+            Piece::Part(name) | Piece::Chapter { name, .. } => out.push_str(&format!("\n{name}\n")),
             Piece::Break => out.push_str("* * *\n"),
             Piece::Block(block) => out.push_str(&text_block(block)),
         }
@@ -485,7 +524,8 @@ pub fn html(book: &Manuscript) -> String {
     }
     out.push_str("<head>\n<meta charset=\"utf-8\">\n");
     out.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n");
-    out.push_str("<meta name=\"generator\" content=\"storypnt\">\n");
+    out.push_str(GENERATOR);
+    out.push('\n');
     out.push_str(&format!(
         "<meta name=\"storypnt\" content=\"{}\">\n",
         escape_html(&book.stamp)
@@ -499,7 +539,7 @@ pub fn html(book: &Manuscript) -> String {
     let chapters: Vec<&str> = pieces
         .iter()
         .filter_map(|piece| match piece {
-            Piece::Chapter(name) => Some(*name),
+            Piece::Chapter { name, .. } => Some(*name),
             _ => None,
         })
         .collect();
@@ -514,7 +554,6 @@ pub fn html(book: &Manuscript) -> String {
         }
         out.push_str("</ol>\n</nav>\n");
     }
-    let chapter_tag = if book.in_parts() { "h3" } else { "h2" };
     let (mut parts, mut chapters) = (0, 0);
     for piece in &pieces {
         match piece {
@@ -522,10 +561,11 @@ pub fn html(book: &Manuscript) -> String {
                 parts += 1;
                 out.push_str(&format!("<h2 id=\"part-{parts}\">{}</h2>\n", escape_html(name)));
             }
-            Piece::Chapter(name) => {
+            Piece::Chapter { name, in_part } => {
                 chapters += 1;
+                let tag = if *in_part { "h3" } else { "h2" };
                 out.push_str(&format!(
-                    "<{chapter_tag} id=\"chapter-{chapters}\">{}</{chapter_tag}>\n",
+                    "<{tag} id=\"chapter-{chapters}\">{}</{tag}>\n",
                     escape_html(name)
                 ));
             }
@@ -664,5 +704,24 @@ mod tests {
         assert_eq!(Format::named("epub"), None);
         assert_eq!(Format::of_file(Path::new("book.HTML")), Some(Format::Html));
         assert_eq!(Format::of_file(Path::new("book")), None);
+    }
+
+    #[test]
+    fn a_book_storypnt_wrote_is_told_from_other_files_by_its_top() {
+        let markdown = "---\ntitle: \"T\"\nstorypnt: \"draft 1 · state 2\"\n---\n\n# One\n";
+        assert_eq!(written_as(markdown), Some(Format::Markdown));
+        assert_eq!(written_as("---\ntitle: My notes\n---\n\nstorypnt: here\n"), None);
+        let html = format!("<!DOCTYPE html>\n<html>\n<head>\n{GENERATOR}\n</head>\n");
+        assert_eq!(written_as(&html), Some(Format::Html));
+        let late = format!("<!DOCTYPE html>\n<html><head></head><body>{GENERATOR}");
+        assert_eq!(written_as(&late), None);
+        assert_eq!(
+            written_as("The Salt Stair\r\ndraft 2 · state 7\r\n"),
+            Some(Format::Text)
+        );
+        // An author's own draft may be headed this way.
+        assert_eq!(written_as("The Salt Stair\ndraft 2\n"), None);
+        assert_eq!(written_as("Mine.\n"), None);
+        assert_eq!(written_as(""), None);
     }
 }

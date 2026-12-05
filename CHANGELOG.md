@@ -217,8 +217,13 @@ This project follows [Semantic Versioning](https://semver.org/).
   A tab typed in an option is read as a space.
 - Returning the story to an earlier state leaves the prose alone, and
   restoring a draft takes away prose written after it.
-- `storypnt export --out` naming a story file no longer writes the book
-  over it: storypnt never writes text over a SQLite database.
+- An export writes over a file only when storypnt wrote it, as a book in
+  the same format; `storypnt dump` writes over only a story it wrote out
+  as text. A story file named by `--out`, a file of the author's that has
+  the name an export would take, and the author's notes in the folder a
+  book by chapter goes to are left alone. A place named for the book is
+  checked before a draft is made for it, and `--out books/`, naming a
+  folder that is not there, is refused.
 - A scene is held to the content ceilings of the chapter the book puts it
   in. Two scenes telling one event are both placed with it. A secret
   learned at an event since deleted is no longer known from the start.
@@ -286,3 +291,20 @@ This project follows [Semantic Versioning](https://semver.org/).
 - In Draft, a change keeps the cursor on its own scene when two scenes
   tell one event. `:find`, `/` and `n` find a phrase in prose being read
   when the pane wraps it across two lines.
+- A chapter in no part, after the parts, is set out at the level of a
+  part in Markdown and HTML, not as if it were inside the last part.
+- `storypnt load` turns away, with its line, a choice that names none of
+  its field's options, and counts each scene's words again from its prose,
+  so prose edited in the text has the right count.
+- In `:files`, a save in the file of a scene that has been deleted stays
+  in the file and makes no new scene; a file still as storypnt left it
+  goes on as the file of the scene's event, as after an undo. Two scenes
+  whose titles make the same file name are told apart by a number, `-2`,
+  so a new scene never takes the name a moved file had, under which an
+  editor may still save it. A change made in the story while the files
+  were being written out is written out at the next look. When a file and
+  its scene both changed and the file cannot be written, as while another
+  program holds it, the file's text is kept once and not again at every
+  look, and the error says which version holds it.
+- Prose saved with a byte order mark at its start is kept without it, so
+  the working copy does not take it in again as a save no one made.

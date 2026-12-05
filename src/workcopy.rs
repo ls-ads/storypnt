@@ -74,6 +74,20 @@ impl Entry {
         self.version = version;
         Ok(())
     }
+
+    /// Whether the file is as storypnt last left it: nothing saved in it
+    /// since, or no file at all.
+    fn untouched(&self, folder: &Path) -> bool {
+        let path = folder.join(&self.file);
+        if self.seen.is_some() && stat(&path) == self.seen {
+            return true;
+        }
+        match read_file(&path) {
+            Ok(Some(text)) => fingerprint(&text) == self.fingerprint,
+            Ok(None) => true,
+            Err(_) => false,
+        }
+    }
 }
 
 /// A manuscript on disk, for one story.
@@ -196,41 +210,55 @@ impl WorkingCopy {
         }
         let mut looked = Looked::default();
         let mut notes = Vec::new();
-        self.bring_back(&mut notes);
-        let book = Book::new(&world);
-        let slots = book.scenes();
-        let names = file_names(&world, slots);
-        let owners = self.match_files(slots, &mut notes);
-        for (at, slot) in slots.iter().enumerate() {
-            if let Some(n) = owners[at] {
-                self.step(story, n, slot, current_of(&world, slot), &mut looked, &mut notes)?;
-            }
-        }
-        self.rename(&owners, &names, &mut looked, &mut notes);
-        // New files come last, so a name a rename gave up is free for them.
-        for (at, slot) in slots.iter().enumerate() {
-            if owners[at].is_none() {
-                self.add(
-                    story,
-                    slot,
-                    &names[at],
-                    current_of(&world, slot),
-                    &mut looked,
-                    &mut notes,
-                )?;
-            }
-        }
+        let done = self.bring_into_step(story, &world, &mut looked, &mut notes);
+        // The record is written even when a file could not be brought into
+        // step, so what was taken in before that is not taken in again.
         let record = self.record();
         if record != self.record {
             write_file(&self.folder, MANIFEST, &record)?;
             self.record = record;
         }
+        done?;
         looked.notes = notes
             .into_iter()
             .filter(|note| self.told.insert(note.clone()))
             .collect();
-        self.last = Some(story.world()?);
+        // The story as this look found it, not as it is now: a change made
+        // elsewhere while it looked is still to be written out.
+        self.last = Some(world);
         Ok(looked)
+    }
+
+    /// The work of a look, from the story as `world` has it.
+    fn bring_into_step(
+        &mut self,
+        story: &mut Story,
+        world: &World,
+        looked: &mut Looked,
+        notes: &mut Vec<String>,
+    ) -> Result<(), String> {
+        self.bring_back(notes);
+        let book = Book::new(world);
+        let slots = book.scenes();
+        let owners = self.match_files(slots, notes);
+        let files: Vec<Option<String>> = owners
+            .iter()
+            .map(|owner| owner.map(|n| self.entries[n].file.clone()))
+            .collect();
+        let names = file_names(world, slots, &files);
+        for (at, slot) in slots.iter().enumerate() {
+            if let Some(n) = owners[at] {
+                self.step(story, n, slot, current_of(world, slot), looked, notes)?;
+            }
+        }
+        self.rename(&owners, &names, looked, notes);
+        // New files come last, so a name a rename gave up is free for them.
+        for (at, slot) in slots.iter().enumerate() {
+            if owners[at].is_none() {
+                self.add(story, slot, &names[at], current_of(world, slot), looked, notes)?;
+            }
+        }
+        Ok(())
     }
 
     /// Whether any file has changed since storypnt last read or wrote it,
@@ -260,12 +288,7 @@ impl WorkingCopy {
                 continue;
             }
             let place = self.folder.join(&entry.file);
-            let untouched = match read_file(&place) {
-                Ok(Some(text)) => fingerprint(&text) == entry.fingerprint,
-                Ok(None) => true,
-                Err(_) => false,
-            };
-            if untouched && std::fs::rename(&old, &place).is_ok() {
+            if entry.untouched(&self.folder) && std::fs::rename(&old, &place).is_ok() {
                 continue;
             }
             notes.push(format!(
@@ -276,31 +299,44 @@ impl WorkingCopy {
         }
     }
 
-    /// Which file each scene has: found by the scene, or else by the event
-    /// it tells, as for a file made before its scene was, or one whose
-    /// scene was taken back by an undo. A file whose scene has left the book
-    /// is marked so and kept.
+    /// Which file each scene has. A scene's own file is found by the scene,
+    /// wherever it has moved. Else a file is found by the event its scene
+    /// tells: a file made for an event before its scene was, or one whose
+    /// scene has left the book while the file stayed as storypnt left it,
+    /// as when an undo takes back the scene a save made. A file saved in
+    /// since its scene left the book holds work on a scene that is gone: it
+    /// is marked so and left as it is, and kept, so the scene finds it
+    /// again if it comes back, and no scene is made up for its event.
     fn match_files(&mut self, slots: &[Slot], notes: &mut Vec<String>) -> Vec<Option<usize>> {
         let mut matched = vec![false; self.entries.len()];
-        let owners = slots
-            .iter()
-            .map(|slot| {
-                let free = |n: &usize| !matched[*n];
-                let n = (0..self.entries.len())
-                    .filter(free)
-                    .find(|&n| slot.scene.is_some() && slot.scene == self.entries[n].scene)
-                    .or_else(|| {
-                        (0..self.entries.len()).filter(free).find(|&n| {
-                            self.entries[n]
-                                .event
-                                .as_ref()
-                                .is_some_and(|event| slot.events.contains(event))
-                        })
-                    })?;
+        let mut owners = vec![None; slots.len()];
+        // Every scene's own file first, so no event takes a file before
+        // its scene's turn comes.
+        for (at, slot) in slots.iter().enumerate() {
+            let Some(scene) = &slot.scene else { continue };
+            let found = (0..self.entries.len()).find(|&n| !matched[n] && self.entries[n].scene.as_ref() == Some(scene));
+            if let Some(n) = found {
                 matched[n] = true;
-                Some(n)
-            })
-            .collect();
+                owners[at] = Some(n);
+            }
+        }
+        for (at, slot) in slots.iter().enumerate() {
+            if owners[at].is_some() {
+                continue;
+            }
+            let found = (0..self.entries.len()).find(|&n| {
+                let entry = &self.entries[n];
+                !matched[n]
+                    && entry.event.as_ref().is_some_and(|event| slot.events.contains(event))
+                    // An entry with a scene, unmatched above, is one whose
+                    // scene has left the book.
+                    && (entry.scene.is_none() || entry.untouched(&self.folder))
+            });
+            if let Some(n) = found {
+                matched[n] = true;
+                owners[at] = Some(n);
+            }
+        }
         for (entry, matched) in self.entries.iter_mut().zip(matched) {
             if !matched && !entry.gone {
                 notes.push(format!(
@@ -350,11 +386,24 @@ impl WorkingCopy {
         match on_disk {
             Some(text) if saved_on_disk && changed_in_story => {
                 // Both: the file's text is kept beside the current version,
-                // and the file shows the current one. (EDIT-004)
-                if let Some(row) = story.keep_prose_aside(id, &text, AUTHOR, "")? {
+                // and the file shows the current one. (EDIT-004) Once kept,
+                // the text counts as taken in, so a file that cannot be
+                // written now is written at a later look, not kept again.
+                let kept = story.keep_prose_aside(id, &text, AUTHOR, "")?;
+                entry.fingerprint = fingerprint(&text);
+                if let Some(row) = &kept {
                     looked.both.push((entry.file.clone(), row.number));
                 }
-                entry.write(folder, &text_of(story, current.as_ref())?, current)?;
+                let current_text = text_of(story, current.as_ref())?;
+                entry
+                    .write(folder, &current_text, current)
+                    .map_err(|error| match &kept {
+                        Some(row) => format!(
+                            "{error}; the file's text is kept as version {} beside the current one",
+                            row.number
+                        ),
+                        None => error,
+                    })?;
                 looked.written += 1;
             }
             Some(text) if saved_on_disk => {
@@ -545,7 +594,7 @@ fn read_file(path: &Path) -> Result<Option<String>, String> {
 
 /// Write a file in the folder whole: beside its place first, then moved
 /// in, so an editor never reads half of it. Gives back the fingerprint of
-/// what was written.
+/// what was written, as `read_file` will read it.
 fn write_file(folder: &Path, name: &str, text: &str) -> Result<String, String> {
     let body = if text.is_empty() || text.ends_with('\n') {
         text.to_string()
@@ -555,14 +604,18 @@ fn write_file(folder: &Path, name: &str, text: &str) -> Result<String, String> {
     let fresh = folder.join(format!(".{name}.new"));
     let path = folder.join(name);
     std::fs::write(&fresh, &body).map_err(|error| format!("cannot write {}: {error}", fresh.display()))?;
-    std::fs::rename(&fresh, &path).map_err(|error| format!("cannot write {}: {error}", path.display()))?;
-    Ok(fingerprint(&body))
+    std::fs::rename(&fresh, &path).map_err(|error| {
+        let _ = std::fs::remove_file(&fresh);
+        format!("cannot write {}: {error}", path.display())
+    })?;
+    Ok(fingerprint(body.strip_prefix('\u{feff}').unwrap_or(&body)))
 }
 
 /// Each scene's file name, in reading order: its chapter's number, its own
-/// within the chapter, and its title cleaned for any system. Scenes in no
-/// chapter come after the chapters, as the book has them.
-fn file_names(world: &World, scenes: &[Slot]) -> Vec<String> {
+/// within the chapter, and its title as `titles_apart` gives it. Scenes in
+/// no chapter come after the chapters, as the book has them. `files` is
+/// the file each scene has now, if it has one.
+fn file_names(world: &World, scenes: &[Slot], files: &[Option<String>]) -> Vec<String> {
     let chapters = plot::chapters(world);
     let rank: std::collections::HashMap<&Id, usize> = chapters.iter().enumerate().map(|(n, id)| (id, n + 1)).collect();
     let none = chapters.len() + 1;
@@ -586,11 +639,62 @@ fn file_names(world: &World, scenes: &[Slot]) -> Vec<String> {
     scenes
         .iter()
         .zip(numbers)
-        .map(|(slot, (chapter, n))| {
-            let title = slot.id().map_or("", |id| world.name(id));
-            format!("{chapter:0chapter_width$}.{n:0scene_width$}-{}.md", file_title(title))
-        })
+        .zip(titles_apart(world, scenes, files))
+        .map(|((_, (chapter, n)), title)| format!("{chapter:0chapter_width$}.{n:0scene_width$}-{title}.md"))
         .collect()
+}
+
+/// Each scene's title cleaned for a file name, no two alike: where titles
+/// clean to the same words, all but one have `-2`, `-3` and so on after
+/// them. A scene whose file has its title, or a numbered form of it, keeps
+/// that, and the others take what is left in reading order. So a scene
+/// never takes the name another's file has just been renamed from, under
+/// which an editor that still has that file open would save it.
+fn titles_apart(world: &World, scenes: &[Slot], files: &[Option<String>]) -> Vec<String> {
+    let cleaned: Vec<String> = scenes
+        .iter()
+        .map(|slot| file_title(slot.id().map_or("", |id| world.name(id))))
+        .collect();
+    let mut titles: Vec<Option<String>> = vec![None; scenes.len()];
+    let mut taken: HashSet<String> = HashSet::new();
+    for (at, own) in cleaned.iter().enumerate() {
+        let has = files[at].as_deref().and_then(title_in);
+        if let Some(has) = has
+            && is_form_of(has, own)
+            && taken.insert(has.to_string())
+        {
+            titles[at] = Some(has.to_string());
+        }
+    }
+    for (at, own) in cleaned.iter().enumerate() {
+        if titles[at].is_some() {
+            continue;
+        }
+        let free = std::iter::once(own.clone())
+            .chain((2..).map(|n| format!("{own}-{n}")))
+            .find(|title| !taken.contains(title))
+            .unwrap_or_default();
+        taken.insert(free.clone());
+        titles[at] = Some(free);
+    }
+    titles.into_iter().map(Option::unwrap_or_default).collect()
+}
+
+/// The title in a scene's file name: what follows its numbers.
+fn title_in(file: &str) -> Option<&str> {
+    file.strip_suffix(".md")?.split_once('-').map(|(_, title)| title)
+}
+
+/// Whether `title` is `own`, or `own` with a number of 2 or more after it.
+fn is_form_of(title: &str, own: &str) -> bool {
+    let Some(rest) = title.strip_prefix(own) else {
+        return false;
+    };
+    rest.is_empty()
+        || rest
+            .strip_prefix('-')
+            .and_then(|number| number.parse::<u32>().ok())
+            .is_some_and(|number| number >= 2 && !rest.starts_with("-0"))
 }
 
 /// Whether `name` is one storypnt could have made for a scene's file.
@@ -683,5 +787,18 @@ mod tests {
         // A name storypnt would not make is not taken from the record.
         assert!(entry_of("s1\t-\t-\tabc\tin\t-\t../escape.md").is_none());
         assert_eq!(entry_of("s1\t-\t-\tabc\tin\t../x.md\t01.01-a.md").unwrap().was, None);
+    }
+
+    #[test]
+    fn a_files_title_is_kept_when_it_is_the_scenes_own_or_numbered() {
+        assert_eq!(title_in("02.03-the-seal-2.md"), Some("the-seal-2"));
+        assert_eq!(title_in("notes.txt"), None);
+        assert!(is_form_of("the-seal", "the-seal"));
+        assert!(is_form_of("the-seal-2", "the-seal"));
+        assert!(is_form_of("the-seal-12", "the-seal"));
+        assert!(!is_form_of("the-seal-1", "the-seal"));
+        assert!(!is_form_of("the-seal-02", "the-seal"));
+        assert!(!is_form_of("the-sealed", "the-seal"));
+        assert!(!is_form_of("the-seal-two", "the-seal"));
     }
 }

@@ -15,8 +15,11 @@ pub fn one_line(text: &str) -> String {
 }
 
 /// Long text keeps its line breaks, written the one way (`\n`), and loses
-/// other control characters and the blank space at its end.
+/// other control characters and the blank space at its end. A byte order
+/// mark at its start, which some editors put there, belongs to the file
+/// and not the text, and is dropped too.
 pub fn long_text(text: &str) -> String {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
     let kept: String = text
         .chars()

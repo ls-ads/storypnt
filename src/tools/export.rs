@@ -122,49 +122,111 @@ pub fn export_place(story: &Path, named: Option<&Path>, exported: &Exported) -> 
 }
 
 /// Write `text` as the file at `path`, whole: it is written beside its
-/// place and moved in, so no reader sees half of it. A story, or any other
-/// SQLite database, is never written over, so a slip of `--out` cannot
-/// cost the author a story.
+/// place and moved in, so no reader sees half of it. A file already there
+/// is written over only when storypnt made it as the same sort of file as
+/// `text` (`made_as`), so a slip of `--out`, or a file of the author's
+/// that has the name an export would take, cannot cost the author a file.
 pub fn write_whole(path: &Path, text: &str) -> Result<(), String> {
-    if path.is_dir() {
-        return Err(format!("{} is a folder", path.display()));
-    }
-    if is_database(path) {
-        return Err(format!(
-            "{} is a database, perhaps a story; storypnt will not write over it",
-            path.display()
-        ));
-    }
+    may_write(path, made_as(text))?;
     let name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
     let fresh = path.with_file_name(format!(".{name}.new"));
     std::fs::write(&fresh, text).map_err(|error| format!("cannot write {}: {error}", fresh.display()))?;
-    std::fs::rename(&fresh, path).map_err(|error| format!("cannot write {}: {error}", path.display()))
+    std::fs::rename(&fresh, path).map_err(|error| {
+        let _ = std::fs::remove_file(&fresh);
+        format!("cannot write {}: {error}", path.display())
+    })
 }
 
-/// Whether the file at `path` begins as every SQLite database begins.
-fn is_database(path: &Path) -> bool {
-    let mut start = [0u8; 16];
+/// Whether a file of the sort `made` may be written at `path`: there is
+/// nothing there, or what is there is storypnt's own file of that sort.
+fn may_write(path: &Path, made: Option<Made>) -> Result<(), String> {
+    if path.is_dir() {
+        return Err(format!("{} is a folder", path.display()));
+    }
+    if names_a_folder(path) {
+        return Err(format!("there is no folder {}", path.display()));
+    }
+    if std::fs::symlink_metadata(path).is_err() {
+        return Ok(());
+    }
+    let head = head_of(path)?;
+    if head.starts_with(b"SQLite format 3\0") {
+        return Err(format!(
+            "{} is a database, perhaps a story; storypnt will not write over it",
+            path.display()
+        ));
+    }
+    let there = made_as(&String::from_utf8_lossy(&head));
+    if there.is_none() || there != made {
+        return Err(format!(
+            "{} is there already and is not a file storypnt made like this one; \
+             storypnt will not write over it",
+            path.display()
+        ));
+    }
+    Ok(())
+}
+
+/// The sorts of file storypnt writes outside a story.
+#[derive(PartialEq)]
+enum Made {
+    Book(Format),
+    /// A story written out as text by `storypnt dump`.
+    Dump,
+}
+
+/// What storypnt made a file as, read from its start, or `None` for a
+/// file it did not make.
+fn made_as(head: &str) -> Option<Made> {
+    if crate::dump::begins_a_dump(head) {
+        return Some(Made::Dump);
+    }
+    export::written_as(head).map(Made::Book)
+}
+
+/// The first few thousand bytes of the file at `path`: enough to hold
+/// the mark storypnt puts at the top of what it writes.
+fn head_of(path: &Path) -> Result<Vec<u8>, String> {
+    let mut head = Vec::new();
     std::fs::File::open(path)
-        .and_then(|mut file| std::io::Read::read_exact(&mut file, &mut start))
-        .is_ok_and(|()| &start == b"SQLite format 3\0")
+        .and_then(|file| std::io::Read::read_to_end(&mut std::io::Read::take(file, 4096), &mut head))
+        .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+    Ok(head)
+}
+
+/// Whether `place` ends in a separator, as `books/` does: it names a
+/// folder, and no file can be written there.
+fn names_a_folder(place: &Path) -> bool {
+    place
+        .as_os_str()
+        .to_string_lossy()
+        .chars()
+        .last()
+        .is_some_and(std::path::is_separator)
 }
 
 /// Refuse a place the author named before anything is made for it: the
-/// folder a file goes in must be there already. A book by chapter makes
-/// its own folder.
+/// folder a file goes in must be there already, and a file already in its
+/// place must be a book storypnt wrote in the same format. A book by
+/// chapter makes its own folder.
 pub fn ready_to_write(named: Option<&Path>, format: Format) -> Result<(), String> {
     let Some(place) = named else { return Ok(()) };
     if format == Format::Chapters || place.is_dir() {
         return Ok(());
     }
+    if names_a_folder(place) {
+        return Err(format!("there is no folder {} to write the book in", place.display()));
+    }
     match place.parent() {
         Some(folder) if !folder.as_os_str().is_empty() && !folder.is_dir() => {
             Err(format!("there is no folder {} to write the book in", folder.display()))
         }
-        _ => Ok(()),
+        // A file there already is checked now, so that no draft is made
+        // for a book that cannot be written.
+        _ => may_write(place, Some(Made::Book(format))),
     }
 }
 
@@ -177,9 +239,16 @@ pub fn write_export(place: &Path, exported: &Exported) -> Result<Vec<PathBuf>, S
     match &exported.files {
         Files::One(text) => Ok(vec![write(place, text)?]),
         Files::Folder(files) => {
-            std::fs::create_dir_all(place).map_err(|error| format!("cannot make {}: {error}", place.display()))?;
             // The names are storypnt's own, made from numbers and cleaned
-            // titles, so each lands inside the folder. (SAFE-008)
+            // titles, so each lands inside the folder. (SAFE-008) Every
+            // file is checked before any is written, so a file of the
+            // author's among them leaves the folder as it was.
+            if place.is_dir() {
+                for (name, text) in files {
+                    may_write(&place.join(name), made_as(text))?;
+                }
+            }
+            std::fs::create_dir_all(place).map_err(|error| format!("cannot make {}: {error}", place.display()))?;
             files
                 .iter()
                 .map(|(name, text)| write(&place.join(name), text))
