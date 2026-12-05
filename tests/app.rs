@@ -31,6 +31,7 @@ use storypnt::policy::{Agent, Asked, Target, Trust};
 use storypnt::tools::{AUTHOR, DefinitionTarget, Story};
 use storypnt::tui::theme::Theme;
 use storypnt::tui::{App, EditRequest, Request, View};
+use storypnt::workcopy::Places;
 
 /// One author at one terminal with one story.
 struct Session {
@@ -74,6 +75,7 @@ impl Session {
     fn start(story: Story, title: &str, path: PathBuf, size: (u16, u16), folder: Folder) -> Session {
         let mut app = App::new(story, title.to_string(), Theme::catppuccin_mocha()).unwrap();
         app.trusting(Session::trust(&folder), &path);
+        app.copying(Session::places(&folder), &path);
         let terminal = Terminal::new(TestBackend::new(size.0, size.1)).unwrap();
         Session {
             app,
@@ -88,6 +90,12 @@ impl Session {
     /// kept in the test's folder so no test touches the real one.
     fn trust(folder: &Folder) -> Trust {
         Trust::at(folder.file("state").join("direct"))
+    }
+
+    /// Where this machine remembers each story's working copy, kept in the
+    /// test's folder so no test touches the real one.
+    fn places(folder: &Folder) -> Places {
+        Places::at(folder.file("state").join("copies"))
     }
 
     /// An agent called `name` on a connection of its own to the story, as
@@ -1351,6 +1359,73 @@ fn gd_in_review_goes_to_what_a_change_would_change() {
         "that is not in the story: it comes when the change is applied"
     );
     agent.close().unwrap();
+}
+
+#[test]
+fn files_keeps_the_manuscript_on_disk_and_takes_in_what_is_saved_there() {
+    let folder = Folder::new();
+    let path = folder.file("tides.storypnt");
+    let mut story = Story::create(&path).unwrap();
+    let event = story.add_event_near(None, true, "The stair gives way").unwrap();
+    story.save_prose(&event, "The stair gave way.", AUTHOR, "").unwrap();
+    // Wide, so the whole of each message fits on the bottom line.
+    let mut session = Session::start(story, "tides", path, (240, 24), folder);
+    let manuscript = session.folder.file("tides-manuscript");
+    let file = manuscript.join("01.01-the-stair-gives-way.md");
+    let save = |text: &str| {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(&file, text).unwrap();
+    };
+
+    session.keys(":files\n");
+    assert_eq!(
+        session.status(),
+        format!(
+            "the manuscript is in {}, one file a scene, kept in step while storypnt runs",
+            manuscript.display()
+        )
+    );
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "The stair gave way.\n");
+    session.keys(":files\n");
+    assert!(session.status().ends_with("kept in step · :files off stops that"));
+
+    // A save in another editor is taken in when storypnt next looks.
+    save("The sixth landing gave way.\n");
+    assert!(session.app.look_for_outside_changes());
+    assert_eq!(
+        session.status(),
+        "took in 01.01-the-stair-gives-way.md as a new version"
+    );
+    assert!(!session.app.look_for_outside_changes(), "nothing more to do");
+    session.keys("3gtjj");
+    assert!(session.lists("The sixth landing gave way."));
+
+    // Started again, storypnt takes the working copy up by itself, with
+    // what was saved while it was closed.
+    let session_file = file.clone();
+    let mut session = session.reopen_after(move |_| {
+        std::fs::write(&session_file, "Saved while storypnt was closed.\n").unwrap();
+    });
+    assert_eq!(
+        session.status(),
+        "took in 01.01-the-stair-gives-way.md as a new version"
+    );
+    session.keys("3gtjj");
+    assert!(session.lists("Saved while storypnt was closed."));
+
+    session.keys(":files off\n");
+    assert_eq!(
+        session.status(),
+        format!(
+            "the manuscript is no longer kept in step; its files stay in {}",
+            manuscript.display()
+        )
+    );
+    save("Not taken in.\n");
+    assert!(!session.app.look_for_outside_changes());
+    // Nor when storypnt starts again: the folder is forgotten.
+    let mut session = session.reopen();
+    assert!(!session.status().contains("took in"), "{}", session.status());
 }
 
 #[test]

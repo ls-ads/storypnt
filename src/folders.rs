@@ -3,7 +3,7 @@
 //! about stories in the state folder. Nothing in a story file ever names
 //! these places. (FILE-004)
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The user's home folder, from the environment.
 pub fn home_dir() -> Option<PathBuf> {
@@ -27,4 +27,27 @@ pub fn state_dir() -> Option<PathBuf> {
             .or_else(|| home_dir().map(|home| home.join(".local").join("state")))
     };
     base.map(|dir| dir.join("storypnt"))
+}
+
+/// The lines of one of storypnt's own files; none if it cannot be read.
+pub fn read_lines(file: &Path) -> Vec<String> {
+    std::fs::read_to_string(file)
+        .map(|text| text.lines().map(str::to_string).collect())
+        .unwrap_or_default()
+}
+
+/// Write one of storypnt's own files whole: beside its place first and
+/// then moved in, so it is never seen half written. Its folder is made if
+/// it is not there.
+pub fn write_lines(file: &Path, lines: &[String]) -> Result<(), String> {
+    if let Some(folder) = file.parent() {
+        std::fs::create_dir_all(folder).map_err(|error| format!("cannot make {}: {error}", folder.display()))?;
+    }
+    let fresh = file.with_extension("new");
+    let mut text = lines.join("\n");
+    if !text.is_empty() {
+        text.push('\n');
+    }
+    std::fs::write(&fresh, text).map_err(|error| format!("cannot write {}: {error}", fresh.display()))?;
+    std::fs::rename(&fresh, file).map_err(|error| format!("cannot write {}: {error}", file.display()))
 }

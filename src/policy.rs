@@ -68,7 +68,7 @@ impl StoryKey {
     }
 
     /// Its line in the file, or `None` for a path no line can hold.
-    fn line(&self) -> Option<String> {
+    pub(crate) fn line(&self) -> Option<String> {
         let path = self.path.to_str()?;
         if path.contains(['\t', '\n', '\r']) || self.id.contains(['\t', '\n', '\r']) {
             return None;
@@ -99,10 +99,7 @@ impl Trust {
     }
 
     fn lines(&self) -> Vec<String> {
-        let Some(file) = &self.file else { return Vec::new() };
-        std::fs::read_to_string(file)
-            .map(|text| text.lines().map(str::to_string).collect())
-            .unwrap_or_default()
+        self.file.as_deref().map(crate::folders::read_lines).unwrap_or_default()
     }
 
     /// Whether agents may write to this story directly. Anything that
@@ -124,18 +121,7 @@ impl Trust {
         if on {
             lines.push(line);
         }
-        if let Some(folder) = file.parent() {
-            std::fs::create_dir_all(folder).map_err(|error| format!("cannot make {}: {error}", folder.display()))?;
-        }
-        // Written beside it and moved into place, so the file is never
-        // seen half written.
-        let fresh = file.with_extension("new");
-        let mut text = lines.join("\n");
-        if !text.is_empty() {
-            text.push('\n');
-        }
-        std::fs::write(&fresh, text).map_err(|error| format!("cannot write {}: {error}", fresh.display()))?;
-        std::fs::rename(&fresh, file).map_err(|error| format!("cannot write {}: {error}", file.display()))
+        crate::folders::write_lines(file, &lines)
     }
 }
 

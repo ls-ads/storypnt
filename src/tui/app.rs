@@ -14,13 +14,14 @@
 mod command;
 mod draft;
 mod draw;
+mod files;
 mod marks;
 mod plot;
 mod review;
 mod world;
 
 use std::collections::{HashMap, VecDeque};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind};
@@ -37,6 +38,7 @@ use super::theme::Theme;
 use crate::model::{Id, Kind, Side};
 use crate::policy::{StoryKey, Trust};
 use crate::tools::{DefinitionTarget, Receipt, Story};
+use crate::workcopy::{Places, WorkingCopy};
 use crate::world::{World, thousands};
 
 use world::{Focus, WorldView};
@@ -238,6 +240,12 @@ pub struct App {
     /// Where this machine keeps whether agents may write to this story
     /// directly, and the story as it knows it. `None` when it cannot tell.
     trust: Option<(Trust, StoryKey)>,
+    /// The manuscript as files on disk, kept in step while storypnt runs.
+    /// (EDIT-003)
+    working_copy: Option<WorkingCopy>,
+    /// Where this machine remembers the working copy's folder, the story as
+    /// it knows it, and the folder `:files` uses when given none.
+    places: Option<(Places, StoryKey, PathBuf)>,
     prompt: Option<Prompt>,
     picker: Option<(Picker, Goal)>,
     overlay: Option<Overlay>,
@@ -281,6 +289,8 @@ impl App {
             review: ReviewPane::default(),
             waiting: 0,
             trust: None,
+            working_copy: None,
+            places: None,
             story,
             world,
             title,
@@ -441,15 +451,16 @@ impl App {
     /// anything new to draw. Keys typed toward a count or a two-key command
     /// are dropped with a note, as when the change is noticed at a key.
     pub fn look_for_outside_changes(&mut self) -> bool {
-        if matches!(self.story.changed_elsewhere(), Ok(false)) {
-            return false;
+        let mut changed = false;
+        if !matches!(self.story.changed_elsewhere(), Ok(false)) {
+            if let Some(typed) = self.notice_outside_changes() {
+                self.say(format!(
+                    "another program changed the story, so the {typed} typed before it was dropped"
+                ));
+            }
+            changed = true;
         }
-        if let Some(typed) = self.notice_outside_changes() {
-            self.say(format!(
-                "another program changed the story, so the {typed} typed before it was dropped"
-            ));
-        }
-        true
+        self.keep_files_in_step() || changed
     }
 
     fn say(&mut self, message: impl Into<String>) {
@@ -1358,7 +1369,7 @@ Everywhere
   g-  g+           every state the story was in, across branches
   ma  'a           mark what is under the cursor as a; go back to it
   :                a command: :version :versions :compare :draft :drafts
-                   :branches :kind :define :knows :content
+                   :branches :kind :define :knows :content :files
   ?                this list
   q                quit; every change is already saved";
 

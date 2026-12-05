@@ -124,6 +124,15 @@ This project follows [Semantic Versioning](https://semver.org/).
   language past the scene's level. `x` in Draft shows a scene's, `storypnt
   check STORY` prints the book's and exits with 1 when it finds anything,
   and agents have a `check` tool.
+- A working copy: `:files` keeps the manuscript on disk as Markdown files,
+  one a scene, named in reading order, in a folder beside the story or one
+  you name. A file saved in another editor becomes a new version of its
+  scene by the author, a change in the story is written to its file, and a
+  file is renamed when its scene moves. When both sides changed, the
+  file's text is kept as a version beside the current one. A save made
+  under a file's old name after a rename is still taken in. storypnt
+  remembers the folder on this machine, outside the story, and deletes
+  nothing in it.
 
 ### Changed
 

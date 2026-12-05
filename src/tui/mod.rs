@@ -43,6 +43,7 @@ use editor::Outcome;
 
 use crate::policy::Trust;
 use crate::tools::Story;
+use crate::workcopy::Places;
 
 /// How long the loop sleeps, when nothing happens, before it looks whether
 /// another program (an agent) has changed the story. Looking is one
@@ -65,6 +66,7 @@ pub fn run(story: Story, title: String, path: &Path) -> Result<(), String> {
     // read fails with a plain line on a normal terminal.
     let mut app = App::new(story, title, theme::load())?;
     app.trusting(Trust::here(), path);
+    app.copying(Places::here(), path);
 
     let outcome = if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
         show(&mut app)

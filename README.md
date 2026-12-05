@@ -55,6 +55,14 @@ them. Review is view 5: 4 is kept for the view that will run models.
   is given part of the one above it, more where more happens.
   `Enter` reads a scene; `e` opens it in your editor (`$VISUAL`, then
   `$EDITOR`), and saving it makes a new version. See "Writing prose".
+- **The manuscript as files.** `:files` puts the book beside the story
+  file as a folder of Markdown files, one a scene, named in reading order
+  (`02.03-the-ledger.md`), for any editor to open. Saving one makes a new
+  version of its scene; a scene changed in storypnt is written out again,
+  and a file follows its scene when the scene moves. If a file and its
+  scene both changed, the file's text is kept as a version beside the
+  current one, for you to choose with `v`. `:files DIR` uses another
+  folder, `:files off` stops, and storypnt deletes nothing there.
 - **Versions.** Each scene keeps every version of itself (`v`).
   `:version` names the state the story is in and `:compare` shows what
   changed since; `:draft` keeps the whole book as it stands.

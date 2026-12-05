@@ -209,6 +209,32 @@ impl Story {
         writer: &str,
         name: &str,
     ) -> Result<Option<VersionRow>, String> {
+        self.keep_prose(target, text, writer, name, true)
+    }
+
+    /// Keep prose as a new version of a scene beside its current one, which
+    /// stays current: for text that came back from the working copy while
+    /// the scene changed in the story too, so that neither is lost and the
+    /// author picks. Nothing is kept if it is the current version, word for
+    /// word. (EDIT-004)
+    pub fn keep_prose_aside(
+        &mut self,
+        target: &Id,
+        text: &str,
+        writer: &str,
+        name: &str,
+    ) -> Result<Option<VersionRow>, String> {
+        self.keep_prose(target, text, writer, name, false)
+    }
+
+    fn keep_prose(
+        &mut self,
+        target: &Id,
+        text: &str,
+        writer: &str,
+        name: &str,
+        make_current: bool,
+    ) -> Result<Option<VersionRow>, String> {
         let text = crate::values::long_text(text);
         let scene = self.scene_for(target)?;
         if let Some((_, current)) = self.prose(&scene)?
@@ -234,8 +260,16 @@ impl Story {
                 tokens_out: 0,
                 cost: 0,
             })?;
-            recorder.set(&scene, &current.id, Side::Both, Some(Value::Text(row.id.0.clone())))?;
-            let label = format!("version {} of {}", row.number, world.name(&scene));
+            let label = if make_current {
+                recorder.set(&scene, &current.id, Side::Both, Some(Value::Text(row.id.0.clone())))?;
+                format!("version {} of {}", row.number, world.name(&scene))
+            } else {
+                format!(
+                    "version {} of {}, kept beside the current one",
+                    row.number,
+                    world.name(&scene)
+                )
+            };
             Ok((Some(row), label))
         })
     }

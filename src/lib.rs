@@ -15,6 +15,8 @@
 //! - `policy` — what agents may do, and the only way they reach a story:
 //!   their changes wait for the author unless the author lets them write
 //!   directly, and the author's own prose stays current.
+//! - `workcopy` — the manuscript as plain files beside the story, for the
+//!   author's own editor, kept in step with it both ways.
 //! - `tools` — everything that can be done to a story, in one place. Every
 //!   change goes through here and is committed together with its record in
 //!   the history.
@@ -58,4 +60,5 @@ pub mod targets;
 pub mod tools;
 pub mod tui;
 pub mod values;
+pub mod workcopy;
 pub mod world;
