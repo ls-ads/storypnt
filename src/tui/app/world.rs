@@ -236,7 +236,10 @@ impl App {
             return;
         };
         if kind.single {
-            self.say(format!("a story has only one {}: Enter opens its sheet", kind.label));
+            self.say(format!(
+                "a story has one {} sheet, made with it: Enter opens it",
+                kind.label
+            ));
             return;
         }
         if kind.built_in && kind.key == "relationship" {

@@ -173,7 +173,8 @@ fn every_export_is_of_a_draft_and_one_draft_serves_until_the_book_changes() {
     book.story.save_prose(&tide, "The tide turned.", AUTHOR, "").unwrap();
     let changed = book.export(Format::Text);
     assert_eq!((changed.draft, changed.new_draft), (2, true));
-    assert!(one(&changed).starts_with("The Salt Stair: a \"novel\"\ndraft 2 · state 1\n"));
+    // Typography is set as the book goes out: the title's quotes are curly.
+    assert!(one(&changed).starts_with("The Salt Stair: a “novel”\ndraft 2 · state 1\n"));
     // Exporting changes nothing in the story itself.
     assert_eq!(book.story.drafts().unwrap().len(), 2);
 }

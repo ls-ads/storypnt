@@ -192,7 +192,7 @@ fn create_as(
     chosen: Option<&Id>,
 ) -> Result<Id, String> {
     if kind.single && world.objects_of(&kind.id).next().is_some() {
-        return Err(format!("a story has only one {}", kind.label));
+        return Err(format!("a story has one {} sheet only, made with it", kind.label));
     }
     let name_field = world.fields(&kind.id).iter().find(|field| field.is_name);
     let name = match name_field {
@@ -281,7 +281,10 @@ pub(super) const TAKEN_WITH: [(&str, &str); 3] = [("impact", "event"), ("content
 pub(super) fn delete(recorder: &mut Recorder<'_>, world: &World, object: &Id) -> Result<String, String> {
     let kind = live_kind(world, object)?;
     if kind.single {
-        return Err(format!("the {} itself cannot be deleted", kind.label));
+        return Err(format!(
+            "the {} sheet cannot be deleted: a story always has one",
+            kind.label
+        ));
     }
     recorder.delete(object)?;
     for (kind_key, field_key) in TAKEN_WITH {

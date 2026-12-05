@@ -237,6 +237,33 @@ fn an_agent_connects_on_either_revision_of_the_protocol() {
 /// Everything loaded at connection: the instructions, the tools and the
 /// prompts. A token is taken as three characters, which overstates it for
 /// English and for JSON. (AGENT-009)
+/// The publishing sheet's contact block holds the author's own address
+/// for a manuscript's first page: an agent is told it is there, never what
+/// it says, and a search does not find it. (OUT-005)
+#[test]
+fn an_agent_is_never_shown_the_authors_contact_details() {
+    let mut fixture = Fixture::new();
+    let story = &mut fixture.story;
+    let publishing = story.world().unwrap().objects_of_key("publishing")[0].id.clone();
+    let contact = field(story, "publishing", "contact");
+    story
+        .set_text(
+            &publishing,
+            &contact,
+            Side::Both,
+            "Ana Ruiz, 12 Quay Street, Porthleven, 01326 555 0199",
+        )
+        .unwrap();
+    let author = field(story, "publishing", "name");
+    story.set_text(&publishing, &author, Side::Both, "A. R. Vale").unwrap();
+    let sheet = fixture.read("read", json!({ "object": publishing.as_str() }));
+    assert!(sheet.contains("A. R. Vale"), "{sheet}");
+    assert!(sheet.contains("not shown to agents"), "{sheet}");
+    assert!(!sheet.contains("Quay Street") && !sheet.contains("0199"), "{sheet}");
+    let found = fixture.read("list", json!({ "query": "Quay Street" }));
+    assert!(!found.contains("publishing"), "{found}");
+}
+
 #[test]
 fn the_load_at_connection_is_small() {
     let mut fixture = Fixture::new();
@@ -794,7 +821,7 @@ fn hostile_calls_fail_or_wait_for_the_author() {
         (
             "propose",
             json!({ "changes": [{ "add": "story", "name": "Another" }] }),
-            "only one",
+            "one story sheet only",
         ),
         (
             "propose",

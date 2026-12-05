@@ -1,4 +1,4 @@
-//! The tables of a story file, format 3.
+//! The tables of a story file, format 4.
 //!
 //! The format is meant to be read by other programs too, so it is kept plain:
 //! every table is `STRICT`, which makes SQLite turn away a value of the wrong
@@ -8,7 +8,7 @@
 
 /// The number stored in the file's `user_version`. It rises whenever these
 /// tables change, and a file with a higher number is refused. (FILE-003)
-pub const FORMAT: i32 = 3;
+pub const FORMAT: i32 = 4;
 
 /// Stored in the file's `application_id`, so a story can be told from any
 /// other SQLite database: the four letters `spnt`.
@@ -21,7 +21,8 @@ pub const TABLES: &str = "
 -- A kind of thing the story holds: character, place, event, scene.
 --   folded: starts folded in the World list (kinds that are mostly edited
 --           from somewhere else, such as an event's impacts).
---   single: the story holds exactly one (the story itself).
+--   single: the story holds exactly one (the story's own sheet, and its
+--           publishing details).
 CREATE TABLE kind (
     id        TEXT PRIMARY KEY,
     key       TEXT NOT NULL UNIQUE,

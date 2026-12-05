@@ -276,7 +276,10 @@ fn resolve(store: &Store, world: &World, added: &[Id], asked: &Asked) -> Result<
         Asked::Add { kind, name } => {
             let kind = kind_named(world, kind)?;
             if kind.single {
-                return Err(format!("a story has only one {}", kind.label));
+                return Err(format!(
+                    "a story has one {} sheet only, made with it: set its fields",
+                    kind.label
+                ));
             }
             let name = one_line(name);
             Ok(Edit {

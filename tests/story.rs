@@ -83,16 +83,19 @@ fn a_new_story_has_every_built_in_kind_and_only_itself_and_the_topics_in_them() 
             "Scenes",
             "Topics",
             "Content notes",
+            "Publishing",
         ]
     );
     // The story's own object is there from the start, named for the file,
-    // and so are the topics a content note can name. (D-035)
+    // and so are the topics a content note can name (D-035) and the sheet
+    // of its publishing details, for an author still to name. (OUT-005)
     assert_eq!(names(&mut story, "story"), ["The Bell"]);
     assert_eq!(names(&mut story, "topic").len(), 11);
+    assert_eq!(names(&mut story, "publishing").len(), 1);
     for kind in world
         .kinds()
         .iter()
-        .filter(|kind| !matches!(kind.key.as_str(), "story" | "topic"))
+        .filter(|kind| !matches!(kind.key.as_str(), "story" | "topic" | "publishing"))
     {
         assert!(world.entries(&kind.id).is_empty(), "{} is not empty", kind.plural);
     }
@@ -494,7 +497,7 @@ fn the_file_says_what_it_is_and_which_format() {
     // The four letters `spnt`.
     assert_eq!(count(&conn, "PRAGMA application_id"), 0x7370_6E74);
     assert_eq!(count(&conn, "PRAGMA user_version"), i64::from(FORMAT));
-    assert_eq!(FORMAT, 3);
+    assert_eq!(FORMAT, 4);
 }
 
 #[test]

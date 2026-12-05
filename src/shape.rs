@@ -13,7 +13,7 @@ pub fn kinds_in_short(world: &World) -> String {
         let count = world.objects_of(&kind.id).count();
         let fields: Vec<&str> = shown_fields(world, kind).map(|field| field.key.as_str()).collect();
         let note = if kind.single {
-            "the story itself".to_string()
+            one_of(kind).to_string()
         } else {
             format!("{}, {count}", kind.plural)
         };
@@ -22,11 +22,20 @@ pub fn kinds_in_short(world: &World) -> String {
     text
 }
 
+/// What the one object of a kind the story holds one of is.
+fn one_of(kind: &Kind) -> &'static str {
+    if kind.key == "story" {
+        "the story itself"
+    } else {
+        "one only, made with the story"
+    }
+}
+
 /// One kind in full: each field, what it takes and what it is for.
 pub fn kind_in_full(world: &World, kind: &Kind) -> String {
     let count = world.objects_of(&kind.id).count();
     let mut text = if kind.single {
-        format!("{}: the story itself. Its fields:\n", kind.key)
+        format!("{}: {}. Its fields:\n", kind.key, one_of(kind))
     } else {
         format!("{} ({}): {count} in the story. Their fields:\n", kind.key, kind.plural)
     };

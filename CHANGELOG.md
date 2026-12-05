@@ -268,11 +268,27 @@ This project follows [Semantic Versioning](https://semver.org/).
 - Search, `n` included, finds a curly apostrophe or quote where you type a
   straight one, so Enter on a finding reaches the words whichever the
   draft uses.
+- A publishing sheet in every story, under Publishing in the World view:
+  the name the book is published under, a subtitle, contributors and what
+  each did, series and number, a description, the publisher, ebook and
+  print ISBNs, categories, keywords, the rights line, a statement of how
+  AI was used, a dedication, acknowledgements, a few lines about the
+  author, where an ebook lists its content notes, and a contact block for
+  a manuscript's first page. Agents are told the contact block is there
+  but never shown it, and no brief carries any of the sheet.
+- Typography is set as a book goes out, in its language, and never kept:
+  straight quotes become the language's own (“ ” in English, „ “ in
+  German, « » in French, with French spacing), apostrophes curl, two or
+  three hyphens become a dash, a hyphen between spaces an en dash, and
+  three stops an ellipsis. What you typed stays as typed in the story,
+  and a Markdown export keeps it so, for a program such as Pandoc to set.
+  The language comes from the story's spelling, written as words, such as
+  English (UK), or as a tag, such as en-GB.
 
 ### Changed
 
-- The story file is format 3. A format 1 or 2 story is upgraded when it
-  opens, and a copy of it as it was is kept beside it.
+- The story file is format 4. A format 1, 2 or 3 story is upgraded when
+  it opens, and a copy of it as it was is kept beside it.
 - `y` says it sent the text to the terminal's clipboard, since whether the
   terminal acts on it cannot be known, and sends 75 KB at most: past that,
   terminals drop a copy without a word.

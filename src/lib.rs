@@ -56,6 +56,8 @@
 //! - `store` — the story file, a SQLite database. The only module that
 //!   speaks SQL.
 //! - `folders` — where storypnt keeps what is not in a story.
+//! - `zip`, `dates` — a zip of files stored as they are, for EPUB and
+//!   DOCX, and the calendar date of a moment. Pure.
 //! - `provider` — calling a model, in the four wire formats nearly every
 //!   vendor speaks: the one module that reaches the network.
 //!
@@ -69,6 +71,7 @@ pub mod compile;
 pub mod config;
 pub mod config_cli;
 pub mod content;
+pub mod dates;
 pub mod diff;
 pub mod dump;
 pub mod export;
@@ -92,3 +95,4 @@ pub mod values;
 pub mod workcopy;
 pub mod world;
 pub mod write_cli;
+pub mod zip;

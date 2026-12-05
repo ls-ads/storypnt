@@ -106,11 +106,22 @@ fn mentions(world: &World, object: &Id, query: &str) -> bool {
     let Some(found) = world.object(object) else {
         return false;
     };
+    let Some(kind) = world.kind(&found.kind) else {
+        return false;
+    };
     found.each_value().any(|(field, _, value)| {
-        world
-            .field(field)
-            .is_some_and(|field| !field.hidden && world.shown(field, value).to_lowercase().contains(query))
+        world.field(field).is_some_and(|field| {
+            !field.hidden && !kept_from_agents(kind, field) && world.shown(field, value).to_lowercase().contains(query)
+        })
     })
+}
+
+/// Whether agents are kept from what a field holds: the contact block on
+/// the publishing sheet, the author's own name, address and phone for a
+/// manuscript's first page. No model needs them, so none is shown them,
+/// nor found by them in a search. (OUT-003, OUT-005)
+fn kept_from_agents(kind: &Kind, field: &Field) -> bool {
+    kind.key == "publishing" && field.key == "contact"
 }
 
 /// One object in full, as it stands at the opening or just after `at`.
@@ -153,6 +164,9 @@ pub fn object(world: &World, id: &Id, at: Option<&Id>) -> String {
             side => format!(" ({}, {})", world.direction(id, side), side.as_str()),
         };
         let mut value = match &row.value {
+            Some(_) if kept_from_agents(&sheet.kind, &row.field) => {
+                "(the author's own: not shown to agents)".to_string()
+            }
             Some(value) => value_words(&row.field, value, &row.shown),
             None => "—".to_string(),
         };

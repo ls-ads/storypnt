@@ -398,12 +398,11 @@ fn a_vendor_turning_the_request_down_is_said_plainly_and_not_sent_again() {
 
 #[test]
 fn a_vendor_that_cannot_be_reached_is_said_plainly() {
-    // A port nothing listens on: bound, then let go.
-    let port = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    // A port nothing listens on. Not one bound and let go: a stand-in
+    // started by another test at the same moment could be given it. A
+    // stand-in asks the system for a free port, from the high range, so
+    // port 1 is never one, and no test machine serves anything there.
+    let port = 1;
     let mut model = model(Wire::Compatible, &Standin::start(vec![]));
     model.url = format!("http://127.0.0.1:{port}/v1");
     let (answer, _) = call(&model, None, &Stop::new());

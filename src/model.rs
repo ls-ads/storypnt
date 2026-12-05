@@ -40,7 +40,8 @@ pub struct Kind {
     pub built_in: bool,
     /// Starts folded in the World list: kinds mostly edited from elsewhere.
     pub folded: bool,
-    /// The story holds exactly one: the story itself.
+    /// The story holds exactly one, made with it: the story's own sheet,
+    /// and its publishing details.
     pub single: bool,
 }
 

@@ -1,6 +1,6 @@
 ---
 title: "The Salt Stair: a \"novel\""
-lang: en
+lang: en-GB
 storypnt: "draft 1 · state 1"
 ---
 

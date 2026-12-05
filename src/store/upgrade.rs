@@ -88,7 +88,10 @@ impl Store {
             if format == 1 {
                 store.up_from_format_1(title)?;
             }
-            store.up_from_format_2(title)?;
+            if format <= 2 {
+                store.up_from_format_2(title)?;
+            }
+            store.up_from_format_3(title)?;
             let broken = store.list("PRAGMA foreign_key_check", [], |row| row.get::<_, String>(0))?;
             if !broken.is_empty() {
                 return Err(format!(
@@ -169,6 +172,13 @@ impl Store {
                 made_as("run_step")?
             ))
             .map_err(failed)?;
+        self.seed_built_in(title)
+    }
+
+    /// Format 3 to 4: a story keeps its publishing details, which go into
+    /// every book it exports (OUT-005). Nothing is changed but what the
+    /// seed adds: the kind, and its one object.
+    fn up_from_format_3(&self, title: &str) -> Result<(), String> {
         self.seed_built_in(title)
     }
 

@@ -455,7 +455,11 @@ fn vim_motions_move_the_cursor_in_the_list() {
     let mut session = Session::with_two_objects();
     session.keys("gg");
     assert!(session.status().starts_with("Enter fold · j k move"));
+    // The last kind is the book's publishing details, of which there is
+    // one, like the story's own sheet.
     session.keys("G");
+    assert!(session.status().starts_with("Enter fold · j k move"));
+    session.keys("k");
     assert!(session.status().starts_with("a add a content note"));
     session.keys("7G");
     assert!(session.shows("The Salt Stair · place"));
@@ -679,11 +683,17 @@ fn dd_on_a_kind_or_on_the_story_itself_deletes_nothing() {
     assert_eq!(session.status(), "move to an object to delete it");
     assert!(session.lists("Mira Castellan"));
     session.keys("2Gdd");
-    assert_eq!(session.status(), "the story itself cannot be deleted");
+    assert_eq!(
+        session.status(),
+        "the story sheet cannot be deleted: a story always has one"
+    );
     assert!(session.shows("tides · story"));
     // Nor can a second story be added.
     session.keys("a");
-    assert_eq!(session.status(), "a story has only one story: Enter opens its sheet");
+    assert_eq!(
+        session.status(),
+        "a story has one story sheet, made with it: Enter opens it"
+    );
 }
 
 #[test]

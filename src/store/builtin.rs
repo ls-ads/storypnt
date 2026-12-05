@@ -1177,6 +1177,85 @@ pub const KINDS: &[KindSeed] = &[
         ceilings: false,
         tail: &[],
     },
+    // What a book carries when it goes out, kept apart from the story's own
+    // sheet: no brief or model is ever sent it, and the author's address
+    // is in it. (OUT-005)
+    KindSeed {
+        key: "publishing",
+        label: "publishing",
+        plural: "Publishing",
+        folded: true,
+        single: true,
+        fields: &[
+            seed(
+                "name",
+                "author",
+                "the name the book is published under: yours, or a pen name",
+                ShapeSeed::Name,
+            ),
+            line("subtitle", "subtitle", "a line beneath the title, if there is one"),
+            prose(
+                "contributors",
+                "contributors",
+                "anyone else credited, a line each, with what they did: Ana Ruiz, translator",
+            ),
+            line("series", "series", "the series the book belongs to, if any"),
+            seed(
+                "series_number",
+                "number in series",
+                "its place in the series",
+                ShapeSeed::Number,
+            ),
+            prose("description", "description", "the words a store shows beside the book"),
+            line(
+                "publisher",
+                "publisher",
+                "who publishes it: you, your imprint, or a press",
+            ),
+            line("isbn_ebook", "ebook ISBN", "the ebook's own ISBN, if it has one"),
+            line("isbn_print", "print ISBN", "the printed book's ISBN, if it has one"),
+            seed(
+                "categories",
+                "categories",
+                "where stores shelve it: BISAC or Thema codes, or plain words",
+                ShapeSeed::Tags,
+            ),
+            seed(
+                "keywords",
+                "keywords",
+                "words a reader might search a store for",
+                ShapeSeed::Tags,
+            ),
+            line("rights", "rights", "the copyright line: © 2027 Ana Ruiz"),
+            prose(
+                "ai_use",
+                "use of AI",
+                "what models wrote or changed, in your words, for stores and readers",
+            ),
+            prose("dedication", "dedication", "for the page after the title"),
+            prose(
+                "acknowledgements",
+                "acknowledgements",
+                "thanks, at the back of the book",
+            ),
+            prose("about", "about the author", "a few lines about you, at the back"),
+            seed(
+                "content_notes",
+                "content notes",
+                "whether an ebook lists the book's content notes for its readers, and where",
+                ShapeSeed::Choice(&["at the front", "at the back", "not at all"]),
+            ),
+            prose(
+                "contact",
+                "contact",
+                "for a manuscript's first page: your legal name, address, phone and email",
+            ),
+        ],
+        lengths: false,
+        levels: false,
+        ceilings: false,
+        tail: &[],
+    },
 ];
 
 /// The topics a new story offers for content notes. (D-035)
@@ -1344,30 +1423,39 @@ impl Store {
                 params![id.as_str(), count],
             )?;
         }
-        let story = &kinds[0].1;
-        let has_story = self
-            .first(
-                "SELECT 1 FROM object WHERE kind_id = ?1 AND deleted = 0",
-                [story.as_str()],
-                |_| Ok(()),
-            )?
-            .is_some();
-        if !has_story {
-            let object = self.insert_object(story)?;
-            let name = self
+        // A kind the story holds one of has it from the start: the story's
+        // own sheet, called `title`, and its publishing details.
+        for (kind, id) in &kinds {
+            if !kind.single {
+                continue;
+            }
+            let has_one = self
                 .first(
-                    "SELECT id FROM field WHERE kind_id = ?1 AND is_name = 1",
-                    [story.as_str()],
-                    |row| row.get::<_, String>(0),
+                    "SELECT 1 FROM object WHERE kind_id = ?1 AND deleted = 0",
+                    [id.as_str()],
+                    |_| Ok(()),
                 )?
-                .ok_or("the story kind has no title field")?;
-            let title = if title.trim().is_empty() {
-                "Untitled"
-            } else {
-                title.trim()
-            };
-            self.put_value(&object, &Id(name), Side::Both, Some(&Value::Text(title.to_string())))?;
-            self.start_values(&object, story)?;
+                .is_some();
+            if has_one {
+                continue;
+            }
+            let object = self.insert_object(id)?;
+            if kind.key == "story" {
+                let name = self
+                    .first(
+                        "SELECT id FROM field WHERE kind_id = ?1 AND is_name = 1",
+                        [id.as_str()],
+                        |row| row.get::<_, String>(0),
+                    )?
+                    .ok_or("the story kind has no title field")?;
+                let title = if title.trim().is_empty() {
+                    "Untitled"
+                } else {
+                    title.trim()
+                };
+                self.put_value(&object, &Id(name), Side::Both, Some(&Value::Text(title.to_string())))?;
+            }
+            self.start_values(&object, id)?;
         }
         Ok(())
     }

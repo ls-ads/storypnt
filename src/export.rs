@@ -14,6 +14,7 @@
 //! (TEXT-007) and written in each format's own terms, so what is markup in
 //! storypnt is markup in the file, and what is not stays text.
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use crate::compile::Book;
@@ -22,6 +23,12 @@ use crate::names::file_title;
 use crate::plot;
 use crate::prose::{self, Block, Span};
 use crate::world::{UNNAMED, World};
+
+pub mod details;
+pub mod typography;
+
+use details::{BookNote, Details};
+use typography::Marks;
 
 /// The formats, by the names the author gives them.
 pub const FORMATS: &str = "markdown, chapters, text or html";
@@ -124,9 +131,12 @@ pub struct Manuscript {
     pub title: String,
     /// Which draft this is, and of which state: "draft 3 · state 14".
     pub stamp: String,
-    /// The language, for the formats that carry one, when storypnt can
-    /// name it.
-    pub lang: Option<&'static str>,
+    /// The language, as a BCP 47 tag, when storypnt can name it.
+    pub lang: Option<String>,
+    /// The publishing details, from the story's publishing sheet.
+    pub details: Details,
+    /// The topics the content notes on what is set out name.
+    pub notes: Vec<BookNote>,
     pub parts: Vec<Part>,
     /// The scenes left out because they have no prose yet.
     pub unwritten: usize,
@@ -156,18 +166,25 @@ impl Manuscript {
         let mut manuscript = Manuscript {
             title: title.to_string(),
             stamp: stamp.to_string(),
-            lang: lang_of(world),
+            lang: details::lang_of(world),
+            details: Details::of(world),
+            notes: Vec::new(),
             parts: Vec::new(),
             unwritten: 0,
         };
         // Where the last scene set out was: its part and its chapter.
         let mut last: Option<(Option<Id>, Option<Id>)> = None;
+        // The scenes and events set out, whose content notes the book's
+        // readers may be shown.
+        let mut set_out = HashSet::new();
         for (slot, text) in book.scenes().iter().zip(prose) {
             let blocks = text.as_deref().map(scene_blocks).unwrap_or_default();
             if blocks.is_empty() {
                 manuscript.unwritten += 1;
                 continue;
             }
+            set_out.extend(slot.scene.iter().cloned());
+            set_out.extend(slot.events.iter().cloned());
             let chapter = slot.chapter.clone();
             let part = chapter.as_ref().and_then(|chapter| world.reference(chapter, "part"));
             let here = (part.clone(), chapter.clone());
@@ -194,7 +211,39 @@ impl Manuscript {
                 chapter.scenes.push(blocks);
             }
         }
+        manuscript.notes = details::book_notes(world, &set_out);
         manuscript
+    }
+
+    /// The book with its typography set for its language (OUT-006): what
+    /// every format but Markdown writes. Markdown is a source that a
+    /// program such as Pandoc sets for itself, and it gets the text as it
+    /// was typed.
+    pub fn typeset(&self) -> Manuscript {
+        let marks = Marks::of(self.lang.as_deref());
+        let line = |text: &str| typography::line(text, &marks);
+        let lines = |text: &Option<String>| text.as_deref().map(line);
+        let mut set = self.clone();
+        set.title = line(&self.title);
+        let details = &mut set.details;
+        details.subtitle = lines(&self.details.subtitle);
+        details.series = lines(&self.details.series);
+        details.description = lines(&self.details.description);
+        details.rights = lines(&self.details.rights);
+        details.ai_use = lines(&self.details.ai_use);
+        details.dedication = lines(&self.details.dedication);
+        details.acknowledgements = lines(&self.details.acknowledgements);
+        details.about = lines(&self.details.about);
+        for part in &mut set.parts {
+            part.name = part.name.as_deref().map(line);
+            for chapter in &mut part.chapters {
+                chapter.name = chapter.name.as_deref().map(line);
+                for scene in &mut chapter.scenes {
+                    *scene = typography::blocks(scene, &marks);
+                }
+            }
+        }
+        set
     }
 
     /// The scenes set out.
@@ -230,13 +279,6 @@ fn heading(world: &World, id: &Id, word: &str, order: &[Id]) -> String {
     } else {
         name.to_string()
     }
-}
-
-/// The language storypnt can name for the book: English when its spelling
-/// says so, as the checks read it.
-fn lang_of(world: &World) -> Option<&'static str> {
-    let spelling = world.story().and_then(|story| world.text(&story.id, "spelling"))?;
-    spelling.to_lowercase().contains("english").then_some("en")
 }
 
 /// The book as a run of pieces, set out the same way for every format.
@@ -319,7 +361,7 @@ pub fn markdown_chapters(book: &Manuscript) -> Vec<(String, String)> {
 fn render_markdown(book: &Manuscript, pieces: &[Piece]) -> String {
     let mut out = String::from("---\n");
     out.push_str(&format!("title: {}\n", yaml_string(&markdown_inline(&book.title))));
-    if let Some(lang) = book.lang {
+    if let Some(lang) = &book.lang {
         out.push_str(&format!("lang: {lang}\n"));
     }
     out.push_str(&format!("storypnt: {}\n", yaml_string(&book.stamp)));
@@ -447,6 +489,7 @@ fn stanzas(lines: &[Vec<Span>]) -> Vec<&[Vec<Span>]> {
 /// underscores, quotations and verse indented. The title and the draft
 /// come first.
 pub fn text(book: &Manuscript) -> String {
+    let book = &book.typeset();
     let mut out = format!("{}\n{}\n", book.title, book.stamp);
     for piece in pieces(book) {
         out.push('\n');
@@ -517,8 +560,9 @@ nav ol { list-style: none; padding: 0; text-align: center; }
 /// The book as one HTML file, with its style inside it. Each chapter can
 /// be reached from the contents when there are two or more.
 pub fn html(book: &Manuscript) -> String {
+    let book = &book.typeset();
     let mut out = String::from("<!DOCTYPE html>\n");
-    match book.lang {
+    match &book.lang {
         Some(lang) => out.push_str(&format!("<html lang=\"{lang}\">\n")),
         None => out.push_str("<html>\n"),
     }
