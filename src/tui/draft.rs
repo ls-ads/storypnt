@@ -451,7 +451,12 @@ impl DraftPane {
     /// or agent wrote the current version), `edited` (the author did), or
     /// `final` (the author is done with it); and `STALE` over any of them
     /// when its brief has changed since its prose was written. (TEXT-004)
+    /// Over all of them, how the last run to write it failed, while it has
+    /// had no version since. (MODEL-007)
     pub fn status(&self, scene: &SceneLine) -> &'static str {
+        if let Some(unwritten) = &scene.unwritten {
+            return unwritten.word();
+        }
         if !scene.stale.is_empty() {
             return "STALE";
         }
@@ -582,7 +587,8 @@ impl DraftPane {
                     let colour = match status {
                         "planned" => theme.overlay,
                         "final" => theme.green,
-                        "STALE" => theme.peach,
+                        "STALE" | "stopped" => theme.peach,
+                        "refused" | "cut off" | "failed" => theme.red,
                         _ => theme.subtext,
                     };
                     buf.set_stringn(sx, y, status, status_width, Style::new().fg(colour));

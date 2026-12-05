@@ -43,7 +43,8 @@ While a run works, its answer shows under its steps as it arrives.
   Ctrl-c           stop the run at work: the call ends at once, and
                    nothing of the answer it was writing is kept
   :run             plan a run: :run book, :run stale, :run chapter NAME,
-                   :run part NAME, :run scene NAME (r and R in Draft)";
+                   :run part NAME, :run scene NAME (r and R in Draft),
+                   or :run premise for a starting state from the premise";
 
 impl App {
     /// Plan runs with `models` rather than those in `providers.ini`: what
@@ -107,6 +108,12 @@ impl App {
     /// Enter on a step: its scene, in Draft.
     fn run_go_to_scene(&mut self) {
         let Some(step) = self.run.step() else { return };
+        // A starting state from the premise is a proposal, and waits in
+        // Review.
+        if step.job == Action::Outline.name() {
+            self.show_view(View::Review);
+            return;
+        }
         let target = Id::new(&step.scene);
         self.show_view(View::Draft);
         if self.draft.select(&target) {
@@ -139,7 +146,8 @@ impl App {
     }
 
     /// `:run WHAT`: plan a run of the book, the stale scenes, or a
-    /// chapter, part or scene by its name.
+    /// chapter, part or scene by its name; or of a starting state from the
+    /// premise.
     pub(super) fn run_named(&mut self, what: &str) {
         // A name may be typed in quotes, as at a shell.
         let words: Vec<String> = what.replace('"', "").split_whitespace().map(str::to_string).collect();

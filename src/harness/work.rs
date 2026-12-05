@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 
 use super::estimate::{self, Cache};
 use super::plan::{Action, Plan, Scope};
+use super::premise;
 use super::reading;
 use super::revise;
 use super::words::counted;
@@ -310,6 +311,9 @@ impl Worker<'_> {
         let model = configured.model.clone();
         let target = Id::new(&step.scene);
         let world = self.story.world()?;
+        if step.job == Action::Outline.name() {
+            return self.outline(step, of, model, &world, report);
+        }
         let book = Book::new(&world);
         let Some(at) = book.position(&target) else {
             self.end(step.n, "skipped", "no longer in the book", (nothing, 0), None, report)?;
@@ -445,7 +449,7 @@ impl Worker<'_> {
                 let words = (target_words as f64 * revise::REVISED_SHARE).ceil() as u64;
                 (revise::revise_request(&varying, &current_text, &changes), words)
             }
-            Action::Draft | Action::Keep | Action::Extract | Action::Check => (varying, target_words),
+            Action::Draft | Action::Keep | Action::Extract | Action::Check | Action::Outline => (varying, target_words),
         };
         let call = Call {
             title: title.clone(),
@@ -471,7 +475,9 @@ impl Worker<'_> {
                     return Ok(Next::Go);
                 }
             },
-            Action::Draft | Action::Keep | Action::Extract | Action::Check => (cleaned(&answer), None),
+            Action::Draft | Action::Keep | Action::Extract | Action::Check | Action::Outline => {
+                (cleaned(&answer), None)
+            }
         };
         if text.trim().is_empty() {
             self.end(
@@ -602,7 +608,10 @@ impl Worker<'_> {
             Called::Ended(next) => return Ok(next),
         };
         let noted = match action {
-            Action::Extract => self.offer(&model, &title, &answer),
+            Action::Extract => {
+                let who = format!("{}, from the drafts", model.name);
+                self.offer(&who, &format!("in \"{title}\""), &answer)
+            }
             _ => reading::reading(&answer).map(|read| reading::reported(book, at, &read)),
         };
         match noted {
@@ -615,20 +624,72 @@ impl Worker<'_> {
         Ok(Next::Go)
     }
 
-    /// Offer in Review what a model's answer says the prose adds,
-    /// as one proposal from the model. A change the story will not take is
-    /// left out and the rest offered without it. Gives back the step's
-    /// note: a line to sum it up, then a line for each change left out.
-    fn offer(&mut self, model: &Model, title: &str, answer: &str) -> Result<String, String> {
+    /// The step of a premise run: ask for a starting state, and offer it
+    /// in Review as one proposal. (GEN-011)
+    fn outline(
+        &mut self,
+        step: &StepRow,
+        of: i64,
+        model: Model,
+        world: &crate::world::World,
+        report: &mut dyn FnMut(Report),
+    ) -> Result<Next, String> {
+        let nothing = Usage::default();
+        let title = world
+            .story()
+            .map(|story| world.name(&story.id).to_string())
+            .unwrap_or_default();
+        let Some(ask) = premise::ask(world) else {
+            let note = "the story has no premise to start from";
+            self.end(step.n, "failed", note, (nothing, 0), None, report)?;
+            return Ok(Next::Go);
+        };
+        let begun = Report::Step {
+            n: step.n,
+            of,
+            title: title.clone(),
+            model: model.name.clone(),
+            action: Action::Outline,
+            brief_chars: ask.stable.chars().count() + ask.varying.chars().count(),
+        };
+        let call = Call {
+            title,
+            model: model.clone(),
+            stable: ask.stable,
+            varying: ask.varying,
+            words: premise::OUTLINE_WORDS,
+            job: Job::Draft,
+            begun,
+            stream: false,
+        };
+        let (answer, usage, cost) = match self.call(step.n, call, report)? {
+            Called::Answer { text, usage, cost } => (text, usage, cost),
+            Called::Ended(next) => return Ok(next),
+        };
+        let who = format!("{}, from the premise", model.name);
+        match self.offer(&who, "from the premise", &answer) {
+            Ok(note) => self.end(step.n, "done", &note, (usage, cost), None, report)?,
+            Err(why) => {
+                let note = format!("{why}: not kept");
+                self.end(step.n, "failed", &note, (usage, cost), None, report)?;
+            }
+        }
+        Ok(Next::Go)
+    }
+
+    /// Offer in Review the changes a model's answer asks for, as one
+    /// proposal from `who`, its label headed by `about`. A change the story
+    /// will not take is left out and the rest offered without it. Gives
+    /// back the step's note: a line to sum it up, then a line for each
+    /// change left out.
+    fn offer(&mut self, who: &str, about: &str, answer: &str) -> Result<String, String> {
         let mut asked = reading::changes(answer)?;
-        let who = format!("{}, from the drafts", model.name);
-        let about = format!("in \"{title}\"");
         let mut left_out: Vec<String> = Vec::new();
         let offered = loop {
             if asked.is_empty() {
                 break 0;
             }
-            match self.story.propose_about(&who, Some(&about), &asked) {
+            match self.story.propose_about(who, Some(about), &asked) {
                 Ok(proposed) => break proposed.lines.len(),
                 Err(error) if error.starts_with("nothing would change") => break 0,
                 Err(error) => {

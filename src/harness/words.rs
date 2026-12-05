@@ -33,7 +33,11 @@ pub fn summary(plan: &Plan, models: &[Configured]) -> Vec<String> {
         .filter(|action| many(*action) > 0)
         .map(|action| format!("{} to {}", many(action), action.name()))
         .collect();
-    lines.push(format!("  {}: {}.", scenes(plan.scenes()), counts.join(", ")));
+    if many(Action::Outline) > 0 {
+        lines.push("  A cast, places, arcs and events, to review before any of it is made.".to_string());
+    } else {
+        lines.push(format!("  {}: {}.", scenes(plan.scenes()), counts.join(", ")));
+    }
     let readings: Vec<String> = Action::READINGS
         .into_iter()
         .filter(|action| many(*action) > 0)
@@ -54,12 +58,15 @@ pub fn summary(plan: &Plan, models: &[Configured]) -> Vec<String> {
         .sum();
     let words: u64 = plan.steps.iter().map(|step| step.words).sum();
     let local = used.iter().all(|model| model.is_local());
-    lines.push(format!(
-        "  Sends {} characters{}, and writes about {} words.",
-        counted(sent),
-        if local { ", which stay on this machine" } else { "" },
-        counted(words)
-    ));
+    let local = if local { ", which stay on this machine" } else { "" };
+    lines.push(match words {
+        0 => format!("  Sends {} characters{local}.", counted(sent)),
+        words => format!(
+            "  Sends {} characters{local}, and writes about {} words.",
+            counted(sent),
+            counted(words)
+        ),
+    });
     let tokens = counted(plan.tokens());
     lines.push(match plan.cost() {
         Some(0) => format!("  About {tokens} tokens in all, at no cost."),
@@ -126,6 +133,9 @@ pub fn begun(action: Action, title: &str, model: &str, chars: usize) -> String {
             return format!(
                 "checking \"{title}\" with {model} against its limits and the records, {chars} characters sent"
             );
+        }
+        Action::Outline => {
+            return format!("outlining \"{title}\" from its premise with {model}, {chars} characters sent");
         }
     };
     format!("{doing} \"{title}\" with {model}, from {chars} characters of brief")

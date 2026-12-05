@@ -279,10 +279,32 @@ fn a_refusal_is_told_apart_and_nothing_of_it_is_kept() {
     );
     assert_eq!((bench.prose(0), bench.prose(1)), (None, None));
     assert!(bench.prose(2).is_some());
-    let story = bench.open();
+    let mut story = bench.open();
     let steps = story.run_steps(1).unwrap();
     assert_eq!(steps[0].state, "failed");
     assert!(steps[0].note.starts_with("refused"), "{}", steps[0].note);
+
+    // Each is shown against its scene, told apart, until the scene has a
+    // version after all. (MODEL-007)
+    let shown_against = |story: &mut Story| -> Vec<Option<String>> {
+        let lines = story.scene_lines().unwrap();
+        let word = |at: usize| {
+            lines[at]
+                .unwritten
+                .as_ref()
+                .map(|unwritten| unwritten.word().to_string())
+        };
+        (0..3).map(word).collect()
+    };
+    let words = shown_against(&mut story);
+    assert_eq!(words, [Some("refused".to_string()), Some("cut off".to_string()), None]);
+    let lines = story.scene_lines().unwrap();
+    let described = lines[0].unwritten.as_ref().unwrap().described();
+    assert!(described.starts_with("run 1: failed: refused: "), "{described}");
+    story
+        .save_prose(&bench.events[0], "Ada wrote it herself.", "author", "")
+        .unwrap();
+    assert_eq!(shown_against(&mut story)[0], None);
 }
 
 #[test]
@@ -673,4 +695,66 @@ fn a_run_carried_on_reads_what_it_writes_the_second_time() {
     assert!(shown.contains("done: nothing new to offer"), "{shown}");
     assert_eq!(states(&bench), ["done"; 6]);
     assert_eq!(asked(&standin).len(), 8);
+}
+
+// ---- a start from the premise ----
+
+#[test]
+fn a_starting_state_is_offered_in_review_from_the_premise() {
+    let standin = Standin::start(vec![read_as(
+        r##"{"changes": [
+            {"add": "character", "name": "Ada"},
+            {"set": "#1", "field": "notes", "value": "keeps the light"},
+            {"add": "place", "name": "The lighthouse"},
+            {"add": "event", "name": "The letter comes"},
+            {"set": "#4", "field": "where", "value": "The lighthouse"},
+            {"set": "Nobody", "field": "notes", "value": "x"}
+        ]}"##,
+    )]);
+    let bench = Bench::new(&["The storm"], &standin, "");
+
+    // With no premise there is nothing to start from, and nothing is sent.
+    let refused = error(&bench.write(&["premise", "--yes"]));
+    assert!(refused.contains("the story has no premise yet"), "{refused}");
+    assert!(standin.requests().is_empty());
+
+    let mut story = bench.open();
+    let world = story.world().unwrap();
+    let sheet = world.story().unwrap().id.clone();
+    let kind = world.kind_of(&sheet).unwrap().id.clone();
+    let premise = world.field_by_key(&kind, "premise").unwrap().id.clone();
+    story
+        .set_text(&sheet, &premise, Side::Both, "A keeper's daughter finds a letter.")
+        .unwrap();
+    story.close().unwrap();
+
+    let shown = ok(&bench.write(&["premise", "--yes"]));
+    assert!(shown.starts_with("Draft a starting state from the premise."), "{shown}");
+    assert!(
+        shown.contains("A cast, places, arcs and events, to review before any of it is made."),
+        "{shown}"
+    );
+    assert!(shown.contains("   1  outline  \""), "{shown}");
+    assert!(shown.contains("from its premise with local"), "{shown}");
+    assert!(
+        shown.contains("done: 5 changes offered in Review; 1 left out"),
+        "{shown}"
+    );
+
+    // The model was sent the premise and what the story holds already.
+    let sent = asked(&standin)[0]["messages"].to_string();
+    assert!(sent.contains("A keeper's daughter finds a letter."), "{sent}");
+    assert!(sent.contains("event: The storm"), "{sent}");
+
+    // It waits in Review as one proposal; nothing is made until applied.
+    let mut story = bench.open();
+    let proposals = story.proposals().unwrap();
+    assert_eq!(proposals.len(), 1, "{proposals:?}");
+    assert_eq!(proposals[0].who, "local, from the premise");
+    assert!(
+        proposals[0].label.starts_with("from the premise: "),
+        "{}",
+        proposals[0].label
+    );
+    assert!(story.world().unwrap().called("Ada").is_empty());
 }

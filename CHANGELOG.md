@@ -244,6 +244,14 @@ This project follows [Semantic Versioning](https://semver.org/).
   `c` in the plan leave either kind out, as `--no-extract` and
   `--no-check` do for `storypnt write`, and `providers.ini` can give each
   kind its own model (`for = extract`, `for = check`).
+- `storypnt write STORY premise`, and `:run premise`, ask a model for
+  a starting state from the story's premise: a cast, places, arcs and
+  the events in the order the book tells them, offered in Review as one
+  proposal and built around what the story holds already.
+- A scene the last run could not write shows how it ended against it in
+  Draft, told apart as refused, cut off, failed or stopped, with the
+  run's note under its pane, until it has a version after all. Agents
+  see the same in the outline.
 - A model is reached through the proxy the environment names
   (`HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, and `NO_PROXY`).
 

@@ -169,6 +169,19 @@ impl Store {
         )
     }
 
+    /// Every step that tried to write a scene's prose and did not finish,
+    /// the newest first. (MODEL-007)
+    pub fn unfinished_writing(&self) -> Result<Vec<StepRow>, String> {
+        self.list(
+            &format!(
+                "SELECT {STEP_COLUMNS} FROM run_step WHERE job IN ('draft', 'seam', 'revise')
+                 AND state IN ('failed', 'stopped') ORDER BY run_seq DESC, n DESC"
+            ),
+            [],
+            read_step,
+        )
+    }
+
     /// The newest step doing `job` that read version `version` and ended
     /// done: what a model found reading it. (CHECK-008)
     pub fn reading_of(&self, job: &str, version: &str) -> Result<Option<StepRow>, String> {

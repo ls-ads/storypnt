@@ -535,6 +535,13 @@ impl Story {
             .map(|row| (row.id.clone(), row))
             .collect();
         let book = compile::Book::new(&world);
+        let unfinished = self.store.unfinished_writing()?;
+        let started: HashMap<i64, i64> = self
+            .store
+            .runs()?
+            .into_iter()
+            .map(|run| (run.seq, run.started))
+            .collect();
         let mut lines: Vec<SceneLine> = Vec::new();
         for (at, slot) in book.scenes().iter().enumerate() {
             let version = slot
@@ -542,6 +549,23 @@ impl Story {
                 .as_ref()
                 .and_then(|scene| world.text(scene, "current"))
                 .and_then(|current| versions.remove(&Id::new(current)));
+            // The newest writing of it that did not finish, unless it has
+            // had a version since that run began.
+            let unwritten = unfinished
+                .iter()
+                .find(|step| {
+                    let target = Id::new(&step.scene);
+                    slot.scene.as_ref() == Some(&target) || slot.events.contains(&target)
+                })
+                .filter(|step| {
+                    let began = started.get(&step.run).copied().unwrap_or(0);
+                    version.as_ref().is_none_or(|version| version.made < began)
+                })
+                .map(|step| Unwritten {
+                    run: step.run,
+                    state: step.state.clone(),
+                    note: step.note.clone(),
+                });
             let mut stale = Vec::new();
             // A version kept before storypnt kept briefs has nothing to be
             // measured against, so it is never called stale.
@@ -561,6 +585,7 @@ impl Story {
                 slot: slot.clone(),
                 version,
                 stale,
+                unwritten,
             });
         }
         Ok(lines)
@@ -664,6 +689,44 @@ pub struct SceneLine {
     /// How the scene's brief has changed since its current version was
     /// written: empty unless the scene is stale.
     pub stale: Vec<Change>,
+    /// The last time a run tried to write it and did not finish, if it has
+    /// had no version since.
+    pub unwritten: Option<Unwritten>,
+}
+
+/// A run's writing of a scene that did not finish: refused, cut off,
+/// failed or stopped, told apart by its note. (MODEL-007)
+#[derive(Clone, Debug, PartialEq)]
+pub struct Unwritten {
+    pub run: i64,
+    /// `failed` or `stopped`.
+    pub state: String,
+    pub note: String,
+}
+
+impl Unwritten {
+    /// A word for it, as a list shows it: `refused`, `cut off`, `failed`
+    /// or `stopped`.
+    pub fn word(&self) -> &'static str {
+        if self.state == "stopped" {
+            "stopped"
+        } else if self.note.starts_with("refused") {
+            "refused"
+        } else if self.note.starts_with("cut off") {
+            "cut off"
+        } else {
+            "failed"
+        }
+    }
+
+    /// It in a line: `run 3: refused: the vendor's content filter …`.
+    pub fn described(&self) -> String {
+        let note = self.note.lines().next().unwrap_or("");
+        match note.is_empty() {
+            true => format!("run {}: {}", self.run, self.state),
+            false => format!("run {}: {}: {note}", self.run, self.state),
+        }
+    }
 }
 
 /// One difference between two pictures, in words.

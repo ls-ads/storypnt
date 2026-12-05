@@ -12,6 +12,7 @@
 use std::collections::HashSet;
 
 use super::estimate::{self, Cache, Ratios};
+use super::premise;
 use super::reading;
 use super::revise;
 use crate::compile::Book;
@@ -34,6 +35,9 @@ pub enum Scope {
     Book,
     /// The stale scenes, wherever they are: the rebuild after a change.
     Stale,
+    /// No scene: a starting state for the story, from its premise, offered
+    /// in Review. (GEN-011)
+    Premise,
 }
 
 impl Scope {
@@ -46,6 +50,7 @@ impl Scope {
             Scope::Part(id) => format!("part {}", id.0),
             Scope::Book => "book".to_string(),
             Scope::Stale => "stale".to_string(),
+            Scope::Premise => "premise".to_string(),
         }
     }
 
@@ -56,6 +61,7 @@ impl Scope {
             Some(("part", id)) => Some(Scope::Part(Id::new(id))),
             _ if key == "book" => Some(Scope::Book),
             _ if key == "stale" => Some(Scope::Stale),
+            _ if key == "premise" => Some(Scope::Premise),
             _ => None,
         }
     }
@@ -68,6 +74,7 @@ impl Scope {
             Scope::Part(id) => format!("the part \"{}\"", world.name(id)),
             Scope::Book => "the book".to_string(),
             Scope::Stale => "the stale scenes".to_string(),
+            Scope::Premise => "a starting state from the premise".to_string(),
         }
     }
 
@@ -83,6 +90,7 @@ impl Scope {
                 .is_some_and(|chapter| world.reference(chapter, "part").as_ref() == Some(id)),
             Scope::Book => true,
             Scope::Stale => !line.stale.is_empty(),
+            Scope::Premise => false,
         }
     }
 }
@@ -107,6 +115,9 @@ pub enum Action {
     /// Read its prose against the scene's limits on what is shown and
     /// against the story's records, and report it. (CHECK-008, CHECK-003)
     Check,
+    /// Not a scene's: propose a starting state from the story's premise,
+    /// offered in Review. (GEN-011)
+    Outline,
 }
 
 impl Action {
@@ -123,6 +134,7 @@ impl Action {
             Action::Keep => "keep",
             Action::Extract => "extract",
             Action::Check => "check",
+            Action::Outline => "outline",
         }
     }
 
@@ -130,6 +142,7 @@ impl Action {
         Action::ALL
             .into_iter()
             .chain(Action::READINGS)
+            .chain([Action::Outline])
             .find(|action| action.name() == name)
     }
 
@@ -301,7 +314,9 @@ impl Plan {
     fn redo_caching(&mut self, planner: &mut Planner<'_>, book: &Book, lines: &[SceneLine]) -> Result<(), String> {
         planner.cached.clear();
         for step in &mut self.steps {
-            if let Some(at) = book.position(&step.target) {
+            if step.action == Action::Outline {
+                planner.estimate_outline(book.world(), step);
+            } else if let Some(at) = book.position(&step.target) {
                 planner.estimate(book, lines, at, step)?;
             }
         }
@@ -333,6 +348,14 @@ pub fn plan(story: &mut Story, scope: Scope, models: &[Configured], model: Optio
         limit_tokens: 0,
         limit_cost: 0,
     };
+    if plan.scope == Scope::Premise {
+        let step = planner.outline_step(&world, run_model, &mut plan.problems);
+        plan.steps.extend(step);
+        let missing = planner.missing_keys(&plan.models());
+        plan.problems.extend(missing);
+        plan.set_default_limits();
+        return Ok(plan);
+    }
     for (at, line) in lines.iter().enumerate() {
         if !plan.scope.reaches(&world, line) {
             continue;
@@ -399,6 +422,11 @@ pub fn plan_resume(story: &mut Story, run: &RunRow, models: &[Configured]) -> Re
         limit_cost: 0,
     };
     for row in steps.iter().filter(|row| unfinished(&row.state)) {
+        if row.job == Action::Outline.name() {
+            let step = planner.outline_step(&world, row.model.clone(), &mut plan.problems);
+            plan.steps.extend(step);
+            continue;
+        }
         let target = Id::new(&row.scene);
         let Some(at) = book.position(&target) else {
             plan.passed.push(Passed {
@@ -446,6 +474,7 @@ pub fn scope_named(world: &World, words: &[String]) -> Result<Scope, String> {
     match words.as_slice() {
         [] | ["book"] => Ok(Scope::Book),
         ["stale"] => Ok(Scope::Stale),
+        ["premise"] => Ok(Scope::Premise),
         [kind @ ("chapter" | "part" | "scene"), name @ ..] if !name.is_empty() => {
             let name = name.join(" ");
             let fits = |id: &Id| match *kind {
@@ -464,7 +493,7 @@ pub fn scope_named(world: &World, words: &[String]) -> Result<Scope, String> {
             }
         }
         _ => Err(format!(
-            "a run drafts the book, stale, or a chapter, part or scene and its name, not \"{}\"",
+            "a run takes the book, stale, premise, or a chapter, part or scene and its name, not \"{}\"",
             words.join(" ")
         )),
     }
@@ -587,6 +616,47 @@ impl<'s> Planner<'s> {
             .find(|model| model.name == name)
     }
 
+    /// The one step of a premise run, estimated; `None`, with the problem
+    /// said, when the story has no premise or no sheet to start from.
+    fn outline_step(&mut self, world: &World, model: String, problems: &mut Vec<String>) -> Option<Step> {
+        let Some(story) = world.story() else {
+            problems.push("the story has no sheet of its own".to_string());
+            return None;
+        };
+        if premise::ask(world).is_none() {
+            problems
+                .push("the story has no premise yet: write one on its sheet, at the top of the World view".to_string());
+        }
+        let mut step = Step {
+            target: story.id.clone(),
+            title: world.name(&story.id).to_string(),
+            action: Action::Outline,
+            drafted: false,
+            model,
+            why: "a cast, places, arcs and events, offered in Review".to_string(),
+            brief_chars: 0,
+            words: 0,
+            usage: Usage::default(),
+            cost: None,
+            saved: 0,
+        };
+        self.estimate_outline(world, &mut step);
+        Some(step)
+    }
+
+    /// Fill in what asking for a starting state is expected to take.
+    fn estimate_outline(&mut self, world: &World, step: &mut Step) {
+        let (Some(model), Some(ask)) = (self.model(&step.model).cloned(), premise::ask(world)) else {
+            return;
+        };
+        let stable = ask.stable.chars().count();
+        step.brief_chars = stable + ask.varying.chars().count();
+        let cache = self.cache(&model, step.action);
+        let ratios: Ratios = estimate::ratios(&model, &self.history);
+        step.usage = estimate::usage(ratios, step.brief_chars, stable, cache, premise::OUTLINE_WORDS);
+        self.price(&model, step);
+    }
+
     /// A reading of what `written` writes, by the model `providers.ini`
     /// gives for its job, to be estimated.
     fn reading(&self, written: &Step, action: Action) -> Step {
@@ -683,7 +753,7 @@ impl<'s> Planner<'s> {
                     words,
                 )
             }
-            Action::Keep | Action::Extract | Action::Check => (0, 0),
+            Action::Keep | Action::Extract | Action::Check | Action::Outline => (0, 0),
         };
         step.brief_chars = text.chars().count();
         step.words = words;

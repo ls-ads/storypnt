@@ -194,6 +194,14 @@ impl App {
                         n => format!("stale: {} · and {} more · b shows the brief", first.summary(), n - 1),
                     };
                 }
+                // Why the run that last tried to write it has left nothing,
+                // before anything else. (MODEL-007)
+                if let Some(unwritten) = &scene.unwritten {
+                    note = match note.is_empty() {
+                        true => unwritten.described(),
+                        false => format!("{}\n{note}", unwritten.described()),
+                    };
+                }
                 let target = scene.slot.id().cloned();
                 let prose = match &target {
                     Some(target) => self.story.prose(target),

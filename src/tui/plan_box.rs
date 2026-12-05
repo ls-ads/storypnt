@@ -69,13 +69,13 @@ impl PlanBox {
         let Some(step) = self.planned.get(self.cursor) else {
             return false;
         };
-        // A reading is in the run or out of it. A scene with no prose yet
-        // can only be drafted.
-        let mut fates = match step.action.reads() {
-            true => vec![Some(step.action)],
-            false => vec![Some(Action::Draft)],
+        // A reading, or the outline from a premise, is in the run or out
+        // of it. A scene with no prose yet can only be drafted.
+        let mut fates = match step.action {
+            Action::Draft | Action::Seam | Action::Revise | Action::Keep => vec![Some(Action::Draft)],
+            other => vec![Some(other)],
         };
-        if step.drafted && !step.action.reads() {
+        if step.drafted && Action::ALL.contains(&step.action) {
             fates.extend([Some(Action::Revise), Some(Action::Seam), Some(Action::Keep)]);
         }
         fates.push(None);

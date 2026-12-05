@@ -2657,10 +2657,17 @@ fn ctrl_c_stops_a_run_at_once_and_keeps_none_of_the_answer() {
     session.keys("\x1b");
     assert_eq!(session.status(), "not started: nothing was sent");
 
-    // Nothing of the answer was kept: the scene is still to write.
+    // Nothing of the answer was kept: the scene is still to write, and it
+    // says why. (MODEL-007)
     session.keys("\n");
     assert_eq!(session.app.view(), View::Draft);
     assert!(session.shows("Not written yet."), "{:#?}", session.screen());
+    assert!(session.line("The stair gives way").contains("stopped"));
+    assert!(
+        session.shows("run 1: stopped: you stopped it"),
+        "{:#?}",
+        session.screen()
+    );
 }
 
 #[test]

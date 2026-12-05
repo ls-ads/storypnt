@@ -455,10 +455,14 @@ pub fn outline_lines(world: &World, scenes: &[SceneLine]) -> Vec<String> {
             ),
             None => "not written".to_string(),
         };
-        let stale = match line.stale.first() {
+        let mut stale = match line.stale.first() {
             Some(change) => format!(" · stale: {}", change.summary()),
             None => String::new(),
         };
+        // Why a run left it unwritten, so an agent need not try blindly.
+        if let Some(unwritten) = &line.unwritten {
+            stale.push_str(&format!(" · {}", unwritten.described()));
+        }
         lines.push(format!(
             "  {}. {} · {state}{stale} · id {}",
             n + 1,

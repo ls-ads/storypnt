@@ -46,7 +46,9 @@ folder with a Markdown file for each chapter.
 
 write drafts what needs it in WHAT: the book (the default), stale (the
 scenes whose story has changed since they were written), or chapter,
-part or scene followed by its name. It shows what the run will send,
+part or scene followed by its name. premise instead asks for a starting
+state from the story's premise: a cast, places, arcs and events, which
+wait in Review until you apply them. It shows what the run will send,
 to which model, and what it is expected to cost, then waits for y; with
 --yes it starts without asking, which it must where nobody can be asked.
 A run stops at its limit, half as much again as the estimate unless

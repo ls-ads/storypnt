@@ -229,11 +229,19 @@ Then:
 storypnt write mybook.storypnt                      # the whole book
 storypnt write mybook.storypnt chapter "Low Water"
 storypnt write mybook.storypnt stale                # what changed since
+storypnt write mybook.storypnt premise              # a start from the premise
 ```
 
 In the views, `r` in Draft plans the same run for what is under the
 cursor, and `:run` takes the same words as `write`: `:run chapter Low
 Water`.
+
+A story with nothing in it yet but a premise, written on its sheet at the
+top of the World view, can start from that: `write STORY premise`, or
+`:run premise`, asks a model for a cast, places, arcs and the events in
+the order the book tells them. It all arrives in Review as one proposal,
+and nothing is made until you apply it. What you have made already is
+kept, and built around.
 
 Before anything is sent, `write` lists each scene it will draft, the model
 and who sells it, how much text goes and what it should cost, and waits
