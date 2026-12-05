@@ -9,9 +9,10 @@
 
 mod common;
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use common::Folder;
@@ -30,11 +31,55 @@ const STATE: &str = if cfg!(windows) {
     "XDG_STATE_HOME"
 };
 
-/// `storypnt mcp` for agent `n`, with every request it will get written to
-/// it at once: it names itself, then makes `CHANGES` calls, each adding a
-/// character and giving it a want. Its input ends there, so it stops once
-/// it has answered them all.
-fn agent(story: &Path, state: &Path, n: usize) -> Child {
+/// A running `storypnt mcp`, the requests it has not been sent yet, and
+/// what it writes, read as it comes so that it never waits on a full pipe.
+struct Agent {
+    child: Child,
+    input: ChildStdin,
+    rest: Vec<String>,
+    replies: JoinHandle<String>,
+    errors: JoinHandle<String>,
+}
+
+/// What an agent wrote before it stopped.
+struct Finished {
+    status: ExitStatus,
+    replies: String,
+    errors: String,
+}
+
+impl Agent {
+    /// Send the requests held back and end its input, so it stops once it
+    /// has answered them all.
+    fn send_the_rest(&mut self) {
+        let rest = std::mem::take(&mut self.rest);
+        self.input.write_all(rest.concat().as_bytes()).unwrap();
+    }
+
+    fn finish(self) -> Finished {
+        drop(self.input);
+        let mut child = self.child;
+        Finished {
+            status: child.wait().unwrap(),
+            replies: self.replies.join().unwrap(),
+            errors: self.errors.join().unwrap(),
+        }
+    }
+}
+
+/// Read all of a child's output on a thread of its own.
+fn read_all(mut from: impl Read + Send + 'static) -> JoinHandle<String> {
+    std::thread::spawn(move || {
+        let mut text = Vec::new();
+        from.read_to_end(&mut text).unwrap();
+        String::from_utf8_lossy(&text).into_owned()
+    })
+}
+
+/// `storypnt mcp` for agent `n`. It names itself, then makes `CHANGES`
+/// calls, each adding a character and giving it a want. The first half of
+/// its calls is written to it at once; `send_the_rest` writes the others.
+fn agent(story: &Path, state: &Path, n: usize) -> Agent {
     let mut child = Command::new(env!("CARGO_BIN_EXE_storypnt"))
         .arg("mcp")
         .arg(story)
@@ -60,10 +105,28 @@ fn agent(story: &Path, state: &Path, n: usize) -> Child {
             ] } },
         }));
     }
-    let lines: Vec<String> = requests.iter().map(|request| format!("{request}\n")).collect();
+    let mut lines: Vec<String> = requests.iter().map(|request| format!("{request}\n")).collect();
+    let rest = lines.split_off(2 + CHANGES / 2);
     let mut input = child.stdin.take().expect("its input is piped");
     input.write_all(lines.concat().as_bytes()).unwrap();
-    child
+    let replies = read_all(child.stdout.take().expect("its output is piped"));
+    let errors = read_all(child.stderr.take().expect("its errors are piped"));
+    Agent {
+        child,
+        input,
+        rest,
+        replies,
+        errors,
+    }
+}
+
+/// Wait until the story's history holds `changes` changes.
+fn wait_for(story: &mut Story, changes: usize, what: &str) {
+    let waited = Instant::now();
+    while story.head().unwrap() < changes as i64 {
+        assert!(waited.elapsed() < Duration::from_secs(60), "{what}");
+        std::thread::sleep(Duration::from_millis(1));
+    }
 }
 
 #[test]
@@ -79,27 +142,36 @@ fn an_author_and_three_agents_writing_one_story_at_once_lose_nothing() {
         .set_direct(&key, true)
         .unwrap();
 
-    let agents: Vec<Child> = (0..AGENTS).map(|n| agent(&path, &state, n)).collect();
+    let mut agents: Vec<Agent> = (0..AGENTS).map(|n| agent(&path, &state, n)).collect();
     // The author works meanwhile, from the moment the first agent has
     // written: a change at a time, a few milliseconds apart, as at the
     // keyboard but faster. (A writer that never pauses keeps SQLite's lock
     // while the others wait their turn, which is no test of taking turns.)
+    //
+    // How the writes fall is left to the processes, except at the ends:
+    // the agents get the second half of their calls only once the author
+    // has written, and the author's last change waits for all of theirs.
+    // So the writes overlap however fast one machine runs the agents.
     let place = author.world().unwrap().kind_by_key("place").unwrap().id.clone();
-    let waited = Instant::now();
-    while author.head().unwrap() == 0 {
-        assert!(waited.elapsed() < Duration::from_secs(30), "no agent wrote");
-        std::thread::sleep(Duration::from_millis(1));
+    wait_for(&mut author, 1, "no agent wrote");
+    author.add_object(&place, "Place 0").unwrap();
+    for agent in &mut agents {
+        agent.send_the_rest();
     }
-    for i in 0..CHANGES {
+    for i in 1..CHANGES {
+        if i == CHANGES - 1 {
+            wait_for(&mut author, AGENTS * CHANGES + i, "the agents did not finish");
+        }
         author.add_object(&place, &format!("Place {i}")).unwrap();
         std::thread::sleep(Duration::from_millis(5));
     }
 
-    for (n, child) in agents.into_iter().enumerate() {
-        let output = child.wait_with_output().unwrap();
-        let errors = String::from_utf8_lossy(&output.stderr);
+    for (n, agent) in agents.into_iter().enumerate() {
+        let output = agent.finish();
+        let errors = &output.errors;
         assert!(output.status.success(), "agent {n}: {errors}");
-        let replies: Vec<serde_json::Value> = String::from_utf8_lossy(&output.stdout)
+        let replies: Vec<serde_json::Value> = output
+            .replies
             .lines()
             .map(|line| serde_json::from_str(line).unwrap())
             .collect();
