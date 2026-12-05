@@ -43,8 +43,13 @@ jobs:
             os: ubuntu-24.04-arm
           - target: macos-arm64
             os: macos-latest
+            # Since Xcode 15, Apple's linker works the program's UUID out
+            # partly from where it was built, so two builds in different
+            # folders differ in those 16 bytes alone. -reproducible stops it.
+            rustflags: -C link-arg=-Wl,-reproducible
           - target: macos-x86_64
             os: macos-15-intel
+            rustflags: -C link-arg=-Wl,-reproducible
           - target: windows-x86_64
             os: windows-latest
             exe: .exe

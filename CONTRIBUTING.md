@@ -119,8 +119,9 @@ git checkout v0.2.0
 rust=1.100.1   # RUST_VERSION in .github/workflows/release.yml, at the tag
 rustup toolchain install "$rust" --profile minimal
 cargo_home="${CARGO_HOME:-$HOME/.cargo}"
-RUSTFLAGS="--remap-path-prefix=$PWD=/storypnt --remap-path-prefix=$cargo_home=/cargo" \
-  cargo "+$rust" build --release --locked
+flags="--remap-path-prefix=$PWD=/storypnt --remap-path-prefix=$cargo_home=/cargo"
+if [ "$(uname)" = Darwin ]; then flags="$flags -C link-arg=-Wl,-reproducible"; fi
+RUSTFLAGS="$flags" cargo "+$rust" build --release --locked
 shasum -a 256 target/release/storypnt
 ```
 
