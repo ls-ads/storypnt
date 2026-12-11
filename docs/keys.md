@@ -27,6 +27,7 @@ line, and `Esc` lets go of it.
 | `g-` `g+` | Move back and forth through each state the story has passed through, across the branches of its history. |
 | `ma` | Mark what is under the cursor as `a`: an object in World, an event in Plot, a scene in Draft. Any letter from `a` to `z` will do. |
 | `'a` | Go back to mark `a`, from any view. A backtick in place of the quote does the same. |
+| `Ctrl-l` | Read the story again from its file and draw the whole screen afresh, as after something else has drawn over it. |
 | `?` | The keys of the pane in focus, then these. |
 | `Ctrl-c` | Stop the run at work. The call ends at once, and nothing of the answer it was writing is kept. |
 | `q` | Quit. Every change is already saved. A run at work is stopped first, and `q` again quits at once. |

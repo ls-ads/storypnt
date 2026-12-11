@@ -275,6 +275,9 @@ fn serve(
             let mut out = std::io::stdout();
             let _ = out.write_all(clip::osc52(&text).as_bytes()).and_then(|()| out.flush());
         }
+        Request::Redraw => terminal
+            .clear()
+            .map_err(|error| format!("cannot draw to the terminal: {error}"))?,
         Request::Edit(request) => {
             hand_over()?;
             let outcome = editor::edit(&request.text, request.suffix);

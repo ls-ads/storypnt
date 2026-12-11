@@ -212,6 +212,8 @@ This project follows [Semantic Versioning](https://semver.org/).
   `next_cursor` for the next page, and `changed` for what a change did.
   Arguments a tool's schema does not allow are refused, not bent to fit.
   `--json` prints that answer from the command line.
+- `Ctrl-l` in the terminal view reads the story again and redraws the
+  whole screen.
 - `storypnt export STORY --format bible` writes the story bible: the world
   as Markdown notes, every object with what its fields hold, and the
   events in the book's order. It makes no draft.

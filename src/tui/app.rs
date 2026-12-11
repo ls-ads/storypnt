@@ -105,6 +105,8 @@ pub enum Request {
     Work(Work),
     /// Set a turn of a talk to work on a thread of its own. (GEN-008)
     Talk(Box<TalkWork>),
+    /// Clear the screen and draw it all again: `Ctrl-l`. (NAV-008)
+    Redraw,
 }
 
 /// Text to open in the author's editor, and what to do with what comes back.
@@ -469,6 +471,14 @@ impl App {
         self.trust.as_ref().is_some_and(|(trust, key)| trust.is_direct(key))
     }
 
+    /// `Ctrl-l`: read the story again from its file, and draw the whole
+    /// screen afresh, for a terminal something else has drawn over.
+    /// (NAV-008)
+    fn redraw(&mut self) {
+        self.refresh();
+        self.requests.push_back(Request::Redraw);
+    }
+
     /// After a change: read the story again, and say so if the change
     /// started a new branch of the history. (D-033)
     fn refresh(&mut self) {
@@ -782,6 +792,7 @@ impl App {
         match (key.code, chord) {
             (KeyCode::Char('q'), Chord::Plain) => self.ask_to_quit(),
             (KeyCode::Char('c'), Chord::Ctrl) => self.stop_run(),
+            (KeyCode::Char('l'), Chord::Ctrl) => self.redraw(),
             (KeyCode::Char('?'), Chord::Plain) => self.show_help(),
             (KeyCode::Char(':'), Chord::Plain) => self.open_prompt(":", "", Goal::Command),
             (KeyCode::Char('/'), Chord::Plain) => self.start_search(),
@@ -1542,6 +1553,7 @@ Everywhere
                    :branches :kind :define :knows :content :stale
                    :checks :authorship :files :export :run :talk
   Ctrl-c           stop a run at work, or a model answering in a talk
+  Ctrl-l           read the story again and redraw the screen
   ?                this list
   q                quit; every change is already saved (a run at work
                    is stopped first)";

@@ -172,6 +172,7 @@ impl Session {
             Some(Request::Copy(text)) => panic!("asked to copy {text:?}, not to edit"),
             Some(Request::Work(work)) => panic!("asked to set run {} to work, not to edit", work.run),
             Some(Request::Talk(work)) => panic!("asked to set talk {} to work, not to edit", work.turn.run),
+            Some(Request::Redraw) => panic!("asked to redraw, not to edit"),
             None => panic!("nothing was handed to the editor"),
         }
     }
@@ -189,6 +190,7 @@ impl Session {
             Some(Request::Edit(_)) => panic!("asked to edit, not to copy"),
             Some(Request::Work(work)) => panic!("asked to set run {} to work, not to copy", work.run),
             Some(Request::Talk(work)) => panic!("asked to set talk {} to work, not to copy", work.turn.run),
+            Some(Request::Redraw) => panic!("asked to redraw, not to copy"),
             None => None,
         }
     }
@@ -3237,6 +3239,20 @@ fn a_change_made_by_another_program_shows_at_the_next_key() {
     // newest change, whoever made it.
     session.keys("u");
     assert_eq!(session.status(), "undone: add character Oswin Hale");
+    agent.close().unwrap();
+}
+
+/// `Ctrl-l` reads the story again, so another program's change shows, and
+/// asks for the whole screen to be drawn afresh. (NAV-008)
+#[test]
+fn ctrl_l_reads_the_story_again_and_redraws_the_screen() {
+    let mut session = Session::with_two_objects();
+    let mut agent = Story::open(&session.path).unwrap();
+    let character = agent.world().unwrap().kind_by_key("character").unwrap().id.clone();
+    agent.add_object(&character, "Oswin Hale").unwrap();
+    session.ctrl('l');
+    assert!(session.lists("Oswin Hale"));
+    assert!(matches!(session.app.take_request(), Some(Request::Redraw)));
     agent.close().unwrap();
 }
 
