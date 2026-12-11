@@ -476,7 +476,7 @@ fn export_writes_the_book_beside_the_story_named_for_its_draft() {
     assert_eq!(unknown.status.code(), Some(2));
     assert_eq!(
         text(&unknown.stderr),
-        "storypnt: there is no format called pdf: say markdown, chapters, text, html, epub, kindle or docx\n"
+        "storypnt: there is no format called pdf: say markdown, chapters, text, html, epub, kindle or docx, or bible\n"
     );
     let bare = storypnt(&["export"]);
     assert_eq!(bare.status.code(), Some(2), "export needs a story: a usage error");
@@ -639,4 +639,37 @@ fn every_command_says_how_to_make_a_missing_story() {
             "{command}: {said}"
         );
     }
+}
+
+/// The story bible is the world written out to be read, beside the story,
+/// and no draft of the book is made for it. (OUT-007)
+#[test]
+fn export_writes_the_story_bible_beside_the_story() {
+    use storypnt::model::Side;
+    let folder = Folder::new();
+    let path = folder.file("tides.storypnt");
+    let mut story = storypnt::tools::Story::create(&path).unwrap();
+    let world = story.world().unwrap();
+    let character = world.kind_by_key("character").unwrap().id.clone();
+    let want = world.field_by_key(&character, "want").unwrap().id.clone();
+    let mira = story.add_object(&character, "Mira Castellan").unwrap();
+    story.set_text(&mira, &want, Side::Both, "to leave the island").unwrap();
+    story.add_event_near(None, true, "The stair gives way").unwrap();
+    story.close().unwrap();
+
+    let output = storypnt_in(folder.path(), &["export", "tides.storypnt", "--format", "bible"]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert_eq!(folder.names(), ["tides-bible.md", "tides.storypnt"], "no draft is made");
+    let bible = std::fs::read_to_string(folder.file("tides-bible.md")).unwrap();
+    assert!(bible.starts_with("# tides — story bible\n"), "{bible}");
+    assert!(bible.contains("\n## Characters\n\n### Mira Castellan\n"), "{bible}");
+    assert!(bible.contains("- **want:** to leave the island\n"), "{bible}");
+    assert!(bible.contains("\n## Events\n\n### The stair gives way\n"), "{bible}");
+    assert!(!bible.contains("## Topics"), "{bible}");
+
+    let piece = storypnt_in(
+        folder.path(),
+        &["export", "tides.storypnt", "--format", "bible", "--chapter", "One"],
+    );
+    assert_eq!(piece.status.code(), Some(1));
 }

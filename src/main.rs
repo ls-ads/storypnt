@@ -112,6 +112,9 @@ fn title_of(path: &Path) -> String {
 /// Write the book as a file, from the newest draft or one made for it.
 /// (OUT-001, TEXT-008)
 fn export_story(path: &Path, format: Option<&str>, out: Option<&Path>, piece: Option<&Piece>) -> Result<(), String> {
+    if format == Some(cli::BIBLE) {
+        return export_bible(path, out, piece);
+    }
     let format = match (format, out) {
         (Some(name), _) => {
             Format::named(name).ok_or_else(|| format!("there is no format called {name}: say {FORMATS}"))?
@@ -133,6 +136,22 @@ fn export_story(path: &Path, format: Option<&str>, out: Option<&Path>, piece: Op
         return Err(error);
     }
     println!("{}", exported.told(&place).join("\n"));
+    Ok(())
+}
+
+/// Write the story bible, beside the story unless told where. It is no
+/// draft of the book, so it makes none. (OUT-007)
+fn export_bible(path: &Path, out: Option<&Path>, piece: Option<&Piece>) -> Result<(), String> {
+    if piece.is_some() {
+        return Err("the bible is the whole world: --chapter and --part are for the book".to_string());
+    }
+    let mut story = Story::open(path)?;
+    let world = story.world();
+    story.close()?;
+    let text = storypnt::bible::bible(&*world?, &title_of(path));
+    let place = out.map_or_else(|| cli::bible_path(path), Path::to_path_buf);
+    tools::write_whole(&place, &text)?;
+    println!("wrote the story bible to {}", place.display());
     Ok(())
 }
 

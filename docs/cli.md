@@ -160,6 +160,7 @@ it made itself in the same format.
 | `epub` | An EPUB 3 ebook, for any reader or store. |
 | `kindle` | The same ebook, as Kindle Direct Publishing takes it. |
 | `docx` | A manuscript in standard manuscript format, to send to agents and editors, with the contact block from the publishing sheet on its first page. |
+| `bible` | Not the book but the world: a Markdown story bible, every object with what its fields hold and the events in the book's order, as `tides-bible.md`. It makes no draft, and takes no `--chapter` or `--part`. |
 
 An `--out` ending in `.md`, `.txt`, `.html`, `.epub` or `.docx` names its
 format. `chapters` and `kindle` are chosen only with `--format`.

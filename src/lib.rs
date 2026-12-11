@@ -75,6 +75,7 @@
 
 pub mod allow_cli;
 pub mod authorship;
+pub mod bible;
 pub mod check;
 pub mod cli;
 pub mod compile;

@@ -19,7 +19,7 @@ Usage:
   storypnt export STORY [-f|--format FORMAT] [-o|--out PLACE]
         [--chapter NAME | --part NAME]
                           write the book as markdown, chapters, text, html,
-                          epub, kindle or docx
+                          epub, kindle or docx; or bible, the world as notes
   storypnt dump STORY [-o|--out FILE]
                           write the whole story as one text file, for git
   storypnt load TEXT [-o|--out STORY]
@@ -99,7 +99,10 @@ it, as tides-cover.jpg beside tides.storypnt. docx is a manuscript to
 send to agents and editors, in standard manuscript format, with the
 contact block from the publishing sheet on its first page. --chapter or
 --part writes that one alone, from the same draft, in a file named for
-its place in the book: tides-draft-3-chapter-2.md.
+its place in the book: tides-draft-3-chapter-2.md. bible is no book: it
+writes the world as Markdown notes to read, every object with what its
+fields hold and the events in the book's order, as tides-bible.md, and
+makes no draft.
 
 authorship counts the words of each scene's text by who wrote them, from
 the versions kept, and lists every version with its writer, and a
@@ -133,6 +136,9 @@ prose, or the numbered versions and drafts.
 
 A story file whose name is a command word or starts with a dash is opened
 with its folder in front: storypnt ./new";
+
+/// The format `export` takes for the story bible, which is no book.
+pub const BIBLE: &str = "bible";
 
 /// The ending a story file gets when `new` is given a name without one.
 pub const EXTENSION: &str = "storypnt";
@@ -368,9 +374,10 @@ fn parse_export(args: &[OsString]) -> Command {
     }
     if let Some(name) = &format
         && crate::export::Format::named(name).is_none()
+        && name != BIBLE
     {
         return Command::Misused(format!(
-            "there is no format called {name}: say {}",
+            "there is no format called {name}: say {}, or bible",
             crate::export::FORMATS
         ));
     }
@@ -511,6 +518,17 @@ fn parse_with_out(args: &[OsString]) -> Option<(PathBuf, Option<PathBuf>)> {
         }
     }
     Some((first?, out))
+}
+
+/// Where the story bible goes when not told: beside the story, named for
+/// it, so `tides.storypnt` gives `tides-bible.md`.
+pub fn bible_path(story: &Path) -> PathBuf {
+    let stem = story
+        .file_stem()
+        .map_or_else(|| "story".into(), |stem| stem.to_os_string());
+    let mut name = stem;
+    name.push("-bible.md");
+    story.with_file_name(name)
 }
 
 /// Where `dump` writes when not told: beside the story, its whole name

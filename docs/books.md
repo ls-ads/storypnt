@@ -43,6 +43,12 @@ ending of the file you name (`.md`, `.markdown`, `.txt`, `.text`, `.html`,
 not know is refused: "there is no format called pdf: say markdown,
 chapters, text, html, epub, kindle or docx".
 
+From the shell, `--format bible` writes the story bible instead of the
+book: one Markdown file of the world, every object under its kind with
+what each of its fields holds, and the events in the order the book tells
+them, beside the story as `mybook-bible.md`. It is notes to read or share,
+not a draft, so it makes none.
+
 A place that is a folder already there gets the book inside it, under its
 usual name. For `chapters`, the place you name is the folder the chapter
 files go in, made if it is not there. Any other place in a folder that is

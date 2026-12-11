@@ -212,6 +212,9 @@ This project follows [Semantic Versioning](https://semver.org/).
   `next_cursor` for the next page, and `changed` for what a change did.
   Arguments a tool's schema does not allow are refused, not bent to fit.
   `--json` prints that answer from the command line.
+- `storypnt export STORY --format bible` writes the story bible: the world
+  as Markdown notes, every object with what its fields hold, and the
+  events in the book's order. It makes no draft.
 - An agent holds the powers it is granted when `storypnt mcp` starts, and
   no others: `--allow-content` to read the story's text, `--allow-direct`
   to have its changes made at once and to apply and reject proposals.
