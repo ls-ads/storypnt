@@ -100,6 +100,32 @@ pub fn asked_from_json(changes: &[Json]) -> Result<Vec<Asked>, String> {
             Some(Json::Bool(yes)) => Some(if *yes { "yes" } else { "no" }.to_string()),
             Some(_) => return Err(format!("change {at}: value is text, a number, or yes or no")),
         };
+        // A key the change's kind does not take is refused, as the tool's
+        // schema says, not passed over. (AGENT-010)
+        let takes: &[&str] = if adds(change) {
+            &["add", "name"]
+        } else if change.get("set").is_some_and(|set| !set.is_null()) {
+            &["set", "field", "value", "way"]
+        } else {
+            &["delete"]
+        };
+        // A key given as null is not given; and a set with no value is
+        // told below which keys it has, which names a misspelt one.
+        let given = |key: &str| change.get(key).is_some_and(|value| !value.is_null());
+        let one_kind = ["add", "set", "delete"].iter().filter(|key| given(key)).count() == 1;
+        let lacks_value = takes[0] == "set" && !given("value");
+        if let Some(other) = change
+            .as_object()
+            .and_then(|keys| {
+                keys.iter()
+                    .find(|(key, value)| !value.is_null() && !takes.contains(&key.as_str()))
+            })
+            .map(|(key, _)| key)
+            && one_kind
+            && !lacks_value
+        {
+            return Err(format!("change {at}: {} takes no {other}", takes[0]));
+        }
         let one = match (text("add")?, text("set")?, text("delete")?) {
             (Some(kind), None, None) => Asked::Add {
                 kind: kind.to_string(),

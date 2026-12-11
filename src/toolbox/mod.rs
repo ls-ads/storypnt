@@ -154,7 +154,21 @@ pub fn manifest() -> Vec<Json> {
             "name": "propose",
             "description": "Ask for changes to the story, applied or rejected together. Each change is {add: kind, name}, {set: object, field, value, way?} or {delete: object}. An object is a name, an id, or #N for what change N of this list adds, counting from #1. Values are typed as a person would: a choice by its words, objects by name (comma separated for several), a dial as a number. way is ab or ba, for a field held each way. Unless the author lets agents write directly, nothing changes until the author applies it.",
             "inputSchema": { "type": "object", "required": ["changes"], "properties": {
-                "changes": { "type": "array", "minItems": 1, "items": { "type": "object" } },
+                "changes": { "type": "array", "minItems": 1, "items": { "oneOf": [
+                    { "type": "object", "required": ["add"], "additionalProperties": false, "properties": {
+                        "add": { "type": "string", "description": "A kind." },
+                        "name": { "type": "string" },
+                    } },
+                    { "type": "object", "required": ["set", "field", "value"], "additionalProperties": false, "properties": {
+                        "set": { "type": "string", "description": "An object, or #N." },
+                        "field": { "type": "string" },
+                        "value": { "type": ["string", "number", "boolean"] },
+                        "way": { "type": "string", "enum": ["ab", "ba"] },
+                    } },
+                    { "type": "object", "required": ["delete"], "additionalProperties": false, "properties": {
+                        "delete": { "type": "string", "description": "An object, or #N." },
+                    } },
+                ] } },
             } },
             "annotations": asking,
         }),
@@ -966,6 +980,14 @@ mod tests {
             ),
             (json!([{ "add": "place", "delete": "x" }]), "one of add, set or delete"),
             (
+                json!([{ "add": "place", "value": "x" }]),
+                "change 1: add takes no value",
+            ),
+            (
+                json!([{ "set": "x", "field": "y", "value": "v", "values": "z" }]),
+                "change 1: set takes no values",
+            ),
+            (
                 json!([{ "set": "x", "field": "y", "value": "", "way": "up" }]),
                 "way is ab or ba",
             ),
@@ -973,6 +995,25 @@ mod tests {
             let error = asked_from_json(bad.as_array().unwrap()).unwrap_err();
             assert!(error.contains(why), "{error}");
         }
+    }
+
+    /// propose says what each kind of change holds, so an agent need not
+    /// guess its keys. (AGENT-010)
+    #[test]
+    fn each_kind_of_change_has_a_schema_of_its_own() {
+        let tools = manifest();
+        let propose = tools.iter().find(|tool| tool["name"] == "propose").unwrap();
+        let kinds = propose["inputSchema"]["properties"]["changes"]["items"]["oneOf"]
+            .as_array()
+            .unwrap();
+        let keys: Vec<&str> = kinds.iter().map(|kind| kind["required"][0].as_str().unwrap()).collect();
+        assert_eq!(keys, ["add", "set", "delete"]);
+        assert!(kinds.iter().all(|kind| kind["additionalProperties"] == false));
+        assert!(
+            tools
+                .iter()
+                .all(|tool| tool["inputSchema"]["additionalProperties"] == false)
+        );
     }
 
     #[test]
