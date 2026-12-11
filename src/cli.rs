@@ -46,6 +46,8 @@ Usage:
   storypnt check STORY [--scene SCENE]
   storypnt propose STORY CHANGES
   storypnt save-prose STORY SCENE TEXT
+  storypnt --json COMMAND ...
+                          the answer an agent is given, for the commands above
   storypnt config [COMMAND]
                           the models storypnt may call: config --help says more
   storypnt --help         show this help; COMMAND --help shows one command's
@@ -188,6 +190,15 @@ pub struct Run {
 /// operating system gives them, not as text: a file's name need not be valid
 /// Unicode, and storypnt must still be able to open it.
 pub fn parse(args: &[OsString]) -> Command {
+    // --json may stand anywhere, and asks for the answer an agent is
+    // given. Only the tools' commands give one yet. (CLI-008)
+    if args.iter().any(|arg| arg == "--json") {
+        let rest: Vec<OsString> = args.iter().filter(|arg| *arg != "--json").cloned().collect();
+        return match parse(&rest) {
+            Command::Tool(call) => Command::Tool(crate::tool_cli::Call { json: true, ..call }),
+            _ => Command::Usage,
+        };
+    }
     match args {
         [flag] if flag == "--help" || flag == "-h" => Command::Help,
         // A command asked for its help, wherever the flag stands. config
@@ -675,6 +686,7 @@ mod tests {
                 tool: "check".to_string(),
                 story: story.clone(),
                 args: json!({}),
+                json: false,
             })
         );
         assert_eq!(
@@ -683,6 +695,7 @@ mod tests {
                 tool: "authorship".to_string(),
                 story,
                 args: json!({ "scene": "The stair" }),
+                json: false,
             })
         );
         for word in ["check", "authorship"] {

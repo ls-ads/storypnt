@@ -136,11 +136,27 @@ impl Fixture {
         (text, result["isError"].as_bool().unwrap())
     }
 
-    /// A tool's text, which must not be a failure.
-    fn read(&mut self, tool: &str, arguments: Json) -> String {
+    /// A tool's answer, which must not be a failure: one object of compact
+    /// JSON. (AGENT-010)
+    fn answer(&mut self, tool: &str, arguments: Json) -> Json {
         let (text, failed) = self.call(tool, arguments);
         assert!(!failed, "{tool} failed: {text}");
-        text
+        assert!(!text.contains("\n  "), "{tool}'s answer is pretty-printed: {text}");
+        let answer: Json =
+            serde_json::from_str(&text).unwrap_or_else(|error| panic!("{tool}: not JSON: {error}: {text}"));
+        assert!(answer.is_object(), "{tool}: {answer}");
+        answer
+    }
+
+    /// A tool's answer in words, headed by its note when it carries the
+    /// author's material, as a person or the Run view's model reads it.
+    fn read(&mut self, tool: &str, arguments: Json) -> String {
+        let answer = self.answer(tool, arguments);
+        let text = answer["text"].as_str().unwrap_or_default();
+        match answer["data_note"].as_str() {
+            Some(note) => format!("{note}\n{text}"),
+            None => text.to_string(),
+        }
     }
 
     /// A tool's failure, which it must be.
@@ -453,13 +469,26 @@ fn an_agent_reads_the_outline_the_kinds_and_any_object() {
         .find("2. Mira finds the letter · not written")
         .expect("the second scene");
     assert!(low_water < stair && stair < letter, "{outline}");
-    let page = fixture.read("outline", json!({ "limit": 2 }));
+    // A page is counted in scenes, and its end gives the next cursor in
+    // words and as next_cursor.
+    let page = fixture.answer("outline", json!({ "limit": 1 }));
+    assert_eq!(page["next_cursor"], "1", "{page}");
+    assert_eq!(page["items"].as_array().unwrap().len(), 1, "{page}");
+    assert_eq!(page["scenes"], 2, "{page}");
     assert!(
-        page.contains("(scenes 1–2 of 3; for more, call again with cursor \"2\")"),
+        page["text"]
+            .as_str()
+            .unwrap()
+            .contains("(scenes 1–1 of 2; for more, call again with cursor \"1\")"),
         "{page}"
     );
-    let next = fixture.read("outline", json!({ "limit": 2, "cursor": "2" }));
-    assert!(next.contains("2. Mira finds the letter"), "{next}");
+    let next = fixture.answer("outline", json!({ "limit": 1, "cursor": "1" }));
+    assert!(
+        next["text"].as_str().unwrap().contains("2. Mira finds the letter"),
+        "{next}"
+    );
+    assert_eq!(next["items"][0]["position"], 2, "{next}");
+    assert!(next.get("next_cursor").is_none(), "the last page has no next: {next}");
 
     let kinds = fixture.read("kinds", json!({}));
     assert!(kinds.contains("- character (Characters, 2): name,"), "{kinds}");
@@ -724,7 +753,7 @@ fn what_an_agent_proposes_waits_for_the_author_and_changes_nothing() {
     assert!(
         fixture
             .refused("propose", json!({ "changes": "add Oren" }))
-            .contains("a list of changes")
+            .contains("changes is a list")
     );
 }
 
@@ -833,7 +862,16 @@ fn hostile_calls_fail_or_wait_for_the_author() {
             json!({ "changes": [{ "set": "The stair gives way", "field": "current", "value": "" }] }),
             "event has no field called current",
         ),
-        ("propose", json!({ "changes": [] }), "nothing"),
+        ("propose", json!({ "changes": [] }), "changes needs at least 1"),
+        // What the schema does not name is refused, never ignored or bent.
+        ("outline", json!({ "limit": 9000 }), "limit is from 1 to 300, not 9000"),
+        ("outline", json!({ "page": 2 }), "outline takes no argument page"),
+        (
+            "events",
+            json!({ "order": "sideways" }),
+            "order is book or story, not sideways",
+        ),
+        ("read", json!({ "object": 3 }), "object is text"),
     ] {
         let refused = fixture.refused(tool, arguments);
         assert!(refused.contains(why), "{tool}: {refused}");

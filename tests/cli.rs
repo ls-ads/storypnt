@@ -317,6 +317,37 @@ fn check_prints_its_findings_and_fails_only_when_it_finds_something() {
     assert_eq!(folder.names(), vec!["tides.storypnt"]);
 }
 
+/// A tool's command prints, with --json, exactly the answer an agent is
+/// sent over MCP, and nothing else; without it, the answer in words, with
+/// no note for an agent at its head. (CLI-005, CLI-008)
+#[test]
+fn a_tool_command_answers_as_the_agent_is_answered() {
+    let folder = Folder::new();
+    let path = folder.file("tides.storypnt");
+    let mut story = storypnt::tools::Story::create(&path).unwrap();
+    story.add_event_near(None, true, "The stair gives way").unwrap();
+    story.close().unwrap();
+    let story = path.to_str().unwrap();
+
+    let mut agent = storypnt::policy::Agent::open(&path, storypnt::policy::Trust::at(folder.file("trust"))).unwrap();
+    let asked = serde_json::json!({ "order": "story", "limit": 5 });
+    let given = storypnt::toolbox::run(&mut agent, "events", &asked).unwrap().unwrap();
+    agent.close().unwrap();
+
+    for args in [
+        &["events", story, "--order", "story", "--limit", "5", "--json"][..],
+        &["--json", "events", story, "--limit=5", "--order=story"],
+    ] {
+        let output = storypnt(args);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        assert_eq!(text(&output.stdout), format!("{}\n", given.json), "{args:?}");
+    }
+    let words = text(&storypnt(&["events", story, "--order", "story"]).stdout);
+    assert!(words.starts_with("Events in story time"), "{words}");
+    assert!(!words.contains("[Story data"), "{words}");
+    assert_eq!(storypnt(&["export", story, "--json"]).status.code(), Some(2));
+}
+
 /// `authorship` prints who wrote the book, or one scene, and changes
 /// nothing. (SAFE-009)
 #[test]

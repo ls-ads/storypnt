@@ -85,17 +85,22 @@ fn labelled(world: &World, id: &Id) -> String {
 
 // ---- objects ----
 
-/// One line for each object of `kind` (or of every kind) with `query` in
-/// its name or one of its values.
-pub fn object_lines(world: &World, kind: Option<&Kind>, query: &str) -> Vec<String> {
+/// The objects of `kind` (or of every kind) with `query` in their name or
+/// one of their values.
+pub fn objects(world: &World, kind: Option<&Kind>, query: &str) -> Vec<Id> {
     let query = query.trim().to_lowercase();
     world
         .all()
         .iter()
         .filter(|object| kind.is_none_or(|kind| object.kind == kind.id))
         .filter(|object| query.is_empty() || mentions(world, &object.id, &query))
-        .map(|object| format!("- {}", labelled(world, &object.id)))
+        .map(|object| object.id.clone())
         .collect()
+}
+
+/// An object's line in a list.
+pub fn object_line(world: &World, id: &Id) -> String {
+    format!("- {}", labelled(world, id))
 }
 
 /// Whether `query` (in lower case) is in the object's name or a value.
@@ -335,13 +340,18 @@ fn impact_words(world: &World, impact: &Id) -> String {
 
 // ---- events ----
 
-pub fn event_lines(world: &World, story_time: bool) -> Vec<String> {
+/// The events in the order the book tells them, or in story time.
+pub fn event_order(world: &World, story_time: bool) -> Vec<Id> {
     let telling = plot::telling(world);
-    let order = if story_time {
+    if story_time {
         plot::story_time(world, &telling)
     } else {
         telling
-    };
+    }
+}
+
+/// A line for each of `order`, numbered from `offset`.
+pub fn event_lines(world: &World, order: &[Id], offset: usize) -> Vec<String> {
     let events = world.kind_by_key("event").map(|kind| kind.id.clone());
     let dial = |key: &str| {
         events
@@ -355,7 +365,7 @@ pub fn event_lines(world: &World, story_time: bool) -> Vec<String> {
     let magnitude = dial("magnitude");
     let mut lines = Vec::new();
     for (n, event) in order.iter().enumerate() {
-        let mut line = format!("{}. {}", n + 1, world.name(event));
+        let mut line = format!("{}. {}", offset + n + 1, world.name(event));
         match world.reference(event, "chapter") {
             Some(chapter) => line.push_str(&format!(" · {}", world.name(&chapter))),
             None => line.push_str(" · in no chapter"),
@@ -402,7 +412,7 @@ fn names(world: &World, ids: &[Id]) -> String {
 
 /// The story's own settings and how far the book has come.
 pub fn story_head(world: &World, scenes: &[SceneLine]) -> String {
-    let mut text = format!("{DATA}\n");
+    let mut text = String::new();
     if let Some(story) = world.story()
         && let Some(sheet) = world.sheet(&story.id)
     {
@@ -438,8 +448,9 @@ pub fn story_head(world: &World, scenes: &[SceneLine]) -> String {
     text
 }
 
-/// A line for each chapter and each scene under it, in reading order.
-pub fn outline_lines(world: &World, scenes: &[SceneLine]) -> Vec<String> {
+/// A line for each chapter and each scene under it, in reading order, the
+/// scenes numbered from `offset`.
+pub fn outline_lines(world: &World, scenes: &[SceneLine], offset: usize) -> Vec<String> {
     let mut lines = Vec::new();
     let mut chapter: Option<Option<Id>> = None;
     for (n, line) in scenes.iter().enumerate() {
@@ -476,7 +487,7 @@ pub fn outline_lines(world: &World, scenes: &[SceneLine]) -> Vec<String> {
         }
         lines.push(format!(
             "  {}. {} · {state}{stale} · id {}",
-            n + 1,
+            offset + n + 1,
             world.name(id),
             id.as_str()
         ));

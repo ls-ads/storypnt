@@ -179,7 +179,8 @@ fn an_author_and_three_agents_writing_one_story_at_once_lose_nothing() {
         for reply in &replies[1..] {
             assert_eq!(reply["result"]["isError"], false, "agent {n}: {reply}");
             let said = reply["result"]["content"][0]["text"].as_str().unwrap_or("");
-            assert!(said.starts_with("Made at once"), "agent {n} wrote directly: {said}");
+            let said: serde_json::Value = serde_json::from_str(said).unwrap();
+            assert_eq!(said["changed"]["applied"], true, "agent {n} wrote directly: {said}");
         }
     }
 

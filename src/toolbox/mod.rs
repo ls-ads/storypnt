@@ -12,6 +12,7 @@
 
 use serde_json::{Value as Json, json};
 
+use crate::model::Id;
 use crate::policy::{Agent, Proposed, asked_from_json};
 
 mod read;
@@ -66,7 +67,7 @@ pub fn manifest() -> Vec<Json> {
         }
         base
     };
-    vec![
+    let mut tools = vec![
         json!({
             "name": "outline",
             "description": "The story at a glance: its settings, then its chapters and scenes in the order the book tells them, each scene with its words, who wrote it, and whether its plan has changed since (stale).",
@@ -166,30 +167,101 @@ pub fn manifest() -> Vec<Json> {
             } },
             "annotations": asking,
         }),
-    ]
+    ];
+    // An argument a tool does not name is refused, not ignored. (AGENT-010)
+    for tool in &mut tools {
+        tool["inputSchema"]["additionalProperties"] = json!(false);
+    }
+    tools
 }
 
-/// What a tool gives back: its text, and whether it found anything wrong,
-/// which only `check` can, so the CLI can exit as a script expects.
-pub struct Outcome {
+/// What a tool gives back. `json` is the answer an agent is sent over MCP,
+/// and `storypnt --json` prints (AGENT-010, CLI-008): one object, with the
+/// ids and counts a program needs, the answer in words as `text`, and a
+/// `data_note` when it carries the author's material. `text` is that
+/// answer as a person, or the model in the Run view, reads it, headed by
+/// the note. `found` is set when `check` finds anything, so the CLI can
+/// exit as a script expects.
+pub struct Answer {
+    pub json: Json,
     pub text: String,
     pub found: bool,
 }
 
-/// Run the tool called `name`; `None` if there is none.
-pub fn call(agent: &mut Agent, name: &str, args: &Json) -> Option<Result<String, String>> {
-    run(agent, name, args).map(|outcome| outcome.map(|outcome| outcome.text))
+impl Answer {
+    /// An answer of `body` in words and `fields` for a program; `note`
+    /// heads it when it carries the author's material.
+    fn new(note: Option<&str>, body: &str, fields: Json) -> Answer {
+        let body = bounded(body);
+        let mut json = tidy(fields);
+        if let Some(object) = json.as_object_mut() {
+            if let Some(note) = note {
+                object.insert("data_note".to_string(), json!(note));
+            }
+            object.insert("text".to_string(), json!(body));
+        }
+        let text = match note {
+            Some(note) => format!("{note}\n{body}"),
+            None => body,
+        };
+        Answer {
+            json,
+            text,
+            found: false,
+        }
+    }
+
+    /// An answer that carries the author's material.
+    fn data(body: &str, fields: Json) -> Answer {
+        Answer::new(Some(read::DATA), body, fields)
+    }
+
+    /// An answer of storypnt's own words only.
+    fn plain(body: &str, fields: Json) -> Answer {
+        Answer::new(None, body, fields)
+    }
 }
 
-/// Run the tool called `name`, as `call` does, keeping what it found.
-pub fn run(agent: &mut Agent, name: &str, args: &Json) -> Option<Result<Outcome, String>> {
-    if name == "check" {
-        return Some(check(agent, args).map(|(text, found)| Outcome {
-            text: bounded(&text),
-            found,
-        }));
+/// `value` without the fields that hold nothing, at every depth.
+fn tidy(value: Json) -> Json {
+    match value {
+        Json::Object(object) => Json::Object(
+            object
+                .into_iter()
+                .map(|(key, value)| (key, tidy(value)))
+                .filter(|(_, value)| !is_empty(value))
+                .collect(),
+        ),
+        Json::Array(items) => Json::Array(items.into_iter().map(tidy).collect()),
+        other => other,
     }
-    let outcome = match name {
+}
+
+fn is_empty(value: &Json) -> bool {
+    match value {
+        Json::Null => true,
+        Json::String(text) => text.is_empty(),
+        Json::Array(items) => items.is_empty(),
+        Json::Object(object) => object.is_empty(),
+        _ => false,
+    }
+}
+
+/// Run the tool called `name` for the model in the Run view, which reads
+/// the answer in words; `None` if there is no such tool.
+pub fn call(agent: &mut Agent, name: &str, args: &Json) -> Option<Result<String, String>> {
+    run(agent, name, args).map(|answer| answer.map(|answer| answer.text))
+}
+
+/// Run the tool called `name`: `None` if there is none. Its arguments are
+/// checked against its schema first, and anything the schema does not
+/// allow is refused, never bent to fit. (AGENT-010)
+pub fn run(agent: &mut Agent, name: &str, args: &Json) -> Option<Result<Answer, String>> {
+    let tool = manifest().into_iter().find(|tool| tool["name"] == name)?;
+    if let Err(error) = allowed(&tool, args) {
+        return Some(Err(error));
+    }
+    Some(match name {
         "outline" => outline(agent, args),
         "kinds" => kinds(agent, args),
         "list" => list(agent, args),
@@ -199,52 +271,165 @@ pub fn run(agent: &mut Agent, name: &str, args: &Json) -> Option<Result<Outcome,
         "prose" => prose(agent, args),
         "versions" => versions(agent, args),
         "authorship" => authorship(agent, args),
+        "check" => check(agent, args),
         "propose" => propose(agent, args),
         "save_prose" => save_prose(agent, args),
         _ => return None,
-    };
-    Some(outcome.map(|text| Outcome {
-        text: bounded(&text),
-        found: false,
-    }))
+    })
+}
+
+/// Whether `args` are what the tool's schema allows: no argument it does
+/// not name, each of its type and within its bounds, and every one it
+/// needs.
+fn allowed(tool: &Json, args: &Json) -> Result<(), String> {
+    let name = tool["name"].as_str().unwrap_or_default();
+    let schema = &tool["inputSchema"];
+    let given = args.as_object().ok_or("a tool's arguments are an object")?;
+    let properties = schema["properties"].as_object().cloned().unwrap_or_default();
+    for (key, value) in given {
+        let Some(property) = properties.get(key) else {
+            let known: Vec<&str> = properties.keys().map(String::as_str).collect();
+            return Err(if known.is_empty() {
+                format!("{name} takes no arguments, and not {key}")
+            } else {
+                format!("{name} takes no argument {key}: it takes {}", known.join(", "))
+            });
+        };
+        if value.is_null() {
+            continue;
+        }
+        match property["type"].as_str() {
+            Some("string") if !value.is_string() => return Err(format!("{key} is text")),
+            Some("boolean") if !value.is_boolean() => return Err(format!("{key} is true or false")),
+            Some("array") if !value.is_array() => return Err(format!("{key} is a list")),
+            Some("integer") => {
+                let number = value.as_u64().ok_or_else(|| format!("{key} is a whole number"))?;
+                let low = property["minimum"].as_u64().unwrap_or(0);
+                let high = property["maximum"].as_u64().unwrap_or(u64::MAX);
+                if number < low || number > high {
+                    return Err(format!("{key} is from {low} to {high}, not {number}"));
+                }
+            }
+            _ => {}
+        }
+        if let (Some(choices), Some(text)) = (property["enum"].as_array(), value.as_str())
+            && !choices.iter().any(|choice| choice == text)
+        {
+            let words: Vec<&str> = choices.iter().filter_map(Json::as_str).collect();
+            return Err(format!("{key} is {}, not {text}", words.join(" or ")));
+        }
+        if let (Some(least), Some(items)) = (property["minItems"].as_u64(), value.as_array())
+            && (items.len() as u64) < least
+        {
+            return Err(format!("{key} needs at least {least}"));
+        }
+    }
+    for key in schema["required"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Json::as_str)
+    {
+        if given.get(key).is_none_or(Json::is_null) {
+            return Err(format!("say {key}"));
+        }
+    }
+    Ok(())
 }
 
 // ---- reading ----
 
-fn outline(agent: &mut Agent, args: &Json) -> Result<String, String> {
-    let page = Page::from(args, 80, 300)?;
+fn outline(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
+    let page = Page::from(args, 80)?;
     let world = agent.world()?;
     let scenes = agent.scene_lines()?;
-    let lines = read::outline_lines(&world, &scenes);
+    let (from, to) = page.range(scenes.len());
+    let shown = &scenes[from..to];
     let mut text = read::story_head(&world, &scenes);
-    text.push_str(&page.show(&lines, "scenes"));
-    Ok(text)
+    text.push_str(&read::outline_lines(&world, shown, from).join("\n"));
+    text.push_str(&page.more(scenes.len(), "scenes"));
+    let items: Vec<Json> = shown
+        .iter()
+        .enumerate()
+        .filter_map(|(n, line)| {
+            let id = line.slot.id()?;
+            Some(json!({
+                "scene": id.as_str(),
+                "position": from + n + 1,
+                "chapter": line.slot.chapter.as_ref().map(Id::as_str),
+                "words": line.version.as_ref().map(|version| version.words),
+                "version": line.version.as_ref().map(|version| version.number),
+                "writer": line.version.as_ref().map(read::writer),
+                "stale": line.stale.first().map(|change| change.summary()),
+                "unwritten": line.unwritten.as_ref().map(|unwritten| unwritten.described()),
+            }))
+        })
+        .collect();
+    let written = scenes.iter().filter(|line| line.version.is_some()).count();
+    let stale = scenes.iter().filter(|line| !line.stale.is_empty()).count();
+    let words: i64 = scenes
+        .iter()
+        .filter_map(|line| line.version.as_ref())
+        .map(|v| v.words)
+        .sum();
+    Ok(Answer::data(
+        &text,
+        json!({
+            "story": world.story().map(|story| story.id.as_str().to_string()),
+            "chapters": crate::plot::chapters(&world).len(),
+            "scenes": scenes.len(),
+            "written": written,
+            "stale": stale,
+            "words": words,
+            "items": items,
+            "next_cursor": page.next(scenes.len()),
+        }),
+    ))
 }
 
-fn kinds(agent: &mut Agent, args: &Json) -> Result<String, String> {
+fn kinds(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
     let world = agent.world()?;
     match optional(args, "kind")? {
-        Some(kind) => Ok(read::kind_in_full(&world, read::find_kind(&world, kind)?)),
-        None => Ok(read::kinds_in_short(&world)),
+        Some(kind) => {
+            let kind = read::find_kind(&world, kind)?;
+            Ok(Answer::data(
+                &read::kind_in_full(&world, kind),
+                json!({ "kind": kind.key }),
+            ))
+        }
+        None => {
+            let keys: Vec<&str> = world.kinds().iter().map(|kind| kind.key.as_str()).collect();
+            Ok(Answer::data(&read::kinds_in_short(&world), json!({ "kinds": keys })))
+        }
     }
 }
 
-fn list(agent: &mut Agent, args: &Json) -> Result<String, String> {
-    let page = Page::from(args, 50, 200)?;
+fn list(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
+    let page = Page::from(args, 50)?;
     let world = agent.world()?;
     let kind = match optional(args, "kind")? {
         Some(kind) => Some(read::find_kind(&world, kind)?),
         None => None,
     };
     let query = optional(args, "query")?.unwrap_or("");
-    let lines = read::object_lines(&world, kind, query);
-    if lines.is_empty() {
-        return Ok("Nothing in the story matches.".to_string());
+    let found = read::objects(&world, kind, query);
+    if found.is_empty() {
+        return Ok(Answer::plain("Nothing in the story matches.", json!({})));
     }
-    Ok(format!("{}\n{}", read::DATA, page.show(&lines, "objects")))
+    let (from, to) = page.range(found.len());
+    let lines: Vec<String> = found[from..to].iter().map(|id| read::object_line(&world, id)).collect();
+    let items: Vec<Json> = found[from..to]
+        .iter()
+        .map(|id| json!({ "id": id.as_str(), "kind": world.kind_of(id).map(|kind| kind.key.as_str()) }))
+        .collect();
+    let text = format!("{}{}", lines.join("\n"), page.more(found.len(), "objects"));
+    Ok(Answer::data(
+        &text,
+        json!({ "items": items, "count": found.len(), "next_cursor": page.next(found.len()) }),
+    ))
 }
 
-fn read_one(agent: &mut Agent, args: &Json) -> Result<String, String> {
+fn read_one(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
     let world = agent.world()?;
     let object = read::find(&world, required(args, "object")?)?;
     let at = match optional(args, "at")? {
@@ -257,56 +442,86 @@ fn read_one(agent: &mut Agent, args: &Json) -> Result<String, String> {
         }
         None => None,
     };
-    Ok(format!(
-        "{}\n{}",
-        read::DATA,
-        read::object(&world, &object, at.as_ref())
+    Ok(Answer::data(
+        &read::object(&world, &object, at.as_ref()),
+        json!({
+            "id": object.as_str(),
+            "kind": world.kind_of(&object).map(|kind| kind.key.as_str()),
+            "at": at.as_ref().map(Id::as_str),
+        }),
     ))
 }
 
-fn events(agent: &mut Agent, args: &Json) -> Result<String, String> {
-    let page = Page::from(args, 50, 200)?;
-    let story_time = match optional(args, "order")? {
-        None | Some("book") => false,
-        Some("story") => true,
-        Some(other) => return Err(format!("order is book or story, not {other}")),
-    };
+fn events(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
+    let page = Page::from(args, 50)?;
+    let story_time = optional(args, "order")? == Some("story");
     let world = agent.world()?;
-    let lines = read::event_lines(&world, story_time);
-    if lines.is_empty() {
-        return Ok("The story has no events yet.".to_string());
+    let order = read::event_order(&world, story_time);
+    if order.is_empty() {
+        return Ok(Answer::plain("The story has no events yet.", json!({})));
     }
-    let order = if story_time {
+    let (from, to) = page.range(order.len());
+    let lines = read::event_lines(&world, &order[from..to], from);
+    let heading = if story_time {
         "Events in story time, earliest first."
     } else {
         "Events in the order the book tells them."
     };
-    Ok(format!("{}\n{order}\n{}", read::DATA, page.show(&lines, "events")))
+    let items: Vec<Json> = order[from..to]
+        .iter()
+        .enumerate()
+        .map(|(n, event)| {
+            json!({
+                "event": event.as_str(),
+                "position": from + n + 1,
+                "chapter": world.reference(event, "chapter").map(|chapter| chapter.as_str().to_string()),
+            })
+        })
+        .collect();
+    let text = format!("{heading}\n{}{}", lines.join("\n"), page.more(order.len(), "events"));
+    Ok(Answer::data(
+        &text,
+        json!({
+            "order": if story_time { "story" } else { "book" },
+            "items": items,
+            "count": order.len(),
+            "next_cursor": page.next(order.len()),
+        }),
+    ))
 }
 
-fn brief(agent: &mut Agent, args: &Json) -> Result<String, String> {
+fn brief(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
     let world = agent.world()?;
     let target = read::find(&world, required(args, "scene")?)?;
     let brief = agent
         .brief(&target)?
         .ok_or_else(|| format!("{} is not a scene in the book", world.name(&target)))?;
-    let prose = match agent.prose(&target)? {
-        Some((version, _)) => format!(
+    let current = agent.prose(&target)?.map(|(version, _)| version);
+    let prose = match &current {
+        Some(version) => format!(
             "Its current prose is version {}, {} words, by {}.",
             version.number,
             version.words,
-            read::writer(&version)
+            read::writer(version)
         ),
         None => "It has no prose yet.".to_string(),
     };
-    Ok(format!("{}\n{}\n{prose}", read::BRIEF, brief.text()))
+    Ok(Answer::new(
+        Some(read::BRIEF),
+        &format!("{}\n{prose}", brief.text()),
+        json!({
+            "scene": target.as_str(),
+            "version": current.as_ref().map(|version| version.number),
+            "words": current.as_ref().map(|version| version.words),
+            "writer": current.as_ref().map(read::writer),
+        }),
+    ))
 }
 
-/// The checks' findings, for the book or one scene, and whether there were
-/// any. (AGENT-002, CHECK-006)
-fn check(agent: &mut Agent, args: &Json) -> Result<(String, bool), String> {
+/// The checks' findings, for the book or one scene. (AGENT-002, CHECK-006)
+fn check(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
     let world = agent.world()?;
-    let (head, findings, readings) = match optional(args, "scene")? {
+    let (head, findings, readings, scene, counts) = match optional(args, "scene")? {
         Some(scene) => {
             let target = read::find(&world, scene)?;
             let findings = agent
@@ -316,6 +531,8 @@ fn check(agent: &mut Agent, args: &Json) -> Result<(String, bool), String> {
                 format!("Checked {} and the plan where it touches it.", world.name(&target)),
                 findings,
                 agent.model_reading(&target)?.into_iter().collect::<Vec<_>>(),
+                Some(target),
+                None,
             )
         }
         None => {
@@ -324,68 +541,89 @@ fn check(agent: &mut Agent, args: &Json) -> Result<(String, bool), String> {
                 "Checked the plan, and the prose of {} of the book's {} scenes.",
                 checked.drafted, checked.scenes
             );
-            (head, checked.findings, checked.readings)
+            let counts = (checked.drafted, checked.scenes);
+            (head, checked.findings, checked.readings, None, Some(counts))
         }
     };
-    let mut text = format!("{}\n{head}\n\n{}", read::DATA, crate::check::report(&world, &findings));
+    let mut text = format!("{head}\n\n{}", crate::check::report(&world, &findings));
     // A model's reading is shown, but only the rules decide what was
     // found: a script stops on rules, not on a judgement.
     if !readings.is_empty() {
         text.push('\n');
         text.push_str(&crate::check::readings_report(&world, &readings));
     }
-    Ok((text, !findings.is_empty()))
+    let items: Vec<Json> = findings
+        .iter()
+        .map(|finding| {
+            json!({
+                "check": finding.check.label(),
+                "scene": finding.scene.map(|n| n + 1),
+                "about": finding.about.iter().map(Id::as_str).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    let mut answer = Answer::data(
+        &text,
+        json!({
+            "scene": scene.as_ref().map(Id::as_str),
+            "drafted": counts.map(|(drafted, _)| drafted),
+            "scenes": counts.map(|(_, scenes)| scenes),
+            "findings": findings.len(),
+            "readings": readings.len(),
+            "items": items,
+        }),
+    );
+    answer.found = !findings.is_empty();
+    Ok(answer)
 }
 
-/// A scene's prose versions. (AGENT-013)
-fn versions(agent: &mut Agent, args: &Json) -> Result<String, String> {
-    let world = agent.world()?;
-    let target = read::find(&world, required(args, "scene")?)?;
-    let scene = read::scene_of(&world, &target).ok_or_else(|| format!("{} has no prose yet", world.name(&target)))?;
-    let versions = agent.scene_versions(&scene)?;
-    Ok(read::version_list(&world, &scene, &versions))
-}
-
-/// Who wrote the book or a scene. It carries no prose. (SAFE-009, AGENT-013)
-fn authorship(agent: &mut Agent, args: &Json) -> Result<String, String> {
-    match optional(args, "scene")? {
-        None => Ok(crate::authorship::report(&agent.authorship()?)),
-        Some(scene) => {
-            let world = agent.world()?;
-            let target = read::find(&world, scene)?;
-            let scene = read::scene_of(&world, &target).unwrap_or(target);
-            agent
-                .scene_authorship(&scene)?
-                .map(|scene| crate::authorship::scene_report(&scene))
-                .ok_or_else(|| format!("{} is not a scene in the book", world.name(&scene)))
-        }
-    }
-}
-
-fn prose(agent: &mut Agent, args: &Json) -> Result<String, String> {
-    let page = Page::from(args, 10, 50)?;
+fn prose(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
+    let page = Page::from(args, 10)?;
     let world = agent.world()?;
     match (optional(args, "scene")?, optional(args, "chapter")?) {
         (Some(_), Some(_)) => Err("give a scene or a chapter, not both".to_string()),
         (None, None) => Err("give a scene or a chapter".to_string()),
         (None, Some(chapter)) => {
+            if args.get("version").is_some_and(|version| !version.is_null()) {
+                return Err("version is for one scene, not a chapter".to_string());
+            }
             let chapter = read::find(&world, chapter)?;
             if !world.is_kind(&chapter, "chapter") {
                 return Err(format!("{} is not a chapter", world.name(&chapter)));
             }
+            let lines: Vec<_> = agent
+                .scene_lines()?
+                .into_iter()
+                .filter(|line| line.slot.chapter.as_ref() == Some(&chapter) && line.slot.id().is_some())
+                .collect();
+            if lines.is_empty() {
+                return Ok(Answer::plain(
+                    &format!("{} has no scenes yet.", world.name(&chapter)),
+                    json!({ "chapter": chapter.as_str() }),
+                ));
+            }
+            let (from, to) = page.range(lines.len());
             let mut parts = Vec::new();
-            for line in agent.scene_lines()? {
-                if line.slot.chapter.as_ref() != Some(&chapter) {
-                    continue;
-                }
-                let Some(id) = line.slot.id().cloned() else { continue };
-                let text = agent.prose(&id)?.map(|(_, text)| text);
-                parts.push(read::scene_prose(&world, &line, text.as_deref()));
+            let mut items = Vec::new();
+            for line in &lines[from..to] {
+                let Some(id) = line.slot.id() else { continue };
+                let text = agent.prose(id)?.map(|(_, text)| text);
+                parts.push(read::scene_prose(&world, line, text.as_deref()));
+                items.push(json!({
+                    "scene": id.as_str(),
+                    "version": line.version.as_ref().map(|version| version.number),
+                    "words": line.version.as_ref().map(|version| version.words),
+                }));
             }
-            if parts.is_empty() {
-                return Ok(format!("{} has no scenes yet.", world.name(&chapter)));
-            }
-            Ok(format!("{}\n{}", read::DATA, page.show(&parts, "scenes")))
+            let text = format!("{}{}", parts.join("\n"), page.more(lines.len(), "scenes"));
+            Ok(Answer::data(
+                &text,
+                json!({
+                    "chapter": chapter.as_str(),
+                    "items": items,
+                    "next_cursor": page.next(lines.len()),
+                }),
+            ))
         }
         (Some(scene), None) => {
             let target = read::find(&world, scene)?;
@@ -402,39 +640,113 @@ fn prose(agent: &mut Agent, args: &Json) -> Result<String, String> {
                         .iter()
                         .find(|version| version.id == current.id)
                         .ok_or("the current version was not found")?,
-                    None => return Ok(format!("{} has no prose yet.", world.name(&scene))),
+                    None => {
+                        return Ok(Answer::plain(
+                            &format!("{} has no prose yet.", world.name(&scene)),
+                            json!({ "scene": scene.as_str() }),
+                        ));
+                    }
                 },
             };
             let text = agent.version_text(&chosen.id)?.unwrap_or_default();
-            Ok(format!(
-                "{}\n## {}, version {} by {}, {} words\n\n{text}",
-                read::DATA,
-                world.name(&scene),
-                chosen.number,
-                read::writer(chosen),
-                chosen.words
+            Ok(Answer::data(
+                &format!(
+                    "## {}, version {} by {}, {} words\n\n{text}",
+                    world.name(&scene),
+                    chosen.number,
+                    read::writer(chosen),
+                    chosen.words
+                ),
+                json!({
+                    "scene": scene.as_str(),
+                    "version": chosen.number,
+                    "version_id": chosen.id.as_str(),
+                    "writer": read::writer(chosen),
+                    "words": chosen.words,
+                }),
             ))
+        }
+    }
+}
+
+/// A scene's prose versions. (AGENT-013)
+fn versions(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
+    let world = agent.world()?;
+    let target = read::find(&world, required(args, "scene")?)?;
+    let scene = read::scene_of(&world, &target).ok_or_else(|| format!("{} has no prose yet", world.name(&target)))?;
+    let versions = agent.scene_versions(&scene)?;
+    let current = world.text(&scene, "current");
+    let done = world.flag(&scene, "final");
+    let items: Vec<Json> = versions
+        .iter()
+        .map(|version| {
+            let is_current = current == Some(version.id.as_str());
+            json!({
+                "id": version.id.as_str(),
+                "number": version.number,
+                "writer": read::writer(version),
+                "words": version.words,
+                "state": (version.state_version > 0).then_some(version.state_version),
+                "current": is_current.then_some(true),
+                "final": (is_current && done).then_some(true),
+            })
+        })
+        .collect();
+    Ok(Answer::data(
+        &read::version_list(&world, &scene, &versions),
+        json!({ "scene": scene.as_str(), "items": items }),
+    ))
+}
+
+/// Who wrote the book or a scene. It carries no prose. (SAFE-009, AGENT-013)
+fn authorship(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
+    match optional(args, "scene")? {
+        None => Ok(Answer::data(
+            &crate::authorship::report(&agent.authorship()?),
+            json!({}),
+        )),
+        Some(scene) => {
+            let world = agent.world()?;
+            let target = read::find(&world, scene)?;
+            let scene = read::scene_of(&world, &target).unwrap_or(target);
+            let report = agent
+                .scene_authorship(&scene)?
+                .map(|found| crate::authorship::scene_report(&found))
+                .ok_or_else(|| format!("{} is not a scene in the book", world.name(&scene)))?;
+            Ok(Answer::data(&report, json!({ "scene": scene.as_str() })))
         }
     }
 }
 
 // ---- asking for changes ----
 
-fn propose(agent: &mut Agent, args: &Json) -> Result<String, String> {
+fn propose(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
     let changes = args
         .get("changes")
         .and_then(Json::as_array)
         .ok_or("changes is a list of changes")?;
     let asked = asked_from_json(changes)?;
     let proposed = agent.propose(&asked)?;
-    Ok(format!("{}{}", proposal_text(&proposed), branch_note(agent)))
+    let branched = agent.take_branch_notice();
+    let text = format!("{}{}", proposal_text(&proposed), branch_note(branched));
+    Ok(Answer::plain(
+        &text,
+        json!({
+            "changed": {
+                "applied": proposed.applied,
+                "waiting": !proposed.applied,
+                "changes": proposed.lines.len(),
+                "branched": branched,
+            },
+        }),
+    ))
 }
 
 /// What an agent is told when its change started a new branch of the
 /// history, because the author had just undone something: nothing is
 /// lost, but the author's redo no longer reaches it. (D-033)
-fn branch_note(agent: &mut Agent) -> String {
-    match agent.take_branch_notice() {
+fn branch_note(branched: Option<usize>) -> String {
+    match branched {
         None => String::new(),
         Some(1) => "\nThe author had just undone a change: this one starts a new branch of the story's \
                     history, and the undone change is kept on the branch it left, where the author can \
@@ -467,12 +779,15 @@ fn proposal_text(proposed: &Proposed) -> String {
     text
 }
 
-fn save_prose(agent: &mut Agent, args: &Json) -> Result<String, String> {
+fn save_prose(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
     let world = agent.world()?;
     let target = read::find(&world, required(args, "scene")?)?;
     let text = required(args, "text")?;
     let Some(saved) = agent.save_prose(&target, text)? else {
-        return Ok("The current version already reads exactly so: nothing new was kept.".to_string());
+        return Ok(Answer::plain(
+            "The current version already reads exactly so: nothing new was kept.",
+            json!({ "changed": { "kept": false } }),
+        ));
     };
     let world = agent.world()?;
     let version = &saved.version;
@@ -488,7 +803,22 @@ fn save_prose(agent: &mut Agent, args: &Json) -> Result<String, String> {
             version.number, version.words
         )
     };
-    Ok(format!("{kept}{}", branch_note(agent)))
+    let branched = agent.take_branch_notice();
+    Ok(Answer::plain(
+        &format!("{kept}{}", branch_note(branched)),
+        json!({
+            "changed": {
+                "kept": true,
+                "scene": version.scene.as_str(),
+                "version": version.number,
+                "version_id": version.id.as_str(),
+                "words": version.words,
+                "current": saved.current,
+                "waiting": !saved.current,
+                "branched": branched,
+            },
+        }),
+    ))
 }
 
 // ---- arguments ----
@@ -517,36 +847,46 @@ fn whole(args: &Json, key: &str) -> Result<Option<u64>, String> {
 }
 
 /// Which part of a long list to give: from where the last page ended.
+/// The schema bounds the limit, so it is taken as given.
 struct Page {
     from: usize,
     limit: usize,
 }
 
 impl Page {
-    fn from(args: &Json, default: usize, most: usize) -> Result<Page, String> {
+    fn from(args: &Json, default: usize) -> Result<Page, String> {
         let from = match optional(args, "cursor")? {
             Some(cursor) => cursor
                 .parse()
                 .map_err(|_| "that cursor is not one storypnt gave".to_string())?,
             None => 0,
         };
-        let limit = whole(args, "limit")?.map_or(default, |limit| (limit as usize).clamp(1, most));
+        let limit = whole(args, "limit")?.map_or(default, |limit| limit as usize);
         Ok(Page { from, limit })
     }
 
-    /// This page of `items`, one to a line, and where the next starts.
-    fn show(&self, items: &[String], what: &str) -> String {
-        let from = self.from.min(items.len());
-        let to = (from + self.limit).min(items.len());
-        let mut text = items[from..to].join("\n");
-        if to < items.len() {
-            text.push_str(&format!(
-                "\n({what} {}–{to} of {}; for more, call again with cursor \"{to}\")",
-                from + 1,
-                items.len()
-            ));
+    /// Where this page starts and ends in a list of `count`.
+    fn range(&self, count: usize) -> (usize, usize) {
+        let from = self.from.min(count);
+        (from, (from + self.limit).min(count))
+    }
+
+    /// The cursor for the page after this one, if there is one.
+    fn next(&self, count: usize) -> Option<String> {
+        let (_, to) = self.range(count);
+        (to < count).then(|| to.to_string())
+    }
+
+    /// What a person is told at the end of a page with more after it.
+    fn more(&self, count: usize, what: &str) -> String {
+        let (from, to) = self.range(count);
+        match self.next(count) {
+            Some(next) => format!(
+                "\n({what} {}–{to} of {count}; for more, call again with cursor \"{next}\")",
+                from + 1
+            ),
+            None => String::new(),
         }
-        text
     }
 }
 
@@ -572,15 +912,17 @@ mod tests {
 
     #[test]
     fn a_page_says_where_the_next_begins() {
-        let items: Vec<String> = (1..=5).map(|n| n.to_string()).collect();
-        let page = Page::from(&json!({ "limit": 2 }), 10, 50).unwrap();
+        let page = Page::from(&json!({ "limit": 2 }), 10).unwrap();
+        assert_eq!(page.range(5), (0, 2));
+        assert_eq!(page.next(5).as_deref(), Some("2"));
         assert_eq!(
-            page.show(&items, "items"),
-            "1\n2\n(items 1–2 of 5; for more, call again with cursor \"2\")"
+            page.more(5, "items"),
+            "\n(items 1–2 of 5; for more, call again with cursor \"2\")"
         );
-        let page = Page::from(&json!({ "limit": 2, "cursor": "4" }), 10, 50).unwrap();
-        assert_eq!(page.show(&items, "items"), "5");
-        assert!(Page::from(&json!({ "cursor": "x" }), 10, 50).is_err());
+        let page = Page::from(&json!({ "limit": 2, "cursor": "4" }), 10).unwrap();
+        assert_eq!((page.range(5), page.next(5)), ((4, 5), None));
+        assert_eq!(page.more(5, "items"), "");
+        assert!(Page::from(&json!({ "cursor": "x" }), 10).is_err());
     }
 
     #[test]

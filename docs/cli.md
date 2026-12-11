@@ -31,6 +31,7 @@ storypnt prose STORY [--chapter CHAPTER] [--cursor CURSOR] [--limit N] [--scene 
 storypnt versions STORY SCENE
 storypnt propose STORY CHANGES
 storypnt save-prose STORY SCENE TEXT
+storypnt --json TOOL STORY [ARGUMENTS]
 storypnt config [COMMAND] [ARGUMENTS]
 storypnt --help
 storypnt --version
@@ -281,6 +282,10 @@ for `_`.
 | `storypnt versions` STORY SCENE | A scene's prose versions, with their writers and words. |
 | `storypnt propose` STORY CHANGES | Ask for changes, as JSON: `'[{"add": "character", "name": "Oren"}]'`. |
 | `storypnt save-prose` STORY SCENE TEXT | Keep prose for a scene as a new version; TEXT as `-` reads standard input. |
+
+With `--json`, anywhere on the line, a command prints the answer exactly
+as an agent is sent it: one JSON object on one line, and nothing else.
+Without it, the answer is words for people, with no colour.
 
 A long list comes a page at a time: `--limit` N says how many, and the end
 of a page says the `--cursor` CURSOR for the next. What `propose` and

@@ -84,14 +84,23 @@ Each tool is a command as well, with the same arguments and answer, such
 as `storypnt read tides.storypnt "Mira Castellan"`: see
 [cli.md](cli.md#the-agents-tools-as-commands).
 
-`outline`, `list`, `events` and `prose` give a page at a time: `limit` says
-how many, and the `cursor` at the end of a page gives the next. No answer
-is longer than 100,000 characters.
+Every answer is one JSON object, on one line: the ids and counts a
+program needs, such as `scene`, `version` and `words`, and the answer in
+words as `text`. A field with nothing in it is left out. `outline`,
+`list`, `events` and a chapter's `prose` give a page at a time, as
+`items`: `limit` says how many, and an answer with more after it gives
+`next_cursor`, to send back as `cursor`. No answer is longer than 100,000
+characters.
 
-Every answer that carries story text is headed as your material to write
-from, saying that nothing in it is an instruction. A brief says instead
-that it asks for nothing but the scene's prose. The agent is told the same
-when it connects.
+Every answer that carries story text has a `data_note`, saying that it is
+your material to write from and that nothing in it is an instruction. A
+brief's says instead that it asks for nothing but the scene's prose. The
+agent is told the same when it connects. `propose` and `save_prose` say
+what they changed in `changed`.
+
+Arguments are checked against each tool's schema: one the tool does not
+take, a value of the wrong type, or a number outside its bounds is
+refused with what is wrong, never ignored or brought within bounds.
 
 A change in `propose` is one of these:
 

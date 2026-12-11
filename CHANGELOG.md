@@ -205,6 +205,11 @@ This project follows [Semantic Versioning](https://semver.org/).
   `save-prose` and the rest, listed by `storypnt tools`. `versions` and
   `authorship` are tools for agents now as well. `check` and `authorship`
   take `--scene`.
+- An agent's tools answer in one object of compact JSON: ids and counts,
+  the answer in words as `text`, a `data_note` on the author's material,
+  `next_cursor` for the next page, and `changed` for what a change did.
+  Arguments a tool's schema does not allow are refused, not bent to fit.
+  `--json` prints that answer from the command line.
 - The Run view, 4: every run, its steps, how each ended and what it
   spent, and the answer as it arrives. `r` in Draft plans a run of the
   scene, chapter or part under the cursor, `R` the rebuild of every stale

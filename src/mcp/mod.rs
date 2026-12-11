@@ -217,9 +217,9 @@ impl Server {
                 if !arguments.is_object() {
                     return Err((INVALID_PARAMS, "a tool's arguments are an object".to_string()));
                 }
-                let outcome = tools::call(&mut self.agent, name, &arguments)
+                let outcome = tools::run(&mut self.agent, name, &arguments)
                     .ok_or_else(|| (INVALID_PARAMS, format!("storypnt has no tool called {name}")))?;
-                Ok(tool_result(outcome))
+                Ok(tool_result(outcome.map(|answer| answer.json)))
             }
             "prompts/list" => {
                 no_cursor(params)?;
@@ -255,11 +255,12 @@ fn server_info() -> Json {
     json!({ "name": "storypnt", "version": env!("CARGO_PKG_VERSION") })
 }
 
-/// A tool's answer: its text, or what went wrong, which the agent reads
-/// and can act on. (A failure here is not a failure of the protocol.)
-fn tool_result(outcome: Result<String, String>) -> Json {
+/// A tool's answer, its JSON on one line in a single text block, or what
+/// went wrong, which the agent reads and can act on. (A failure here is
+/// not a failure of the protocol.) (AGENT-010)
+fn tool_result(outcome: Result<Json, String>) -> Json {
     let (text, failed) = match outcome {
-        Ok(text) => (text, false),
+        Ok(answer) => (answer.to_string(), false),
         Err(error) => (error, true),
     };
     json!({

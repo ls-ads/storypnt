@@ -24,6 +24,8 @@ pub struct Call {
     pub story: PathBuf,
     /// The arguments, as an agent would send them.
     pub args: Json,
+    /// Print the answer as an agent is sent it, with `--json`.
+    pub json: bool,
 }
 
 /// The command for a tool: its name with `-` for `_`.
@@ -174,6 +176,7 @@ pub fn parse(command: &str, args: &[OsString]) -> Option<Call> {
         tool: tool["name"].as_str()?.to_string(),
         story: story?,
         args: Json::Object(given),
+        json: false,
     })
 }
 
@@ -198,6 +201,9 @@ fn typed(value: &str, property: &Json) -> Option<Json> {
 /// the note an agent is given, that the story is data, is left off. Says
 /// whether `check` found anything, so the command can exit as a script
 /// expects.
+///
+/// With `--json`, it prints the answer exactly as an agent is sent it
+/// over MCP, and nothing else. (CLI-008)
 pub fn run(call: &Call, input: &mut dyn std::io::Read, out: &mut dyn std::io::Write) -> Result<bool, String> {
     let mut args = call.args.clone();
     if args["text"] == "-" {
@@ -212,10 +218,14 @@ pub fn run(call: &Call, input: &mut dyn std::io::Read, out: &mut dyn std::io::Wr
     let outcome =
         toolbox::run(&mut agent, &call.tool, &args).ok_or_else(|| format!("there is no tool {}", call.tool))?;
     agent.close()?;
-    let outcome = outcome?;
-    let text = toolbox::for_people(&outcome.text);
-    writeln!(out, "{}", text.trim_end()).map_err(|error| format!("cannot write to the terminal: {error}"))?;
-    Ok(outcome.found)
+    let answer = outcome?;
+    let shown = if call.json {
+        answer.json.to_string()
+    } else {
+        toolbox::for_people(&answer.text).trim_end().to_string()
+    };
+    writeln!(out, "{shown}").map_err(|error| format!("cannot write to the terminal: {error}"))?;
+    Ok(answer.found)
 }
 
 #[cfg(test)]
