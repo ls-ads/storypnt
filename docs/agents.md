@@ -96,8 +96,11 @@ A change in `propose` is one of these:
 | `{"delete": OBJECT}` | Delete an object. |
 
 An object is a name, an id, or `#N` for what change N of the same list
-adds. A value is typed as you would type it: a choice by its words,
-objects by name with commas between, a dial as a number.
+adds, counting from `#1`. Where two things share a name, put the kind
+in front, as `place:Ironhold`, or give the id; a name that means more
+than one thing is refused with the kind and id of each. A value is typed
+as you would type it: a choice by its words, objects by name with commas
+between, a dial as a number.
 
 ```json
 {

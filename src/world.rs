@@ -379,6 +379,49 @@ impl World {
         found
     }
 
+    /// A name that starts with a kind and a colon, as `place:Ironhold`, split
+    /// into the kind and the rest, so two things of one name and different
+    /// kinds can be told apart where a name is written. `None` when the part
+    /// before the colon is no kind's key or label: a name may hold a colon.
+    pub fn kind_named_in<'t>(&self, text: &'t str) -> Option<(&Kind, &'t str)> {
+        let (kind, rest) = text.trim().split_once(':')?;
+        let kind = kind.trim();
+        let found = self
+            .kinds
+            .iter()
+            .find(|found| found.key.eq_ignore_ascii_case(kind) || found.label.eq_ignore_ascii_case(kind))?;
+        Some((found, rest.trim()))
+    }
+
+    /// The objects a name as written means: `called`, but a `kind:` in front
+    /// keeps to that kind. A name holding a colon that matches as a whole
+    /// still finds its object.
+    pub fn called_as(&self, text: &str) -> Vec<Id> {
+        if let Some((kind, name)) = self.kind_named_in(text) {
+            let of_kind: Vec<Id> = self
+                .called(name)
+                .into_iter()
+                .filter(|id| self.object(id).is_some_and(|object| object.kind == kind.id))
+                .collect();
+            if !of_kind.is_empty() {
+                return of_kind;
+            }
+        }
+        self.called(text)
+    }
+
+    /// Each of `ids` as its kind and id, for an error that asks which:
+    /// "place 3f2a, group 9c1d".
+    pub fn kinds_and_ids(&self, ids: &[Id]) -> String {
+        ids.iter()
+            .map(|id| {
+                let kind = self.kind_of(id).map_or("thing", |kind| kind.label.as_str());
+                format!("{kind} {}", id.as_str())
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
     /// Whether an object's name is in its own name field, rather than made
     /// from what it joins or tells.
     fn names_itself(&self, id: &Id) -> bool {

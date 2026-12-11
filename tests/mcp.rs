@@ -965,6 +965,35 @@ fn an_id_names_one_of_two_things_of_one_name_as_a_reference_value() {
     assert!(said.contains("chapter on The crowning: — → The Cinder-Crown"), "{said}");
 }
 
+/// A place and a group share a name. A change tells them apart by kind,
+/// `place:Ironhold`, both as what it changes and as a reference value whose
+/// field takes any kind; a bare name that means both says which there are.
+/// (AGENT-003)
+#[test]
+fn a_kind_before_a_name_tells_apart_two_things_of_one_name() {
+    let mut fixture = Fixture::new();
+    let place = kind(&mut fixture.story, "place");
+    let group = kind(&mut fixture.story, "group");
+    fixture.story.add_object(&place, "Ironhold").unwrap();
+    fixture.story.add_object(&group, "Ironhold").unwrap();
+    let said = fixture.read(
+        "propose",
+        json!({ "changes": [
+            { "set": "place:Ironhold", "field": "description", "value": "a fort of black stone" },
+            { "add": "arc", "name": "The siege" },
+            { "set": "#2", "field": "about", "value": "group:Ironhold" },
+        ] }),
+    );
+    assert!(!said.contains("more than one"), "{said}");
+    assert!(said.contains("about on The siege: — → Ironhold"), "{said}");
+    let refused = fixture.refused(
+        "propose",
+        json!({ "changes": [{ "set": "Ironhold", "field": "description", "value": "x" }] }),
+    );
+    assert!(refused.contains("kind:Ironhold"), "{refused}");
+    assert!(refused.contains("place ") && refused.contains("group "), "{refused}");
+}
+
 /// A large batch read over stdio, as a host sends it: 90 changes and about
 /// 100 KB on one line. Every change is read whole, and the proposal holds
 /// them all. (AGENT-003)

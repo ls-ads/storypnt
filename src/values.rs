@@ -185,23 +185,22 @@ fn named(world: &World, field: &Field, target: Option<&Id>, name: &str) -> Resul
         return Ok(by_id);
     }
     let found: Vec<Id> = world
-        .all()
-        .iter()
-        .filter(|object| target.is_none_or(|kind| object.kind == *kind))
-        .filter(|object| world.name(&object.id).eq_ignore_ascii_case(name))
-        .map(|object| object.id.clone())
+        .called_as(name)
+        .into_iter()
+        .filter(|id| {
+            world
+                .object(id)
+                .is_some_and(|object| target.is_none_or(|kind| object.kind == *kind))
+        })
         .collect();
     match found.as_slice() {
         [one] => Ok(one.clone()),
         [] => Err(format!("{}: nothing is called {name}", field.label)),
-        many => {
-            let ids: Vec<&str> = many.iter().map(Id::as_str).collect();
-            Err(format!(
-                "{}: more than one thing is called {name}; pick it from the list, or give its id: {}",
-                field.label,
-                ids.join(", ")
-            ))
-        }
+        many => Err(format!(
+            "{}: more than one thing is called {name}; pick it from the list, or give its id or its kind: {}",
+            field.label,
+            world.kinds_and_ids(many)
+        )),
     }
 }
 

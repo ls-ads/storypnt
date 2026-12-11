@@ -262,10 +262,13 @@ fn target(world: &World, added: &[Id], target: &Target) -> Result<Id, String> {
             if world.contains(&id) {
                 return Ok(id);
             }
-            match world.called(text).as_slice() {
+            match world.called_as(text).as_slice() {
                 [one] => Ok(one.clone()),
                 [] => Err(format!("nothing in the story is called {text}")),
-                _ => Err(format!("more than one thing is called {text}: give its id")),
+                many => Err(format!(
+                    "more than one thing is called {text}: give its id, or its kind as in kind:{text} ({})",
+                    world.kinds_and_ids(many)
+                )),
             }
         }
     }

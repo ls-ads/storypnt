@@ -315,6 +315,7 @@ const PLACES: &str = "PLACES";
 const THINGS: &str = "THINGS";
 const ARCS: &str = "ARCS";
 const SCENE: &str = "THIS SCENE";
+const MENTIONED: &str = "NAMED, BUT NOT IN THIS SCENE";
 
 /// The sections that read the same in every scene's brief: how to write,
 /// the story, its style and its world.
@@ -327,8 +328,8 @@ const BEFORE: &str = "BEFORE THIS SCENE";
 
 /// Every heading a brief can have, in the order they come.
 const HEADINGS: &[&str] = &[
-    HOW, STORY, STYLE, WORLD, PEOPLE, BETWEEN, GROUPS, PLACES, THINGS, ARCS, SCENE, HAPPENS, KNOWS, TECHNIQUES,
-    CONTENT, BEFORE,
+    HOW, STORY, STYLE, WORLD, SCENE, HAPPENS, CONTENT, KNOWS, TECHNIQUES, BEFORE, PEOPLE, BETWEEN, MENTIONED, GROUPS,
+    PLACES, THINGS, ARCS,
 ];
 
 /// How long sentences or paragraphs should run: a typical length and, if
@@ -545,18 +546,24 @@ impl<'a> Book<'a> {
             (STORY, self.story()),
             (STYLE, self.style()),
             (WORLD, self.lore()),
+            // After the part every scene shares, which comes first for the
+            // vendor's cache (MODEL-008), the scene itself: what happens,
+            // what may be shown, who knows what, and where the last one
+            // left off. The cards of who and what is in it follow, to be
+            // looked up as the prose needs them.
+            (SCENE, self.this_scene(&scene)),
+            (HAPPENS, self.happens(&scene)),
+            (CONTENT, self.content(&scene)),
+            (KNOWS, self.knows(&scene)),
+            (TECHNIQUES, self.techniques(&scene)),
+            (BEFORE, self.before(&scene, before)),
             (PEOPLE, self.people(&scene)),
             (BETWEEN, self.between(&scene)),
+            (MENTIONED, self.mentioned(&scene)),
             (GROUPS, self.groups(&scene)),
             (PLACES, self.places(&scene)),
             (THINGS, self.things(&scene)),
             (ARCS, self.arcs(&scene)),
-            (SCENE, self.this_scene(&scene)),
-            (HAPPENS, self.happens(&scene)),
-            (KNOWS, self.knows(&scene)),
-            (TECHNIQUES, self.techniques(&scene)),
-            (CONTENT, self.content(&scene)),
-            (BEFORE, self.before(&scene, before)),
         ];
         let sections = candidates
             .into_iter()
@@ -720,6 +727,9 @@ impl<'a> Book<'a> {
              to learn.",
             "Nobody knows a name before it has been given: people meeting for the first time do not \
              use each other's names.",
+            "The world, the people, places and things below are there to draw on where the scene \
+             needs them, and sparingly: they are not a list to work through, least of all in the \
+             opening lines.",
         ]
         .iter()
         .map(|line| line.to_string())
@@ -799,6 +809,83 @@ impl<'a> Book<'a> {
             }
             lines.push(heading);
             lines.extend(self.fields(person, Some(&standing), &[]));
+        }
+        lines
+    }
+
+    /// A short card for each character the scene's plan names who is not
+    /// in it: named in the scene's own fields or its events', or whose arc
+    /// one of its events is on. Enough to keep their age and looks right
+    /// when the prose speaks of them, and how they stand with the point of
+    /// view; the rest is on their sheet.
+    fn mentioned(&self, scene: &Scene) -> Vec<String> {
+        let world = self.world;
+        let mut texts: Vec<String> = Vec::new();
+        let mut named: Vec<Id> = Vec::new();
+        let planned = scene.slot.scene.iter().chain(scene.events.iter());
+        for object in planned {
+            texts.push(world.name(object).to_string());
+            if let Some(found) = world.object(object) {
+                texts.extend(
+                    found
+                        .each_value()
+                        .filter_map(|(_, _, value)| value.text().map(str::to_string)),
+                );
+            }
+        }
+        for event in &scene.events {
+            for arc in world.references(event, "arcs") {
+                if let Some(about) = world.reference(&arc, "about")
+                    && world.is_kind(&about, "character")
+                    && !named.contains(&about)
+                {
+                    named.push(about);
+                }
+            }
+        }
+        for character in world.objects_of_key("character") {
+            let id = character.id.clone();
+            if named.contains(&id) {
+                continue;
+            }
+            if called_by(world, &id)
+                .iter()
+                .any(|name| texts.iter().any(|text| has_word(text, name)))
+            {
+                named.push(id);
+            }
+        }
+        named.retain(|person| !scene.people.contains(person));
+        let Some(kind) = world.kind_by_key("character") else {
+            return Vec::new();
+        };
+        // The card: pronouns, age and looks, as they stand here.
+        let skip: Vec<&str> = world
+            .fields(&kind.id)
+            .iter()
+            .map(|field| field.key.as_str())
+            .filter(|key| !["pronouns", "age", "appearance"].contains(key))
+            .collect();
+        let mut lines = Vec::new();
+        for person in &named {
+            let standing = self.standing(person, scene);
+            lines.push(format!("{} (not in this scene)", world.name(person)));
+            lines.extend(self.fields(person, Some(&standing), &skip));
+            if let Some(pov) = &scene.pov {
+                for relationship in world.relationships_of(person) {
+                    if world.relationships_of(pov).contains(&relationship) {
+                        let standing = self.standing(&relationship, scene);
+                        let said: Vec<String> = self
+                            .entries(&relationship, Some(&standing), &["a", "b"])
+                            .into_iter()
+                            .map(|entry| entry.line)
+                            .collect();
+                        if !said.is_empty() {
+                            lines.push(format!("  with {}: {}", world.name(pov), said.join("; ")));
+                        }
+                    }
+                }
+            }
         }
         lines
     }
@@ -1314,6 +1401,9 @@ impl<'a> Book<'a> {
                 0,
                 "Each line is the most the prose may show here, never something it has to show.".to_string(),
             );
+            if let Some(most) = self.most_allowed(scene, !not_adult.is_empty()) {
+                lines.insert(0, most);
+            }
         }
         // Said whatever any level says, and whether or not one is set.
         if !not_adult.is_empty() {
@@ -1330,6 +1420,45 @@ impl<'a> Book<'a> {
         }
         lines.extend(self.content_notes(scene));
         lines
+    }
+
+    /// One line with the most each content dial allows in the scene, all
+    /// its limits taken together, before the lines that say where each
+    /// comes from. `None` when no dial reaches the scene.
+    fn most_allowed(&self, scene: &Scene, minors: bool) -> Option<String> {
+        let world = self.world;
+        let mut keys: Vec<(String, String)> = Vec::new();
+        for kind in world.kinds() {
+            for field in world.fields(&kind.id) {
+                if let (Some(key), false) = (&field.content, field.ceiling)
+                    && !keys.iter().any(|(seen, _)| seen == key)
+                {
+                    keys.push((key.clone(), field.label.clone()));
+                }
+            }
+        }
+        let mut said = Vec::new();
+        for (key, label) in keys {
+            let Some(limit) = self.content_limit(scene.at, &key) else {
+                continue;
+            };
+            let (level, words) = if key == "sex" && minors && limit.level > KISSING {
+                let words = world
+                    .kinds()
+                    .iter()
+                    .flat_map(|kind| world.fields(&kind.id))
+                    .find_map(|field| match (&field.content, &field.shape) {
+                        (Some(found), Shape::Dial(dial)) if *found == key => Some(dial.words(KISSING).to_string()),
+                        _ => None,
+                    })
+                    .unwrap_or_default();
+                (KISSING, words)
+            } else {
+                (limit.level, limit.words.clone())
+            };
+            said.push(format!("{label} {level} ({words})"));
+        }
+        (!said.is_empty()).then(|| format!("In all, the most allowed here: {}.", said.join(", ")))
     }
 
     /// The level of the content dial `key` that `object` holds when the
@@ -1557,6 +1686,47 @@ fn label_note(kind: &str, field: &str) -> Option<&'static str> {
 }
 
 /// One field of an object, as a brief gives it.
+/// What a character may be called in a plan: their whole name, each alias,
+/// and the first word of their name when it is long enough to be a name.
+fn called_by(world: &World, character: &Id) -> Vec<String> {
+    let name = world.name(character).trim().to_string();
+    let mut names = vec![name.clone()];
+    if let Some(first) = name.split_whitespace().next()
+        && first != name
+        && first.chars().count() >= 3
+    {
+        names.push(first.to_string());
+    }
+    if let Some(aliases) = world.text(character, "aliases") {
+        names.extend(
+            aliases
+                .split(',')
+                .map(str::trim)
+                .filter(|alias| !alias.is_empty())
+                .map(str::to_string),
+        );
+    }
+    names.retain(|name| !name.is_empty());
+    names
+}
+
+/// Whether `word`, which may be several words, is in `text` whole: not
+/// inside a longer word.
+fn has_word(text: &str, word: &str) -> bool {
+    let mut from = 0;
+    while let Some(found) = text[from..].find(word) {
+        let start = from + found;
+        let end = start + word.len();
+        let before = text[..start].chars().next_back();
+        let after = text[end..].chars().next();
+        if !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric) {
+            return true;
+        }
+        from = start + word.chars().next().map_or(1, char::len_utf8);
+    }
+    false
+}
+
 struct Entry {
     dial: bool,
     line: String,

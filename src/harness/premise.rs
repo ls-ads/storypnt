@@ -43,7 +43,7 @@ Propose a starting state for the book, as changes to its records:
 - the events, in the order the book tells them, each with who is in it, where, its magnitude, and the arc it belongs to;
 - chapters, and which chapter tells each event.
 Keep everything the records hold already and build around it: add nothing they have, and change nothing the author has set. Use the fields as they are listed below, and keep each value short.
-Answer with JSON and nothing else: {\"changes\": [...]}, each change being {\"add\": kind, \"name\": name} or {\"set\": object, \"field\": field, \"value\": value}. An object is named as the records name it, or #N for what change N of the list adds. Add an object before you set its fields.
+Answer with JSON and nothing else: {\"changes\": [...]}, each change being {\"add\": kind, \"name\": name} or {\"set\": object, \"field\": field, \"value\": value}. An object is named as the records name it, or #N for what change N of the list adds, counting from #1. Add an object before you set its fields.
 ";
 
 /// What to send a model asked for a starting state; `None` when the story

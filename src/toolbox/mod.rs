@@ -124,7 +124,7 @@ pub fn manifest() -> Vec<Json> {
         }),
         json!({
             "name": "propose",
-            "description": "Ask for changes to the story, applied or rejected together. Each change is {add: kind, name}, {set: object, field, value, way?} or {delete: object}. An object is a name, an id, or #N for what change N of this list adds. Values are typed as a person would: a choice by its words, objects by name (comma separated for several), a dial as a number. way is ab or ba, for a field held each way. Unless the author lets agents write directly, nothing changes until the author applies it.",
+            "description": "Ask for changes to the story, applied or rejected together. Each change is {add: kind, name}, {set: object, field, value, way?} or {delete: object}. An object is a name, an id, or #N for what change N of this list adds, counting from #1. Values are typed as a person would: a choice by its words, objects by name (comma separated for several), a dial as a number. way is ab or ba, for a field held each way. Unless the author lets agents write directly, nothing changes until the author applies it.",
             "inputSchema": { "type": "object", "required": ["changes"], "properties": {
                 "changes": { "type": "array", "minItems": 1, "items": { "type": "object" } },
             } },

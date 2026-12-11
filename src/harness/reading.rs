@@ -57,7 +57,7 @@ List what the prose establishes that the records do not hold yet, as changes to 
 - someone who learns a fact in the scene: add knowledge;
 - a topic, of those listed below, that the prose shows and no content note covers: add a content note on the scene, saying how it is shown.
 Only what the prose says plainly: nothing guessed, and nothing the records hold already. Use names as the records spell them, and keep each value short, in the prose's own terms.
-Answer with JSON and nothing else: {\"changes\": [...]}, each change being {\"add\": kind, \"name\": name} or {\"set\": object, \"field\": field, \"value\": value}. An object is named as the records name it, or #N for what change N of the list adds. If the prose establishes nothing new, answer {\"changes\": []}.
+Answer with JSON and nothing else: {\"changes\": [...]}, each change being {\"add\": kind, \"name\": name} or {\"set\": object, \"field\": field, \"value\": value}. An object is named as the records name it, or #N for what change N of the list adds, counting from #1. If the prose establishes nothing new, answer {\"changes\": []}.
 ";
 
 const CHECK_HOW: &str = "# WHAT TO DO

@@ -568,3 +568,65 @@ fn things(brief: &str) -> String {
         .unwrap_or_default()
         .to_string()
 }
+
+/// A brief tells the scene, its events and its limits before the cards of
+/// who and what is in it, which are there to look up, not to work
+/// through. (GEN-002)
+#[test]
+fn a_brief_tells_the_scene_before_the_cards() {
+    let brief = &tides().briefs()[0];
+    let at = |heading: &str| {
+        brief
+            .find(&format!("# {heading}"))
+            .unwrap_or_else(|| panic!("no {heading}: {brief}"))
+    };
+    assert!(at("THIS SCENE") < at("PEOPLE IN THIS SCENE"), "{brief}");
+    assert!(at("THE EVENTS, IN ORDER") < at("PLACES"), "{brief}");
+    assert!(brief.contains("not a list to work through"), "{brief}");
+}
+
+/// The limits open with one line saying the most each dial allows here,
+/// all of them taken together, so a model need not work it out from the
+/// lines below. (GEN-015, SAFE-011)
+#[test]
+fn the_limits_open_with_the_most_allowed_in_all() {
+    let mut book = Book::new();
+    let story = book.story_id();
+    book.set(&story, "sex", "5");
+    book.set(&story, "violence", "4");
+    let pell = book.add("character", "Pell");
+    book.set(&pell, "age", "15");
+    let night = book.event("After the concert");
+    book.set(&night, "who", "Pell");
+    let brief = &book.briefs()[0];
+    let limits = brief.split("# LIMITS ON WHAT IS SHOWN").nth(1).unwrap();
+    let first = limits.trim_start().lines().next().unwrap();
+    assert!(first.starts_with("In all, the most allowed here:"), "{brief}");
+    assert!(first.contains("sex 1 ("), "{brief}");
+    assert!(first.contains("violence 4 ("), "{brief}");
+}
+
+/// Someone the scene's plan names who is not in it gets a short card, so
+/// the prose keeps their age and looks right when it speaks of them.
+/// (TEXT-004)
+#[test]
+fn someone_the_plan_names_but_who_is_absent_gets_a_card() {
+    let mut book = Book::new();
+    let vex = book.add("character", "Vex");
+    let oren = book.add("character", "Oren Vale");
+    book.set(&oren, "age", "71");
+    book.set(&oren, "appearance", "a white beard to his belt");
+    book.set(&oren, "want", "to be forgiven");
+    let dream = book.event("Vex dreams of Oren");
+    book.set(&dream, "who", "Vex");
+    let brief = &book.briefs()[0];
+    let card = brief
+        .split("\n# ")
+        .find(|section| section.starts_with("NAMED, BUT NOT IN THIS SCENE"))
+        .unwrap_or_else(|| panic!("no card: {brief}"));
+    assert!(card.contains("Oren Vale (not in this scene)"), "{card}");
+    assert!(card.contains("71") && card.contains("white beard"), "{card}");
+    assert!(!card.contains("forgiven"), "{card}");
+    assert!(!card.contains("Vex ("), "{card}");
+    let _ = vex;
+}
