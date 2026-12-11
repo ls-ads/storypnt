@@ -239,9 +239,10 @@ storypnt takes the first of these it has:
 
 Of the four APIs, only `compatible` has vendors that say their prices,
 OpenRouter among them. storypnt asks the vendor of each such model that is
-not on your machine, and has no price of yours, when the terminal view
-opens and before `storypnt write` plans. It sends no key and nothing of
-the story, and waits ten seconds at most for them all.
+not on your machine, and has no price of yours, before the first plan
+the terminal view shows and before `storypnt write` plans. It sends no key
+and nothing of the story, and waits ten seconds at most for them all.
+Opening a story contacts nobody.
 
 The table is storypnt's own list of what many models cost, and the most
 each reads and writes, as of the date it gives. It finds a model by the

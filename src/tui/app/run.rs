@@ -61,22 +61,22 @@ impl App {
 
     /// The models set up, read afresh each time a run is planned, so a
     /// change to `providers.ini` counts without starting storypnt again.
-    pub(super) fn models(&self) -> Result<Vec<Configured>, String> {
-        match &self.models_given {
-            Some(models) => Ok(models.clone()),
-            None => config::load().map(|models| harness::with_what_vendors_said(models, &self.said)),
+    ///
+    /// The vendors of hosted models with no price set are asked for their
+    /// price lists the first time a plan is wanted, and not before:
+    /// opening a story contacts nobody. They are asked once, and told
+    /// nothing of the story. (MODEL-004, SAFE-010)
+    pub(super) fn models(&mut self) -> Result<Vec<Configured>, String> {
+        if let Some(models) = &self.models_given {
+            return Ok(models.clone());
         }
-    }
-
-    /// Whether plans read this machine's own `providers.ini`, whose
-    /// vendors are worth asking for their prices.
-    pub fn reads_providers_ini(&self) -> bool {
-        self.models_given.is_none()
-    }
-
-    /// What the vendors said of the models set up, once they were asked.
-    pub fn vendors_said(&mut self, models: Vec<Configured>) {
-        self.said = models;
+        let models = config::load()?;
+        let said = self.said.get_or_insert_with(|| {
+            let mut asked = models.clone();
+            harness::ask_vendors(&mut asked);
+            asked
+        });
+        Ok(harness::with_what_vendors_said(models, said))
     }
 
     pub(super) fn on_run_key(&mut self, code: KeyCode) {

@@ -135,8 +135,9 @@ repository.
 
 storypnt uses true colour where the terminal says it has it: `COLORTERM`
 set to `truecolor` or `24bit`, Windows Terminal, or a `TERM` ending in
-`-direct`. Elsewhere it uses the 256 standard colours. `NO_COLOR` set to
-anything, or `TERM=dumb`, turns colour off. It works inside tmux, even
+`-direct`; on Windows, also a terminal that says nothing of its colours.
+Elsewhere it uses the 256 standard colours. `NO_COLOR` set and not empty,
+or `TERM=dumb`, turns colour off. It works inside tmux, even
 when that tmux runs inside another. To change its colours, see
 [colours](colours.md).
 

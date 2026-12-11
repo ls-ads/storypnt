@@ -1351,3 +1351,72 @@ fn review_a_reading_offered_before_a_kill_is_not_paid_for_and_offered_again() {
     assert_eq!(bench.open().proposals().unwrap().len(), 1, "{shown}");
     assert_eq!(asked(&standin).len(), 4, "only the check was still to do: {shown}");
 }
+
+/// Before the author's yes, the one thing sent is the vendor's price list,
+/// asked for its price: a GET with no key and nothing of the story in it,
+/// as docs/trust.md and SECURITY.md say. The plan waits for the yes.
+/// (SAFE-010, MODEL-004)
+#[test]
+fn before_the_yes_only_a_price_list_is_asked_for() {
+    let listed = r#"{"data":[{"id":"acme/novelist-9","pricing":{"prompt":"0.000002","completion":"0.00001"}}]}"#;
+    let proxy = Standin::start(vec![Reply::Whole(200, listed.to_string())]);
+    let folder = Folder::new();
+    let story = folder.file("tides.storypnt");
+    let mut made = Story::create(&story).unwrap();
+    made.add_event_near(None, true, "The storm over the harbour wall")
+        .unwrap();
+    made.close().unwrap();
+    let config = folder.path().join("storypnt");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(
+        config.join("providers.ini"),
+        "[router]\napi = compatible\nmodel = acme/novelist-9\nurl = http://router.invalid/api/v1\nkey_env = STORYPNT_TEST_ROUTER_KEY\n",
+    )
+    .unwrap();
+    let mut write = Command::new(env!("CARGO_BIN_EXE_storypnt"));
+    write
+        .arg("write")
+        .arg(&story)
+        .env("APPDATA", folder.path())
+        .env("XDG_CONFIG_HOME", folder.path())
+        .env("STORYPNT_TEST_ROUTER_KEY", "not-a-real-key")
+        .stdin(Stdio::null());
+    // Other proxies out of the way first: on Windows `http_proxy` and
+    // `HTTP_PROXY` are one variable, so it is set after.
+    for name in [
+        "ALL_PROXY",
+        "all_proxy",
+        "HTTPS_PROXY",
+        "https_proxy",
+        "http_proxy",
+        "NO_PROXY",
+        "no_proxy",
+    ] {
+        write.env_remove(name);
+    }
+    write.env("HTTP_PROXY", &proxy.url);
+    let output = write.output().expect("storypnt should start");
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(said.contains("a run waits for your yes"), "{said}");
+    // The list was asked for: the plan has the vendor's price.
+    assert!(said.contains("at the vendor's price"), "{said}");
+    let mut wrong = Vec::new();
+    // The proxy is first asked for a tunnel to the vendor, then the
+    // request comes through it.
+    for seen in proxy.requests().into_iter().filter(|seen| seen.method != "CONNECT") {
+        if seen.method != "GET" || !seen.path.ends_with("/models") {
+            wrong.push(format!("{} {}", seen.method, seen.path));
+        }
+        if seen.header("authorization").is_some() {
+            wrong.push(format!("a key with {}", seen.path));
+        }
+        if seen.body.contains("harbour") {
+            wrong.push(format!("the story with {}", seen.path));
+        }
+    }
+    assert!(wrong.is_empty(), "sent before any yes: {wrong:?}\n{said}");
+}

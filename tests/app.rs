@@ -36,7 +36,7 @@ use storypnt::harness::{self, Report, talk};
 use storypnt::model::{Id, Side, Value};
 use storypnt::policy::{Agent, Asked, Target, Trust};
 use storypnt::tools::{AUTHOR, DefinitionTarget, Story};
-use storypnt::tui::theme::Theme;
+use storypnt::tui::theme::{self, ColorDepth, Theme};
 use storypnt::tui::{App, EditRequest, Request, TalkWork, View, Work};
 use storypnt::workcopy::Places;
 
@@ -4562,4 +4562,60 @@ fn talk_names_the_model_and_the_limit() {
     session.keys(":talk nobody\n");
     assert_eq!(session.status(), "providers.ini sets up no model called nobody");
     assert!(standin.requests().is_empty());
+}
+
+/// An upgraded story says where its old copy was kept, and a colors.ini
+/// that cannot be used does not hide that: the calls are the ones the
+/// terminal view makes on opening, in its order. (FILE-003, LOOK-005)
+#[test]
+fn an_upgrade_notice_stays_beside_a_colours_warning() {
+    let folder = Folder::new();
+    let path = folder.file("carried.storypnt");
+    std::fs::copy(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/format-3.storypnt"),
+        &path,
+    )
+    .unwrap();
+    let story = Story::open(&path).unwrap();
+    let mut app = App::new(story, "carried".to_string(), Theme::catppuccin_mocha()).unwrap();
+    let problem = theme::parse_colors("theme = dracula\n").unwrap_err();
+    app.warn(format!("colors.ini: {problem}; the default colours are used"));
+    let mut terminal = Terminal::new(TestBackend::new(400, 24)).unwrap();
+    terminal.draw(|frame| app.draw(frame)).unwrap();
+    let buffer = terminal.backend().buffer();
+    let bottom: String = (0..buffer.area.width)
+        .map(|x| buffer[(x, buffer.area.height - 1)].symbol().to_string())
+        .collect();
+    assert!(
+        bottom.contains("carried.format-3.storypnt"),
+        "the bottom line: {}",
+        bottom.trim()
+    );
+    assert!(bottom.contains("dracula"), "the bottom line: {}", bottom.trim());
+}
+
+/// The colors.ini message names the first thing wrong in the file, by
+/// its line, whatever kind of wrong it is. (LOOK-005)
+#[test]
+fn the_colours_message_names_the_first_thing_wrong_by_its_line() {
+    let problem = theme::parse_colors("accent #8aadf4\ntheme = dracula\n").unwrap_err();
+    assert!(
+        problem.starts_with("line 1:") && problem.contains("accent #8aadf4"),
+        "{problem}"
+    );
+    let problem = theme::parse_colors("theme = dracula\naccent #8aadf4\n").unwrap_err();
+    assert!(
+        problem.starts_with("line 1:") && problem.contains("dracula"),
+        "{problem}"
+    );
+}
+
+/// An empty NO_COLOR leaves colour on, as no-color.org has it and the
+/// install and colour pages say. (LOOK-005)
+#[test]
+fn an_empty_no_color_leaves_colour_on() {
+    let depth = theme::detect_depth(&|name| (name == "NO_COLOR").then(String::new));
+    assert_ne!(depth, ColorDepth::None);
+    let depth = theme::detect_depth(&|name| (name == "NO_COLOR").then(|| "1".to_string()));
+    assert_eq!(depth, ColorDepth::None);
 }

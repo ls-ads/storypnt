@@ -17,6 +17,16 @@ use super::{About, Ask, Ending, Format, Got, Key, Model, Prices, Reader, Request
 
 pub(super) struct Chat;
 
+/// Whether an assistant turn has neither words nor tools asked for.
+fn is_empty_turn(turn: &Json) -> bool {
+    let no_words = turn.get("content").and_then(Json::as_str).is_none_or(str::is_empty);
+    let no_calls = turn
+        .get("tool_calls")
+        .and_then(Json::as_array)
+        .is_none_or(Vec::is_empty);
+    no_words && no_calls
+}
+
 fn headers(key: Option<&Key>) -> Vec<(&'static str, String)> {
     key.map(|key| vec![("authorization", format!("Bearer {}", key.reveal()))])
         .unwrap_or_default()
@@ -56,7 +66,11 @@ impl Format for Chat {
         for said in &talk.said {
             match said {
                 Said::Author(text) => messages.push(json!({"role": "user", "content": text})),
-                Said::Model(turn) if turn.is_object() => messages.push(turn.clone()),
+                // An answer with no words and no tools asked for is left
+                // out, as the other formats leave it: an assistant message
+                // needs one or the other, and a vendor that checks refuses
+                // the call, and every later call of the talk with it.
+                Said::Model(turn) if turn.is_object() && !is_empty_turn(turn) => messages.push(turn.clone()),
                 Said::Model(_) => {}
                 Said::Results(results) => {
                     for result in results {

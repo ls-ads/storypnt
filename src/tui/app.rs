@@ -272,10 +272,10 @@ pub struct App {
     talk_box: Option<TalkBox>,
     /// The models a test gives, to plan with instead of `providers.ini`.
     models_given: Option<Vec<Configured>>,
-    /// The models set up, with what their vendors said of them, asked once
-    /// in the background: a plan prices a model at its vendor's own price
-    /// where the vendor gives one. (MODEL-004)
-    said: Vec<Configured>,
+    /// The models set up, with what their vendors said of them: `None`
+    /// until the first plan asks them. A plan prices a model at its
+    /// vendor's own price where the vendor gives one. (MODEL-004)
+    said: Option<Vec<Configured>>,
     /// Set by `q` while a run works: quit once it has stopped.
     quit_after_run: bool,
     /// Whether the input being acted on came as several keys at once, as
@@ -346,7 +346,7 @@ impl App {
             plan_box: None,
             talk_box: None,
             models_given: None,
-            said: Vec::new(),
+            said: None,
             quit_after_run: false,
             burst: false,
             waiting: 0,
@@ -551,7 +551,13 @@ impl App {
     /// Show `problem` on the status line as an error, from outside: what
     /// storypnt found wrong before the story was shown.
     pub fn warn(&mut self, problem: String) {
-        self.message = Some((problem, true));
+        // A notice already showing, such as where an upgrade left the old
+        // copy, is kept beside the warning rather than lost under it.
+        let shown = match self.message.take() {
+            Some((notice, _)) => format!("{notice} · {problem}"),
+            None => problem,
+        };
+        self.message = Some((shown, true));
     }
 
     fn say(&mut self, message: impl Into<String>) {

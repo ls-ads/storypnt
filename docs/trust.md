@@ -18,8 +18,11 @@ told storypnt otherwise.
 
 **Nothing is sent without your say.** Before a run, storypnt shows you which
 model each step will use, from which vendor, how much text goes and what it
-should cost. Nothing is sent until you press `y`, and the text goes to those
-models only. storypnt talks to no other server, ever.
+should cost. Nothing of the story is sent until you press `y`, and the text
+goes to those models only. To show that cost, storypnt may first ask a
+vendor that publishes its prices for its list of models, with no key and
+nothing of the story ([models.md](models.md#prices)). storypnt talks to no
+other server, ever.
 
 **Nothing is spent without your say.** Every run has a limit, and stopping
 a run stops it straight away.

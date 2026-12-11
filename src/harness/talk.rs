@@ -209,9 +209,22 @@ pub fn begin(story: &mut Story, offer: &Offer) -> Result<i64, String> {
         estimate: offer.first_cost.as_ref().map_or(0, |(cost, _)| *cost as i64),
         steps: &[],
     })?;
+    // A talk is a run, and may change the world and save prose, so the
+    // story as it stood is kept first, to go back to. (WORLD-010)
+    story.make_state_version(&format!("before run {}", run.seq))?;
     // Nothing is at work until the author says something.
     story.set_run_state(run.seq, "done", "nothing said yet")?;
     Ok(run.seq)
+}
+
+/// The answer to a tool the talk did not run, as the author stopped it.
+fn not_run(call: &ToolCall) -> ToolResult {
+    ToolResult {
+        id: call.id.clone(),
+        name: call.name.clone(),
+        text: "not run: the author stopped the talk".to_string(),
+        failed: true,
+    }
 }
 
 /// What a turn tells the face as it goes.
@@ -368,8 +381,20 @@ impl Talker<'_> {
                 return Ok(Ended::with("done", ""));
             }
             // Every tool asked for is answered, whatever else happens, so
-            // that what is said goes on making sense to the vendor.
-            let results: Vec<ToolResult> = answer.calls.iter().map(|call| self.use_tool(call, heard)).collect();
+            // that what is said goes on making sense to the vendor. Once the
+            // author stops the talk, no more of them run: the rest are
+            // answered as not run. (SAFE-005)
+            let results: Vec<ToolResult> = answer
+                .calls
+                .iter()
+                .map(|call| {
+                    if stop.pulled() {
+                        not_run(call)
+                    } else {
+                        self.use_tool(call, heard)
+                    }
+                })
+                .collect();
             let names: Vec<&str> = answer.calls.iter().map(|call| call.name.as_str()).collect();
             said.push(Said::Results(results));
             self.end(n, "done", &format!("used {}", names.join(", ")), usage, cost)?;

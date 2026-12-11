@@ -79,7 +79,8 @@ them.
 If anything in `colors.ini` is wrong, storypnt uses the default theme for
 the whole file, and the bottom line names the problem until you press a
 key. Your story opens as always. The message names the file, then the
-first thing wrong in it, and ends `; the default colours are used`.
+first thing wrong in it, by its line, and ends `; the default colours are
+used`.
 
 | In the file | What storypnt says |
 |---|---|

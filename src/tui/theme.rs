@@ -302,36 +302,44 @@ fn read_colors(path: &Path) -> Result<Theme, String> {
 /// under a `[colors]` heading or none; `#` or `;` at the start of a line,
 /// or ` ;` after a value, begins a comment. A `#` after `=` is a colour.
 pub fn parse_colors(text: &str) -> Result<Theme, String> {
+    // Every line is read before any is judged, as the theme comes first
+    // wherever it is written; what is wrong is kept by line, so the author
+    // is told of the first in the file, and where it is.
+    let mut wrong: Vec<(usize, String)> = Vec::new();
     let mut entries = Vec::new();
-    for line in text.lines() {
+    for (n, line) in text.lines().enumerate() {
+        let number = n + 1;
         let line = line.trim().trim_start_matches('\u{feff}');
         if line.is_empty() || line.starts_with(['#', ';', '[']) {
             continue;
         }
         let Some((key, value)) = line.split_once('=') else {
-            return Err(format!("`{line}` is not `slot = #RRGGBB` or `theme = NAME`"));
+            wrong.push((number, format!("`{line}` is not `slot = #RRGGBB` or `theme = NAME`")));
+            continue;
         };
         let value = value.split(" ;").next().unwrap_or(value).trim();
-        entries.push((key.trim().to_ascii_lowercase(), value.to_string()));
+        entries.push((number, key.trim().to_ascii_lowercase(), value.to_string()));
     }
     let mut theme = Theme::catppuccin_mocha();
-    for (_, name) in entries
+    for (number, _, name) in entries
         .iter()
-        .filter(|(key, value)| key == "theme" && !value.is_empty())
+        .filter(|(_, key, value)| key == "theme" && !value.is_empty())
     {
-        theme = Theme::by_name(name).ok_or_else(|| {
-            format!(
-                "there is no theme `{name}`: the built-in ones are {}",
-                BUILT_IN.join(", ")
-            )
-        })?;
+        match Theme::by_name(name) {
+            Some(named) => theme = named,
+            None => wrong.push((
+                *number,
+                format!(
+                    "there is no theme `{name}`: the built-in ones are {}",
+                    BUILT_IN.join(", ")
+                ),
+            )),
+        }
     }
-    for (key, value) in entries
+    for (number, key, value) in entries
         .iter()
-        .filter(|(key, value)| key != "theme" && !value.is_empty())
+        .filter(|(_, key, value)| key != "theme" && !value.is_empty())
     {
-        let colour =
-            parse_hex(value).ok_or_else(|| format!("`{value}` for `{key}` is not a colour: write it as #RRGGBB"))?;
         let slot = match key.as_str() {
             "text" => &mut theme.text,
             "subtext" => &mut theme.subtext,
@@ -346,15 +354,28 @@ pub fn parse_colors(text: &str) -> Result<Theme, String> {
             "teal" => &mut theme.teal,
             "blue" => &mut theme.blue,
             _ => {
-                return Err(format!(
-                    "there is no colour `{key}`: the slots are text, subtext, overlay, surface2, surface0, crust, \
-                     mauve (or accent), red, peach, green, teal and blue"
+                wrong.push((
+                    *number,
+                    format!(
+                        "there is no colour `{key}`: the slots are text, subtext, overlay, surface2, surface0, \
+                         crust, mauve (or accent), red, peach, green, teal and blue"
+                    ),
                 ));
+                continue;
             }
         };
-        *slot = colour;
+        match parse_hex(value) {
+            Some(colour) => *slot = colour,
+            None => wrong.push((
+                *number,
+                format!("`{value}` for `{key}` is not a colour: write it as #RRGGBB"),
+            )),
+        }
     }
-    Ok(theme)
+    match wrong.into_iter().min_by_key(|(number, _)| *number) {
+        Some((number, problem)) => Err(format!("line {number}: {problem}")),
+        None => Ok(theme),
+    }
 }
 
 /// A colour written `#RRGGBB`.

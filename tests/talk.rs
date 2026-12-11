@@ -295,3 +295,116 @@ fn an_agent_program_is_offered_no_talk_and_a_talk_is_not_carried_on() {
     let refused = harness::plan_resume(&mut setting.story, &row, &models).unwrap_err();
     assert!(refused.contains("is a talk"), "{refused}");
 }
+
+/// A talk keeps the story as it stood before it, as every run does, to go
+/// back to: a talk is a run of its own. (WORLD-010)
+#[test]
+fn a_talk_first_keeps_a_state_version_as_every_run_does() {
+    // docs/models.md: "Every run first makes a state version of the story,
+    // named `before run 3`", and a talk "is a run of its own". (WORLD-010)
+    let standin = Standin::start(vec![
+        asks_for(
+            "propose",
+            json!({"changes": [{"add": "place", "name": "The Salt Stair"}]}),
+        ),
+        answer(&["Proposed."], "stop"),
+    ]);
+    let mut setting = Setting::new(&standin, "");
+    let run = setting.begin(None);
+    let mut said = Vec::new();
+    let ended = talk::take_turn(&setting.turn(run, "Give Bram a home."), &mut said, WAIT, &mut |_| {}).unwrap();
+    assert_eq!(ended.state, "done", "{}", ended.note);
+    let states = setting.story.state_versions().unwrap();
+    assert!(
+        states.iter().any(|state| state.label == format!("before run {run}")),
+        "no state version was kept before the talk: {:?}",
+        states.iter().map(|state| &state.label).collect::<Vec<_>>()
+    );
+}
+
+/// An answer with no words and no tools is not said back to a Chat
+/// Completions vendor, which takes such a message as wrong and would
+/// refuse every later call of the talk. (GEN-008)
+#[test]
+fn an_empty_answer_is_not_said_back_as_an_assistant_message_with_nothing_in_it() {
+    // Chat Completions takes an assistant message's content as required
+    // unless it asks for tools: a message with neither is refused, and a
+    // talk only grows, so every later call of the talk would be refused.
+    let standin = Standin::start(vec![answer(&[], "stop"), answer(&["Yes."], "stop")]);
+    let mut setting = Setting::new(&standin, "");
+    let run = setting.begin(None);
+    let mut said = Vec::new();
+    for words in ["Anything to add?", "And now?"] {
+        let ended = talk::take_turn(&setting.turn(run, words), &mut said, WAIT, &mut |_| {}).unwrap();
+        assert_eq!(ended.state, "done", "{}", ended.note);
+    }
+    let bodies: Vec<Json> = standin.requests().iter().map(|seen| seen.json()).collect();
+    assert_eq!(bodies.len(), 2);
+    for message in bodies[1]["messages"].as_array().unwrap() {
+        if message["role"] == "assistant" {
+            assert!(
+                message["content"].is_string() || message.get("tool_calls").is_some(),
+                "an assistant message with no content and no tool calls was sent: {message}"
+            );
+        }
+    }
+}
+
+/// An answer in the Chat Completions format that asks for two tools at
+/// once.
+fn asks_for_two(first: (&str, Json), second: (&str, Json)) -> Reply {
+    let chunk = |delta: Json, finish: Option<&str>| {
+        standin::data(
+            &json!({"id": "c1", "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}).to_string(),
+        )
+    };
+    let call = |index: usize, (tool, arguments): (&str, Json)| {
+        json!({"index": index, "id": format!("call_{tool}"), "type": "function",
+            "function": {"name": tool, "arguments": arguments.to_string()}})
+    };
+    Reply::Stream(vec![
+        chunk(json!({"role": "assistant", "content": ""}), None),
+        chunk(json!({"tool_calls": [call(0, first)]}), None),
+        chunk(json!({"tool_calls": [call(1, second)]}), None),
+        chunk(json!({}), Some("tool_calls")),
+        standin::data(r#"{"id":"c1","choices":[],"usage":{"prompt_tokens":1200,"completion_tokens":300}}"#),
+        standin::data("[DONE]"),
+    ])
+}
+
+/// Ctrl-c while the tools of an answer run carries out no more of them:
+/// the change asked for after the first tool is not made. (SAFE-005)
+#[test]
+fn ctrl_c_while_the_tools_run_carries_out_no_more_of_them() {
+    // keys.md: Ctrl-c stops "the model answering in a talk ... nothing of
+    // the answer it was writing is kept". The author presses it as the
+    // first tool's line shows; the change asked for next must not be made.
+    let standin = Standin::start(vec![
+        asks_for_two(
+            ("read", json!({"object": "Bram"})),
+            (
+                "propose",
+                json!({"changes": [{"add": "place", "name": "The Salt Stair"}]}),
+            ),
+        ),
+        answer(&["Done."], "stop"),
+    ]);
+    let mut setting = Setting::new(&standin, "");
+    let run = setting.begin(None);
+    let turn = setting.turn(run, "Give Bram a home.");
+    let stop = turn.stop.clone();
+    let mut said = Vec::new();
+    let ended = talk::take_turn(&turn, &mut said, WAIT, &mut |heard| {
+        if matches!(heard, Heard::Used(_)) {
+            stop.pull();
+        }
+    })
+    .unwrap();
+    assert_eq!(ended.state, "stopped", "{}", ended.note);
+    let proposals = setting.story.proposals().unwrap();
+    assert!(
+        proposals.is_empty(),
+        "a change was asked for in the author's Review after Ctrl-c: {:?}",
+        proposals.iter().map(|proposal| &proposal.label).collect::<Vec<_>>()
+    );
+}

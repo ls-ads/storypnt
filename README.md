@@ -4,7 +4,7 @@ storypnt is a story-writing harness: keep your story as data, shape the plot,
 and have any AI model write the draft. In your terminal, beside your editor,
 and for your AI agent.
 
-> **Status: early, with no release yet.** The story file works, and so do
+> **Status: early.** The story file works, and so do
 > the views where you keep the world, shape the plot and write the scenes
 > in your own editor. An AI agent you already use can draft from it,
 > through `storypnt mcp`, and storypnt calls models too: `r` in Draft, or

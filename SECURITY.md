@@ -24,8 +24,11 @@ what it cannot. In short:
   command you name such as a password manager's, each time it calls a
   model, and keeps it nowhere.
 - Your story's text goes to the models named in a run's plan, and only
-  once you accept it. storypnt contacts nothing else: there is no telemetry,
-  update check or crash reporting.
+  once you accept it. To price a plan before you see it, storypnt may ask
+  a model's vendor for its list of models, when you have set no price of
+  your own: that request carries no key and nothing of the story.
+  storypnt contacts nothing else: there is no telemetry, update check or
+  crash reporting.
 - An AI agent working through `storypnt mcp` proposes changes, which wait
   for you in Review, and cannot replace prose you wrote. Its other tools,
   such as a shell, are outside storypnt's reach.
