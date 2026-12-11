@@ -49,13 +49,17 @@ fn main() -> ExitCode {
             eprintln!("{}", cli::USAGE);
             return ExitCode::from(2);
         }
+        Command::Misused(what) => {
+            eprintln!("storypnt: {what}");
+            return ExitCode::from(2);
+        }
     };
 
     // Every failure is one line that says what went wrong. (CLI-001)
     match outcome {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("storypnt: {error}");
+            eprintln!("storypnt: {}", with_fix(error));
             ExitCode::FAILURE
         }
     }
@@ -92,14 +96,7 @@ fn new_story(path: &Path) -> Result<(), String> {
 }
 
 fn open_story(path: &Path) -> Result<(), String> {
-    let story = Story::open(path).map_err(|error| {
-        if is_missing(path) {
-            // Say how to make it, in words a shell will take back.
-            format!("{error} (make one with: storypnt new {})", cli::shell_word(path))
-        } else {
-            error
-        }
-    })?;
+    let story = Story::open(path)?;
     tui::run(story, title_of(path), path)
 }
 
@@ -175,7 +172,7 @@ fn run_tool(call: &storypnt::tool_cli::Call) -> ExitCode {
         Ok(false) => ExitCode::SUCCESS,
         Ok(true) => ExitCode::FAILURE,
         Err(error) => {
-            eprintln!("storypnt: {error}");
+            eprintln!("storypnt: {}", with_fix(error));
             ExitCode::FAILURE
         }
     }
@@ -195,6 +192,14 @@ fn tools_list() -> String {
     text
 }
 
-fn is_missing(path: &Path) -> bool {
-    std::fs::symlink_metadata(path).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+/// A missing story's error, with how to make it in words a shell will
+/// take back, whichever command found it missing.
+fn with_fix(error: String) -> String {
+    match error.strip_prefix("there is no story at ") {
+        Some(path) => format!(
+            "{error} (make one with: storypnt new {})",
+            cli::shell_word(Path::new(path))
+        ),
+        None => error,
+    }
 }

@@ -506,7 +506,9 @@ storypnt may also make these beside a story called `tides.storypnt`:
 
 0 on success, 1 on failure, and 2 for arguments storypnt cannot read. A
 failure is reported on standard error, on a line that starts `storypnt:`;
-arguments it cannot read print the usage there instead. `storypnt check` also exits with 1 when it finds
+arguments it cannot read print the usage there instead, and a value it
+cannot read, such as `--budget abc` or an unknown `--format`, a line
+saying which. A missing story's line says how to make it. `storypnt check` also exits with 1 when it finds
 anything, and `storypnt run` when a run ends without finishing.
 
 ## Examples

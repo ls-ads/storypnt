@@ -471,8 +471,9 @@ fn export_writes_the_book_beside_the_story_named_for_its_draft() {
         vec!["book.html", "tides-draft-1", "tides-draft-1.md", "tides.storypnt"]
     );
 
+    // A value that cannot be read is an error of usage: it exits with 2.
     let unknown = storypnt_in(folder.path(), &["export", "tides.storypnt", "--format", "pdf"]);
-    assert_eq!(unknown.status.code(), Some(1));
+    assert_eq!(unknown.status.code(), Some(2));
     assert_eq!(
         text(&unknown.stderr),
         "storypnt: there is no format called pdf: say markdown, chapters, text, html, epub, kindle or docx\n"
@@ -595,7 +596,7 @@ fn an_export_refused_at_its_own_place_leaves_no_draft_behind() {
 /// halves; spending, which no tool does yet, is refused, not dropped.
 /// (AGENT-011)
 #[test]
-fn mcp_refuses_a_power_the_story_does_not_allow() {
+fn mcp_stops_for_a_grant_this_machine_withholds() {
     let folder = Folder::new();
     let story = folder.file("tides.storypnt");
     storypnt::tools::Story::create(&story).unwrap().close().unwrap();
@@ -612,4 +613,30 @@ fn mcp_refuses_a_power_the_story_does_not_allow() {
     assert_eq!(output.status.code(), Some(1));
     assert!(text(&output.stderr).contains("--allow-spend"));
     assert_eq!(storypnt(&["mcp", path, "--allow-spend"]).status.code(), Some(2));
+}
+
+/// A budget storypnt cannot read is an error of usage, said in a line.
+/// (CLI-007)
+#[test]
+fn a_budget_that_cannot_be_read_exits_with_2() {
+    for (flag, value) in [("--budget", "abc"), ("--budget-tokens", "x"), ("--budget", "0")] {
+        let output = storypnt(&["plan", "tides.storypnt", flag, value]);
+        assert_eq!(output.status.code(), Some(2), "{flag} {value}");
+        let said = text(&output.stderr);
+        assert!(said.starts_with(&format!("storypnt: {flag} takes")), "{said}");
+    }
+}
+
+/// Whichever command finds the story missing says how to make it.
+#[test]
+fn every_command_says_how_to_make_a_missing_story() {
+    for command in ["check", "outline", "dump", "authorship", "plan", "export", "mcp"] {
+        let output = storypnt(&[command, "nowhere.storypnt"]);
+        assert_eq!(output.status.code(), Some(1), "{command}");
+        let said = text(&output.stderr);
+        assert!(
+            said.contains("(make one with: storypnt new nowhere.storypnt)"),
+            "{command}: {said}"
+        );
+    }
 }

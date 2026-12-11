@@ -20,9 +20,9 @@ Usage:
         [--chapter NAME | --part NAME]
                           write the book as markdown, chapters, text, html,
                           epub, kindle or docx
-  storypnt dump STORY [--out FILE]
+  storypnt dump STORY [-o|--out FILE]
                           write the whole story as one text file, for git
-  storypnt load TEXT [--out STORY]
+  storypnt load TEXT [-o|--out STORY]
                           make a new story file from what dump wrote
   storypnt run STORY [WHAT] [-m|--model NAME] [--budget DOLLARS]
         [--budget-tokens N] [--no-extract] [--no-check] [-y|--yes] [--new]
@@ -179,13 +179,16 @@ pub enum Command {
     /// `config [COMMAND]`: the models in `providers.ini`, with the words
     /// after it as given. (CLI-003)
     Config(Vec<String>),
-    /// `write STORY [WHAT] [options]`: draft with a model, with no terminal
+    /// `run STORY [WHAT] [options]`: draft with a model, with no terminal
     /// view. (GEN-010, CLI-002, CLI-006)
     Run(Run),
     /// `plan STORY [WHAT] [flags]`: what `run` would do, and nothing sent.
     Plan(Run),
     /// Anything else, or nothing at all: print the usage as an error.
     Usage,
+    /// A command whose words were read but a value in them cannot be:
+    /// say which, as an error of usage. (CLI-007)
+    Misused(String),
 }
 
 /// What `run` or `plan` was asked: the story, what to draft in it and how.
@@ -257,10 +260,13 @@ pub fn parse(args: &[OsString]) -> Command {
             Some((story, out)) => Command::Dump { story, out },
             None => Command::Usage,
         },
-        [word, rest @ ..] if word == "run" => parse_run(rest).map_or(Command::Usage, Command::Run),
+        [word, rest @ ..] if word == "run" => match parse_run(rest) {
+            Some(run) => misread_budget(&run).map_or(Command::Run(run), Command::Misused),
+            None => Command::Usage,
+        },
         [word, rest @ ..] if word == "plan" => match parse_run(rest) {
             // Nobody is asked anything by a plan, so there is no yes to give.
-            Some(run) if !run.yes => Command::Plan(run),
+            Some(run) if !run.yes => misread_budget(&run).map_or(Command::Plan(run), Command::Misused),
             _ => Command::Usage,
         },
         [word, rest @ ..] if word == "config" => {
@@ -360,6 +366,14 @@ fn parse_export(args: &[OsString]) -> Command {
             story = Some(PathBuf::from(arg));
         }
     }
+    if let Some(name) = &format
+        && crate::export::Format::named(name).is_none()
+    {
+        return Command::Misused(format!(
+            "there is no format called {name}: say {}",
+            crate::export::FORMATS
+        ));
+    }
     match story {
         Some(story) => Command::Export {
             story,
@@ -369,6 +383,25 @@ fn parse_export(args: &[OsString]) -> Command {
         },
         None => Command::Usage,
     }
+}
+
+/// What is wrong with a run's budgets, if they cannot be read: an error
+/// of usage. (CLI-007)
+fn misread_budget(run: &Run) -> Option<String> {
+    if let Some(budget) = &run.budget
+        && crate::provider::prices::read_dollars(budget)
+            .filter(|cost| *cost > 0)
+            .is_none()
+    {
+        return Some(format!("--budget takes dollars, such as 5 or 2.50, not {budget}"));
+    }
+    if let Some(budget) = &run.budget_tokens {
+        let digits: String = budget.chars().filter(|c| !matches!(c, ',' | '_')).collect();
+        if digits.parse::<u64>().ok().filter(|tokens| *tokens > 0).is_none() {
+            return Some(format!("--budget-tokens takes a number of tokens, not {budget}"));
+        }
+    }
+    None
 }
 
 /// What follows `run` or `plan`: the story first, then what to draft and the
@@ -390,6 +423,8 @@ fn parse_run(args: &[OsString]) -> Option<Run> {
         };
         match flag.as_str() {
             "--model" | "-m" => run.model = Some(value()?),
+            // A value that cannot be read is a usage error, as a flag
+            // that cannot be is. (CLI-007)
             "--budget" => run.budget = Some(value()?),
             "--budget-tokens" => run.budget_tokens = Some(value()?),
             "--yes" | "-y" if attached.is_none() => run.yes = true,
@@ -509,7 +544,7 @@ fn is_flag(arg: &OsStr) -> bool {
 }
 
 /// A long flag given with its value after `=`, as `--out=book.epub`, split
-/// into the two, so every command takes both forms as `write` does. Any
+/// into the two, so every command takes both forms as `run` does. Any
 /// other argument comes back whole, with no value; so does `--out=` with
 /// nothing after it, which then reads as a flag storypnt does not take.
 fn flag_and_value(arg: &OsString) -> (OsString, Option<OsString>) {
@@ -663,7 +698,7 @@ mod tests {
             parsed(&["export", "--format", "html", "tides"]),
             export("tides", Some("html"), None)
         );
-        // A long flag takes its value after `=` as well, as `write` does.
+        // A long flag takes its value after `=` as well, as `run` does.
         assert_eq!(
             parsed(&["export", "tides", "--format=epub", "--out=b.epub"]),
             export("tides", Some("epub"), Some("b.epub"))

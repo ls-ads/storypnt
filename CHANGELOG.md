@@ -199,7 +199,9 @@ This project follows [Semantic Versioning](https://semver.org/).
 - `storypnt plan STORY [WHAT]` prints the plan `run` would, and starts
   nothing. `run` asks its question on standard error.
 - Every command answers `--help` with its own part of the usage, and
-  arguments storypnt cannot read exit with 2.
+  arguments storypnt cannot read exit with 2, as do values it cannot
+  read, such as a budget or a format, with a line saying which. Every
+  command that finds the story missing says how to make it.
 - Every tool an agent is given is a command too, with the same arguments
   and answer: `storypnt outline`, `read`, `brief`, `prose`, `propose`,
   `save-prose` and the rest, listed by `storypnt tools`. `versions` and
