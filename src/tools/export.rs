@@ -15,6 +15,15 @@ use crate::export::docx;
 use crate::export::epub::{self, Store};
 use crate::export::{self, Format, Manuscript};
 use crate::model::Id;
+use crate::plot;
+use crate::world::World;
+
+/// One chapter or one part of the book, to export alone.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Piece {
+    Chapter(String),
+    Part(String),
+}
 
 /// What an export made, before it is written anywhere.
 #[derive(Clone, Debug)]
@@ -32,6 +41,10 @@ pub struct Exported {
     /// Anything more the author should be told: where an ebook's cover
     /// came from, and what it lacks.
     pub said: Vec<String>,
+    /// For one chapter or part alone, its kind and its place in the book:
+    /// "chapter 3". Files are named by it, never by the chapter's own
+    /// title, which is story text. (SAFE-008)
+    pub piece: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -48,6 +61,24 @@ impl Story {
     /// has no title of its own. `story`, the story's file, is where an
     /// ebook's cover is looked for beside it. Writes nothing to disk.
     pub fn export(&mut self, format: Format, title: &str, story: Option<&Path>) -> Result<Exported, String> {
+        self.export_piece(format, title, story, None)
+    }
+
+    /// As `export`, but of one chapter or one part only when `piece` names
+    /// one: the same draft, with every other scene left out.
+    pub fn export_piece(
+        &mut self,
+        format: Format,
+        title: &str,
+        story: Option<&Path>,
+        piece: Option<&Piece>,
+    ) -> Result<Exported, String> {
+        // The piece is found first, so a name that means nothing stops the
+        // export before a draft is made for it.
+        let chosen = match piece {
+            Some(piece) => Some(chosen_piece(&*self.world()?, piece)?),
+            None => None,
+        };
         // The cover is read first, so an image that cannot be used stops
         // the export before a draft is made for it.
         let cover = match story {
@@ -63,11 +94,24 @@ impl Story {
         let held: HashMap<Id, Id> = self.store.draft_scenes(draft)?.into_iter().collect();
         let world = self.world()?;
         let mut prose = Vec::new();
+        let mut unwritten = 0;
         for slot in compile::Book::new(&world).scenes() {
+            let wanted = chosen.as_ref().is_none_or(|(id, _)| {
+                slot.chapter.as_ref() == Some(id)
+                    || slot
+                        .chapter
+                        .as_ref()
+                        .and_then(|chapter| world.reference(chapter, "part"))
+                        .as_ref()
+                        == Some(id)
+            });
             let text = match slot.scene.as_ref().and_then(|scene| held.get(scene)) {
-                Some(version) => self.version_text(version)?,
-                None => None,
+                Some(version) if wanted => self.version_text(version)?,
+                _ => None,
             };
+            if wanted && text.as_deref().is_none_or(|text| text.trim().is_empty()) {
+                unwritten += 1;
+            }
             prose.push(text);
         }
         let own = world
@@ -78,7 +122,10 @@ impl Story {
             0 => format!("draft {draft}"),
             state => format!("draft {draft} · state {state}"),
         };
-        let book = Manuscript::new(&world, own.unwrap_or(title), &stamp, row.made, &prose);
+        let mut book = Manuscript::new(&world, own.unwrap_or(title), &stamp, row.made, &prose);
+        // Scenes outside the piece were given no prose, so the manuscript
+        // counted them as unwritten; only the piece's own count.
+        book.unwritten = unwritten;
         let mut said = Vec::new();
         let files = match format {
             Format::Markdown => Files::One(export::markdown(&book)),
@@ -110,6 +157,7 @@ impl Story {
             scenes: book.scenes(),
             unwritten: book.unwritten,
             said,
+            piece: chosen.map(|(_, said)| said),
         })
     }
 }
@@ -179,6 +227,11 @@ impl Exported {
         } else {
             format!("wrote draft {}", self.draft)
         };
+        let what = match &self.piece {
+            Some(piece) => format!("{piece} of draft {}", self.draft),
+            None => format!("draft {}", self.draft),
+        };
+        let made = made.replacen(&format!("draft {}", self.draft), &what, 1);
         let mut said = format!("{made} as {} to {}", self.format.name(), place.display());
         if let Files::Folder(files) = &self.files {
             let s = if files.len() == 1 { "" } else { "s" };
@@ -209,9 +262,13 @@ pub fn export_place(story: &Path, named: Option<&Path>, exported: &Exported) -> 
     } else {
         ""
     };
+    let piece = exported
+        .piece
+        .as_deref()
+        .map_or_else(String::new, |piece| format!("-{}", piece.replace(' ', "-")));
     let name = match exported.format.ending() {
-        Some(ending) => format!("{stem}-draft-{}{store}.{ending}", exported.draft),
-        None => format!("{stem}-draft-{}", exported.draft),
+        Some(ending) => format!("{stem}-draft-{}{piece}{store}.{ending}", exported.draft),
+        None => format!("{stem}-draft-{}{piece}", exported.draft),
     };
     match named {
         Some(folder) if folder.is_dir() && exported.format != Format::Chapters => folder.join(name),
@@ -360,4 +417,38 @@ pub fn write_export(place: &Path, exported: &Exported) -> Result<Vec<PathBuf>, S
                 .collect()
         }
     }
+}
+
+/// The chapter or part `piece` names, found by its name, its id or
+/// `kind:name`, and how it is told: "chapter 3", by its place among the
+/// book's chapters.
+fn chosen_piece(world: &World, piece: &Piece) -> Result<(Id, String), String> {
+    let (kind, name, order) = match piece {
+        Piece::Chapter(name) => ("chapter", name, plot::chapters(world)),
+        Piece::Part(name) => ("part", name, plot::parts(world)),
+    };
+    let found: Vec<Id> = world
+        .called_as(name)
+        .into_iter()
+        .filter(|id| world.kind_of(id).is_some_and(|found| found.key == kind))
+        .collect();
+    let found = match found.as_slice() {
+        [one] => one.clone(),
+        [] => {
+            let by_id = Id::new(name.trim());
+            if world.kind_of(&by_id).is_some_and(|found| found.key == kind) {
+                by_id
+            } else {
+                return Err(format!("no {kind} is called {name}"));
+            }
+        }
+        many => {
+            return Err(format!(
+                "more than one {kind} is called {name}: give its id ({})",
+                world.kinds_and_ids(many)
+            ));
+        }
+    };
+    let place = order.iter().position(|id| *id == found).map_or(0, |at| at + 1);
+    Ok((found, format!("{kind} {place}")))
 }

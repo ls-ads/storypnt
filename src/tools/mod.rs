@@ -41,7 +41,7 @@ pub use crate::store::{DraftRow, ModelUse, NewRun, RunBegan, RunRow, StepEnd, St
 pub use check::Checked;
 pub use compare::{DraftsCompared, SceneCompared};
 pub use define::DefinitionTarget;
-pub use export::{Exported, Files, export_place, ready_to_write, write_export, write_whole};
+pub use export::{Exported, Files, Piece, export_place, ready_to_write, write_export, write_whole};
 pub use order::Order;
 pub use proposals::{Applied, Asked, EditLine, Proposal, Proposed, SavedProse, Standing, Target, asked_from_json};
 pub use versions::{Difference, SceneLine, StateVersion, Unwritten, Written, count_words};

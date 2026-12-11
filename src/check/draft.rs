@@ -11,9 +11,9 @@ use std::collections::HashSet;
 
 use super::accents::composed;
 use super::measure::{measure, median};
-use super::telling;
 use super::words::{NOT_NAMES, strong};
 use super::{Check, Finding};
+use super::{markup, telling};
 use crate::compile::{Book, Spread};
 use crate::model::Id;
 use crate::prose::{self, Block, is_accent};
@@ -167,6 +167,19 @@ impl<'b, 'a> Drafts<'b, 'a> {
         }
         if self.english {
             found.extend(telling::check(self.book, at, text));
+        }
+        // Marks are the same in every language, so this runs for all.
+        for stray in markup::stray_marks(text) {
+            let times = match stray.times {
+                1 => String::new(),
+                n => format!(", {n} times"),
+            };
+            let text = format!(
+                "{} in the prose{times}, which the book would print as they are: {}. First: \"{}\".",
+                stray.what, stray.instead, stray.first
+            );
+            let place = stray.first.trim_end_matches('…').to_string();
+            found.push(finding(Check::Markup, Vec::new(), text, Some(place)));
         }
         found
     }

@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use storypnt::cli::{self, Command};
 use storypnt::export::{FORMATS, Format};
 use storypnt::harness::{self, Scope};
-use storypnt::tools::{self, Story};
+use storypnt::tools::{self, Piece, Story};
 use storypnt::tui;
 
 fn main() -> ExitCode {
@@ -25,14 +25,25 @@ fn main() -> ExitCode {
         Command::Mcp(path) => storypnt::mcp::run(&path),
         Command::Check(path) => return check_story(&path),
         Command::Authorship { story, scene } => authorship(&story, scene.as_deref()),
-        Command::Export { story, format, out } => export_story(&story, format.as_deref(), out.as_deref()),
+        Command::Export {
+            story,
+            format,
+            out,
+            piece,
+        } => export_story(&story, format.as_deref(), out.as_deref(), piece.as_ref()),
         Command::Dump { story, out } => dump_story(&story, out.as_deref()),
         Command::Load { text, out } => load_story(&text, out.as_deref()),
         Command::Config(args) => configure(&args),
         Command::Write(write) => write_story(&write),
+        Command::HelpFor(command) => {
+            println!("{}", cli::help_for(&command));
+            Ok(())
+        }
+        // A command that cannot be read is a usage error, told apart from
+        // a failure by its own code, as every datapnt tool does. (CLI-007)
         Command::Usage => {
             eprintln!("{}", cli::USAGE);
-            return ExitCode::FAILURE;
+            return ExitCode::from(2);
         }
     };
 
@@ -54,12 +65,19 @@ fn configure(args: &[String]) -> Result<(), String> {
     storypnt::config_cli::run(args, &mut input, &mut std::io::stdout(), asking)
 }
 
-/// `storypnt write`: a person is asked for their yes only at a terminal.
+/// `storypnt write`: a person is asked for their yes only at a terminal,
+/// where the question, on standard error, can be seen and answered.
 fn write_story(write: &cli::Write) -> Result<(), String> {
     use std::io::IsTerminal;
-    let asking = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+    let asking = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
     let mut input = std::io::stdin().lock();
-    storypnt::write_cli::run(write, &mut input, &mut std::io::stdout(), asking)
+    storypnt::write_cli::run(
+        write,
+        &mut input,
+        &mut std::io::stdout(),
+        &mut std::io::stderr(),
+        asking,
+    )
 }
 
 fn new_story(path: &Path) -> Result<(), String> {
@@ -116,7 +134,7 @@ fn title_of(path: &Path) -> String {
 
 /// Write the book as a file, from the newest draft or one made for it.
 /// (OUT-001, TEXT-008)
-fn export_story(path: &Path, format: Option<&str>, out: Option<&Path>) -> Result<(), String> {
+fn export_story(path: &Path, format: Option<&str>, out: Option<&Path>, piece: Option<&Piece>) -> Result<(), String> {
     let format = match (format, out) {
         (Some(name), _) => {
             Format::named(name).ok_or_else(|| format!("there is no format called {name}: say {FORMATS}"))?
@@ -126,7 +144,7 @@ fn export_story(path: &Path, format: Option<&str>, out: Option<&Path>) -> Result
     };
     tools::ready_to_write(out, format)?;
     let mut story = Story::open(path)?;
-    let exported = story.export(format, &title_of(path), Some(path));
+    let exported = story.export_piece(format, &title_of(path), Some(path), piece);
     story.close()?;
     let exported = exported?;
     let place = tools::export_place(path, out, &exported);

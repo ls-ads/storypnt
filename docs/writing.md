@@ -252,6 +252,7 @@ What the checks find in a draft:
 | point of view | The scene is seen through a character's eyes and never names them. |
 | speaker not in the scene | Someone speaks who is in none of the events the scene tells. |
 | repeated phrase | A phrase of four words that comes three times or more in the scene. |
+| stray mark | A mark the prose may not carry, which the book would print as it is: bold (`**`) or underscores (`__`), a heading line starting with `#`, or backticks. A scene's own marks are `*words*` for emphasis, `***` alone on a line for a break, `>` for a quoted block and `|` for verse. |
 
 Some of these need a closer word.
 

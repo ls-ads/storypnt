@@ -6,6 +6,8 @@
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
+use crate::tools::Piece;
+
 /// Printed by `--help`, and as the error for arguments storypnt cannot read.
 pub const USAGE: &str = "\
 storypnt — a story-writing harness for the terminal
@@ -17,20 +19,21 @@ Usage:
   storypnt authorship STORY [scene NAME]
                           who wrote the book, or one scene: the author, a
                           model or an agent
-  storypnt export STORY [--format FORMAT] [--out PLACE]
+  storypnt export STORY [-f|--format FORMAT] [-o|--out PLACE]
+        [--chapter NAME | --part NAME]
                           write the book as markdown, chapters, text, html,
                           epub, kindle or docx
   storypnt dump STORY [--out FILE]
                           write the whole story as one text file, for git
   storypnt load TEXT [--out STORY]
                           make a new story file from what dump wrote
-  storypnt write STORY [WHAT] [--model NAME] [--limit DOLLARS]
-        [--limit-tokens N] [--no-extract] [--no-check] [--yes] [--new]
+  storypnt write STORY [WHAT] [-m|--model NAME] [--limit DOLLARS]
+        [--limit-tokens N] [--no-extract] [--no-check] [-y|--yes] [--new]
                           draft with a model, without the terminal view
   storypnt mcp STORY      serve the story to an agent over MCP, on stdio
   storypnt config [COMMAND]
                           the models storypnt may call: config --help says more
-  storypnt --help         show this help
+  storypnt --help         show this help; COMMAND --help shows one command's
   storypnt --version      show the version
 
 A story is one file, by custom ending in .storypnt. storypnt writes each
@@ -51,7 +54,9 @@ reader or store, and kindle the same book as Kindle Direct Publishing
 takes it; an ebook's cover is the JPEG or PNG beside the story named for
 it, as tides-cover.jpg beside tides.storypnt. docx is a manuscript to
 send to agents and editors, in standard manuscript format, with the
-contact block from the publishing sheet on its first page.
+contact block from the publishing sheet on its first page. --chapter or
+--part writes that one alone, from the same draft, in a file named for
+its place in the book: tides-draft-3-chapter-2.md.
 
 authorship counts the words of each scene's text by who wrote them, from
 the versions kept, and lists every version with its writer, and a
@@ -91,6 +96,9 @@ pub const EXTENSION: &str = "storypnt";
 pub enum Command {
     /// `--help` or `-h`: print the usage and succeed.
     Help,
+    /// `COMMAND --help`: print that command's part of the usage and
+    /// succeed. (CLI-007)
+    HelpFor(String),
     /// `--version` or `-V`: print the name and the version.
     Version,
     /// `new STORY`: start an empty story at this path.
@@ -112,6 +120,8 @@ pub enum Command {
         story: PathBuf,
         format: Option<String>,
         out: Option<PathBuf>,
+        /// One chapter or part alone, with `--chapter` or `--part`.
+        piece: Option<Piece>,
     },
     /// `dump STORY [--out FILE]`: write the whole story as text. (FILE-009)
     Dump { story: PathBuf, out: Option<PathBuf> },
@@ -155,6 +165,13 @@ pub struct Write {
 pub fn parse(args: &[OsString]) -> Command {
     match args {
         [flag] if flag == "--help" || flag == "-h" => Command::Help,
+        // A command asked for its help, wherever the flag stands. config
+        // reads its own, which says more.
+        [word, rest @ ..]
+            if word != "config" && is_command(word) && rest.iter().any(|arg| arg == "--help" || arg == "-h") =>
+        {
+            Command::HelpFor(word.to_string_lossy().into_owned())
+        }
         [flag] if flag == "--version" || flag == "-V" => Command::Version,
         [word, target] if word == "new" && !is_flag(target) => Command::New(new_story_path(target)),
         [word, target] if word == "mcp" && !is_flag(target) => Command::Mcp(PathBuf::from(target)),
@@ -194,6 +211,34 @@ pub fn parse(args: &[OsString]) -> Command {
     }
 }
 
+/// One command's part of the usage: its lines there, and the paragraphs
+/// below that say what it does. The text is the usage's own, so the two
+/// cannot drift apart.
+pub fn help_for(command: &str) -> String {
+    let start = format!("  storypnt {command}");
+    let mut lines: Vec<&str> = Vec::new();
+    let mut taking = false;
+    for line in USAGE.lines() {
+        if line.starts_with(&start) && line[start.len()..].starts_with([' ', '\n']) || line == start {
+            taking = true;
+        } else if taking && !line.starts_with("        ") {
+            taking = false;
+        }
+        if taking {
+            lines.push(line);
+        }
+    }
+    let mut help = format!("Usage:\n{}", lines.join("\n"));
+    let lead = format!("{command} ");
+    for paragraph in USAGE.split("\n\n").skip(1) {
+        if paragraph.lines().any(|line| line.starts_with(&lead)) {
+            help.push_str("\n\n");
+            help.push_str(paragraph.trim_end());
+        }
+    }
+    help
+}
+
 /// A word that names a command, so a story by that name is opened as
 /// `./new`, as the usage says.
 fn is_command(arg: &OsStr) -> bool {
@@ -218,10 +263,21 @@ fn parse_export(args: &[OsString]) -> Command {
     let mut story = None;
     let mut format = None;
     let mut out = None;
+    let mut piece = None;
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         let (flag, given) = flag_and_value(arg);
-        if flag == "--format" || flag == "-f" {
+        if (flag == "--chapter" || flag == "--part") && piece.is_none() {
+            let Some(name) = given.or_else(|| args.next().cloned()) else {
+                return Command::Usage;
+            };
+            let name = name.to_string_lossy().into_owned();
+            piece = Some(if flag == "--chapter" {
+                Piece::Chapter(name)
+            } else {
+                Piece::Part(name)
+            });
+        } else if flag == "--format" || flag == "-f" {
             let Some(name) = given.or_else(|| args.next().cloned()) else {
                 return Command::Usage;
             };
@@ -238,7 +294,12 @@ fn parse_export(args: &[OsString]) -> Command {
         }
     }
     match story {
-        Some(story) => Command::Export { story, format, out },
+        Some(story) => Command::Export {
+            story,
+            format,
+            out,
+            piece,
+        },
         None => Command::Usage,
     }
 }
@@ -426,11 +487,34 @@ mod tests {
     }
 
     #[test]
+    fn export_takes_one_chapter_or_one_part() {
+        let piece = |args: &[&str]| match parsed(args) {
+            Command::Export { piece, .. } => piece,
+            other => panic!("not an export: {other:?}"),
+        };
+        assert_eq!(
+            piece(&["export", "tides", "--chapter", "The Letter"]),
+            Some(Piece::Chapter("The Letter".into()))
+        );
+        assert_eq!(
+            piece(&["export", "--part=Two", "tides"]),
+            Some(Piece::Part("Two".into()))
+        );
+        // One piece at a time.
+        assert_eq!(
+            parsed(&["export", "tides", "--part", "One", "--chapter", "Two"]),
+            Command::Usage
+        );
+        assert_eq!(parsed(&["export", "tides", "--chapter"]), Command::Usage);
+    }
+
+    #[test]
     fn export_takes_its_format_and_place_in_any_order_after_the_story() {
         let export = |story: &str, format: Option<&str>, out: Option<&str>| Command::Export {
             story: PathBuf::from(story),
             format: format.map(str::to_string),
             out: out.map(PathBuf::from),
+            piece: None,
         };
         assert_eq!(parsed(&["export", "tides"]), export("tides", None, None));
         assert_eq!(

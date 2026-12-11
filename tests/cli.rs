@@ -75,7 +75,8 @@ fn help_prints_the_usage_and_succeeds() {
 #[test]
 fn no_arguments_prints_the_usage_as_an_error() {
     let output = storypnt(&[]);
-    assert_eq!(output.status.code(), Some(1));
+    // A usage error has its own code, apart from a failure. (CLI-007)
+    assert_eq!(output.status.code(), Some(2));
     assert!(output.stdout.is_empty(), "the usage belongs on standard error");
     assert!(text(&output.stderr).contains("Usage:"));
 }
@@ -84,9 +85,30 @@ fn no_arguments_prints_the_usage_as_an_error() {
 fn arguments_it_cannot_read_are_an_error() {
     for args in [&["--nope"][..], &["new"], &["new", "--force"], &["one", "two"]] {
         let output = storypnt(args);
-        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
         assert!(text(&output.stderr).contains("Usage:"), "{args:?}");
     }
+}
+
+/// Every command answers --help or -h, wherever it stands, with its own
+/// part of the usage on standard output, and succeeds. (CLI-007)
+#[test]
+fn every_command_has_its_own_help() {
+    for command in ["new", "check", "authorship", "export", "dump", "load", "write", "mcp"] {
+        for args in [vec![command, "--help"], vec![command, "tides", "-h"]] {
+            let output = storypnt(&args);
+            assert_eq!(output.status.code(), Some(0), "{args:?}");
+            let help = text(&output.stdout);
+            assert!(help.contains(&format!("storypnt {command}")), "{args:?}: {help}");
+            assert!(output.stderr.is_empty(), "{args:?}");
+        }
+    }
+    let export = text(&storypnt(&["export", "-h"]).stdout);
+    assert!(
+        export.contains("-f|--format") && export.contains("--chapter"),
+        "{export}"
+    );
+    assert!(!export.contains("storypnt write"), "{export}");
 }
 
 #[test]
@@ -401,7 +423,7 @@ fn export_writes_the_book_beside_the_story_named_for_its_draft() {
         "storypnt: there is no format called pdf: say markdown, chapters, text, html, epub, kindle or docx\n"
     );
     let bare = storypnt(&["export"]);
-    assert_eq!(bare.status.code(), Some(1), "export needs a story");
+    assert_eq!(bare.status.code(), Some(2), "export needs a story: a usage error");
 }
 
 /// `dump` writes the whole story as text beside it, and `load` reads it

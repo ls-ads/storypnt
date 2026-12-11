@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use common::Folder;
 use common::stair::Book;
 use storypnt::export::Format;
-use storypnt::tools::{AUTHOR, Exported, Files, Story, export_place, ready_to_write, write_export, write_whole};
+use storypnt::tools::{AUTHOR, Exported, Files, Piece, Story, export_place, ready_to_write, write_export, write_whole};
 
 fn golden(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -358,4 +358,68 @@ fn a_spelling_of_uk_or_us_is_english() {
     book.set(&story, "spelling", "UK");
     let html = one(&book.export(Format::Html)).to_string();
     assert!(html.contains("<html lang=\"en-GB\">"), "{}", &html[..120]);
+}
+
+/// One chapter, or one part, exported alone: the same draft as the whole
+/// book, with every other scene left out, in a file named for the piece's
+/// place in the book rather than its title. (OUT-001, SAFE-008)
+#[test]
+fn one_chapter_or_one_part_is_exported_alone() {
+    let mut book = Book::new();
+    let story = book.path();
+    let chapter = book
+        .story
+        .export_piece(
+            Format::Markdown,
+            "stair",
+            Some(&story),
+            Some(&Piece::Chapter("The Letter".into())),
+        )
+        .unwrap();
+    let text = one(&chapter);
+    assert!(text.contains("gave way") && text.contains("Oswin"), "{text}");
+    assert!(!text.contains("town forgets") && !text.contains("fathom"), "{text}");
+    assert_eq!(chapter.draft, 1);
+    assert_eq!(chapter.unwritten, 0);
+    let place = export_place(&story, None, &chapter);
+    assert_eq!(place, book.folder.file("stair-draft-1-chapter-1.md"));
+    assert!(
+        chapter.told(&place)[0].starts_with("made chapter 1 of draft 1 and wrote it as Markdown"),
+        "{:?}",
+        chapter.told(&place)
+    );
+
+    let part = book
+        .story
+        .export_piece(Format::Text, "stair", Some(&story), Some(&Piece::Part("Two".into())))
+        .unwrap();
+    let text = one(&part);
+    assert!(text.contains("town forgets"), "{text}");
+    assert!(!text.contains("gave way"), "{text}");
+    // The same draft serves the whole book afterwards: a piece makes none.
+    assert_eq!(part.draft, 1);
+    assert!(!book.export(Format::Markdown).new_draft);
+
+    // A chapter with no prose yet says so, and a name that is no chapter
+    // stops the export.
+    let empty = book
+        .story
+        .export_piece(
+            Format::Markdown,
+            "stair",
+            Some(&story),
+            Some(&Piece::Chapter("Low Water".into())),
+        )
+        .unwrap();
+    assert_eq!((empty.scenes, empty.unwritten), (0, 1));
+    let refused = book
+        .story
+        .export_piece(
+            Format::Markdown,
+            "stair",
+            Some(&story),
+            Some(&Piece::Chapter("Two".into())),
+        )
+        .unwrap_err();
+    assert_eq!(refused, "no chapter is called Two");
 }

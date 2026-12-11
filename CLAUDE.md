@@ -6,6 +6,9 @@ Requirements live in `spec/`, a separate private repository that is ignored by
 this one. If `spec/` exists, read `spec/README.md` first and follow its read
 order. If it does not exist, stop and ask — do not guess at requirements.
 
+The specpnt MCP is registered for this repository: make every change to
+`spec/` through it, not by editing files.
+
 ## Rules
 
 - Never copy text from `spec/` into this repository, commit messages, issues,

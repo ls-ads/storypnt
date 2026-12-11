@@ -20,7 +20,12 @@ and `-o` are short for them:
 storypnt export mybook.storypnt
 storypnt export mybook.storypnt --format epub
 storypnt export mybook.storypnt -f text -o book.txt
+storypnt export mybook.storypnt --chapter "The Letter" -f docx
 ```
+
+`--chapter NAME` or `--part NAME` writes that one alone, in any format,
+from the same draft as the whole book. The file is named for its place in
+the book, not its title: `mybook-draft-3-chapter-2.docx`.
 
 | Format | Writes | Beside the story as |
 |---|---|---|

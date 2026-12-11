@@ -17,7 +17,16 @@ use crate::tools::Story;
 
 /// Run `storypnt write`. `asking` says whether there is a person at a
 /// terminal to say yes.
-pub fn run(write: &Write, input: &mut dyn BufRead, out: &mut dyn std::io::Write, asking: bool) -> Result<(), String> {
+/// `out` takes what the run reports; `ask` takes the question put to a
+/// person, which belongs on standard error so that standard output holds
+/// only the report. (CLI-007)
+pub fn run(
+    write: &Write,
+    input: &mut dyn BufRead,
+    out: &mut dyn std::io::Write,
+    ask: &mut dyn std::io::Write,
+    asking: bool,
+) -> Result<(), String> {
     let mut models = config::load()?;
     harness::ask_vendors(&mut models);
     let mut story = Story::open(&write.story)?;
@@ -45,8 +54,9 @@ pub fn run(write: &Write, input: &mut dyn BufRead, out: &mut dyn std::io::Write,
         if !asking {
             return Err("a run waits for your yes: add --yes to start it without being asked".to_string());
         }
-        write!(out, "Start? [y/N] ").map_err(shown)?;
         out.flush().map_err(shown)?;
+        write!(ask, "Start? [y/N] ").map_err(shown)?;
+        ask.flush().map_err(shown)?;
         let mut answer = String::new();
         input
             .read_line(&mut answer)

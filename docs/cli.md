@@ -13,7 +13,7 @@ storypnt STORY
 storypnt new STORY
 storypnt check STORY
 storypnt authorship STORY [scene NAME]
-storypnt export STORY [--format FORMAT] [--out PLACE]
+storypnt export STORY [--format FORMAT] [--out PLACE] [--chapter NAME | --part NAME]
 storypnt dump STORY [--out FILE]
 storypnt load TEXT [--out STORY]
 storypnt write STORY [WHAT] [--model NAME] [--limit DOLLARS] [--limit-tokens N]
@@ -63,11 +63,12 @@ calls the model.
 | `storypnt mcp` STORY | Serve the story to an AI agent over MCP, on standard input and output. |
 | `storypnt config` [COMMAND] | The models storypnt may call. |
 | `storypnt -h`, `storypnt --help` | Print the usage, and succeed. |
+| `storypnt` COMMAND `--help` | Print that command's part of the usage, and succeed. |
 | `storypnt -V`, `storypnt --version` | Print the name and the version. |
 
-`--help` or `-h`, and `--version` or `-V`, must come alone after
-`storypnt`. With anything after them, storypnt prints the usage as an
-error, as it does for any arguments it cannot read.
+After a command, `--help` or `-h` may stand anywhere: `storypnt export
+tides.storypnt --help` prints the help for `export` and does nothing else.
+Otherwise `--help` and `--version` come alone after `storypnt`.
 
 A long flag takes its value after a space or after `=`: `--out book.epub`
 and `--out=book.epub` are the same. A short flag takes it after a space.
@@ -127,6 +128,8 @@ it made itself in the same format.
 |---|---|
 | `-f`, `--format` FORMAT | The format, from the table below. Without it, the format follows the ending of `--out`, or else is Markdown. |
 | `-o`, `--out` PLACE | The file to write, or for `chapters`, the folder. A folder that is there already takes the file, under the name it would have had beside the story. |
+| `--chapter` NAME | Only that chapter, by its name or id, from the same draft. The file is named for its place in the book: `tides-draft-3-chapter-2.md`. |
+| `--part` NAME | Only that part, the same way: `tides-draft-3-part-1.md`. |
 
 | Format | What it writes |
 |---|---|
@@ -402,9 +405,9 @@ storypnt may also make these beside a story called `tides.storypnt`:
 
 ## Exit status
 
-0 on success, and 1 on failure. A failure is reported on standard error, on
-a line that starts `storypnt:`; arguments storypnt cannot read print the
-usage there as well. `storypnt check` also exits with 1 when it finds
+0 on success, 1 on failure, and 2 for arguments storypnt cannot read. A
+failure is reported on standard error, on a line that starts `storypnt:`;
+arguments it cannot read print the usage there instead. `storypnt check` also exits with 1 when it finds
 anything, and `storypnt write` when a run ends without finishing.
 
 ## Examples

@@ -10,6 +10,7 @@
 
 mod accents;
 mod draft;
+mod markup;
 mod measure;
 mod state;
 mod telling;
@@ -82,6 +83,9 @@ pub enum Check {
     Speaker,
     /// A phrase that comes again and again in one scene.
     Repeated,
+    /// A mark the prose may not carry, such as Markdown's bold or a
+    /// heading, which would reach the reader as bare characters.
+    Markup,
     /// Not a rule: what a model said reading a draft in a run, kept by the
     /// run and listed beside the checks' own. `book` and `scene` never
     /// find it. (CHECK-008)
@@ -111,6 +115,7 @@ impl Check {
             Check::Viewpoint => "point of view",
             Check::Speaker => "speaker not in the scene",
             Check::Repeated => "repeated phrase",
+            Check::Markup => "stray mark",
             Check::Read => "read by a model",
         }
     }

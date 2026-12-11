@@ -155,6 +155,11 @@ beside
 The file to write, or for
 .BR chapters ,
 the folder.
+.TP
+.BR \-\-chapter " \fIname\fP, " \-\-part " \fIname\fP"
+Write only that chapter or part, by its name or id, from the same draft.
+The file is named for its place in the book, such as
+.IR tides\-draft\-3\-chapter\-2.md .
 .RE
 .TP
 .BI "storypnt dump" " story"
@@ -247,6 +252,10 @@ An agent never replaces prose you wrote: its version waits beside yours.
 .TP
 .BR "storypnt \-h" ", " "storypnt \-\-help"
 Print the usage and succeed.
+.TP
+.BI "storypnt " command " \-\-help"
+Print that command's part of the usage and succeed.
+The flag may stand anywhere after the command.
 .TP
 .BR "storypnt \-V" ", " "storypnt \-\-version"
 Print the name and the version.
@@ -705,10 +714,10 @@ or
 and on Linux and macOS where the folders are when the XDG variables are
 not set.
 .SH EXIT STATUS
-0 on success, and 1 on failure.
+0 on success, 1 on failure, and 2 for arguments storypnt cannot read.
 A failure is reported on standard error, on a line that starts
 .BR storypnt: ;
-arguments storypnt cannot read print the usage there as well.
+arguments it cannot read print the usage there instead.
 .B check
 also exits with 1 when it finds anything, and
 .B write

@@ -1,6 +1,6 @@
 //! What a step is expected to take, in tokens and money, worked out here
 //! before anything is sent. No vendor is asked to count the tokens: that
-//! would send it the story before the author has said yes. (SAFE-003,
+//! would send it the story before the author agrees to the run. (SAFE-003,
 //! SAFE-007)
 //!
 //! A brief is measured in characters, which say how many tokens it is

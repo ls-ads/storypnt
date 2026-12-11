@@ -824,3 +824,25 @@ fn a_name_said_again_is_not_a_repeated_phrase() {
     assert_eq!(repeated.len(), 1, "{repeated:#?}");
     assert!(repeated[0].contains("shook her head"), "{repeated:#?}");
 }
+
+/// A model trained on Markdown writes a heading and bold; storypnt reads
+/// neither, so the book would print the bare characters. Emphasis and a
+/// break inside the scene are storypnt's own marks and pass. (CHECK-001)
+#[test]
+fn markdown_marks_storypnt_does_not_read_are_found() {
+    let mut book = Book::new();
+    book.event("The crew hauls the boat", &[]);
+    book.scene(
+        "The haul",
+        &[("tells", "The crew hauls the boat")],
+        Some("## The Haul\n\nThe men **hauled** the boat, and *sang*.\n\n***\n\nThe tide turned."),
+    );
+    let stray = found(&mut book, Check::Markup);
+    assert_eq!(stray.len(), 2, "{stray:#?}");
+    assert!(
+        stray[0].starts_with("bold marks (**) in the prose, 2 times"),
+        "{stray:#?}"
+    );
+    assert!(stray[1].starts_with("a heading (#) in the prose"), "{stray:#?}");
+    assert!(stray[1].contains("First: \"## The Haul\""), "{stray:#?}");
+}
