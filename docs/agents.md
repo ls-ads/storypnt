@@ -227,7 +227,7 @@ aside. The terminal view says so, and so does the reply to the agent.
 ## Several programs, one story
 
 One story can be open in several programs at once: your terminal view, a
-run, `storypnt write`, and the `storypnt mcp` of each agent. Each writes
+run, `storypnt run`, and the `storypnt mcp` of each agent. Each writes
 when it likes. Every change each program makes is kept, once, on one line
 of history, and each can be undone.
 

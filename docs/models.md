@@ -23,7 +23,7 @@ storypnt config check opus
 ```
 
 The word after `add` is the name you give the model. It is one word, and
-you use it everywhere else: `storypnt write --model opus`, a scene's
+you use it everywhere else: `storypnt run --model opus`, a scene's
 `model` field, and the plan of a run. `config check opus` asks the vendor
 whether the model answers, and sends nothing of any story.
 
@@ -240,7 +240,7 @@ storypnt takes the first of these it has:
 Of the four APIs, only `compatible` has vendors that say their prices,
 OpenRouter among them. storypnt asks the vendor of each such model that is
 not on your machine, and has no price of yours, before the first plan
-the terminal view shows and before `storypnt write` plans. It sends no key
+the terminal view shows and before `storypnt run` plans. It sends no key
 and nothing of the story, and waits ten seconds at most for them all.
 Opening a story contacts nobody.
 
@@ -276,7 +276,7 @@ has written.
 
 A run has a model of its own, and a step can have another.
 
-The run's model is the one `--model NAME` names for `storypnt write`, or
+The run's model is the one `--model NAME` names for `storypnt run`, or
 `m` chooses in the plan. Otherwise it is the default:
 
 1. the model marked `default = yes`, unless its `for` leaves out `draft`;
@@ -337,7 +337,7 @@ rebuild of every scene in the book that has gone stale.
 | `:run premise` | A start from the premise, as "A start from the premise" below says. |
 
 A name is written as it is, such as `:run chapter Low Water`, and may be in
-quotes. `storypnt write` takes the same words.
+quotes. `storypnt run` takes the same words.
 
 In a run over the whole book, one part or chapter, or the stale scenes:
 
@@ -409,19 +409,19 @@ for run 3.
 
 Every run stops at a limit in tokens and a limit in dollars, whichever
 comes first. Each is half as much again as the estimate, unless
-`storypnt write` is given its own. A run whose price is not known, or that
+`storypnt run` is given its own. A run whose price is not known, or that
 costs nothing, has a limit in tokens only.
 
 Before each call, storypnt checks the call fits in what is left. If it
 would not, the run stops there, and says so:
-`"The storm" would pass the limit: it is expected to cost $0.42, and $0.31 of the $6.20 is left`.
+`"The storm" would go over the budget: it is expected to cost $0.42, and $0.31 of the $6.20 is left`.
 
 No call is allowed more tokens than the limits have room for. As the
 answer arrives it is counted, and an answer that reaches a limit is stopped
-there, and nothing of it is kept: `reached the limit of $6.20`.
+there, and nothing of it is kept: `reached the budget of $6.20`.
 
 In the terminal view the limits are always half as much again as the
-estimate. `storypnt write` takes `--limit` in dollars and `--limit-tokens`;
+estimate. `storypnt run` takes `--budget` in dollars and `--budget-tokens`;
 each sets one limit, and the other stays as it was.
 
 ## The Run view
@@ -461,7 +461,7 @@ whose storypnt was killed, can carry on where it was.
 - In the Run view, `r` on the run plans what it has left: every step that
   was waiting, failed or stopped. That includes the failed steps of a run
   that otherwise finished, such as a scene the model refused.
-- `storypnt write STORY` carries on a run that did not finish, before it
+- `storypnt run STORY` carries on a run that did not finish, before it
   will start a new one: `Carry on run 1: the book.`
 
 The plan opens as before, and nothing is sent until `y`. A run carried on
@@ -498,7 +498,7 @@ from `storypnt check`, and to agents. `storypnt check` prints it, but does
 not fail on it.
 
 `e` and `c` in the plan leave out either reading, as `--no-extract` and
-`--no-check` do for `storypnt write`.
+`--no-check` do for `storypnt run`.
 
 ## Refused, cut off or failed
 
@@ -545,16 +545,16 @@ state. The run's note is under the scene's pane, such as
 `run 2: failed: refused:` and the reason. This stays until the scene has a
 version made after that run began. Agents see the same in the outline.
 
-## storypnt write
+## storypnt run
 
-`storypnt write` runs a model with no terminal view.
+`storypnt run` runs a model with no terminal view.
 
 ```sh
-storypnt write mybook.storypnt                      # the whole book
-storypnt write mybook.storypnt chapter "Low Water"
-storypnt write mybook.storypnt stale                # what changed since
-storypnt write mybook.storypnt premise              # a start from the premise
-storypnt write mybook.storypnt --model opus --limit 5 --yes
+storypnt run mybook.storypnt                      # the whole book
+storypnt run mybook.storypnt chapter "Low Water"
+storypnt run mybook.storypnt stale                # what changed since
+storypnt run mybook.storypnt premise              # a start from the premise
+storypnt run mybook.storypnt --model opus --budget 5 --yes
 ```
 
 What to write is `book` (the default), `stale`, `premise`, or `chapter`,
@@ -563,17 +563,19 @@ What to write is `book` (the default), `stale`, `premise`, or `chapter`,
 | Flag | What it does |
 |---|---|
 | `-m`, `--model NAME` | Drafts with this model from `providers.ini`, in place of the default. |
-| `--limit DOLLARS` | Stops the run at this much money, such as `5` or `2.50`. |
-| `--limit-tokens N` | Stops the run at this many tokens. |
+| `--budget DOLLARS` | Stops the run at this much money, such as `5` or `2.50`. |
+| `--budget-tokens N` | Stops the run at this many tokens. |
 | `--no-extract` | Leaves out the readings for what is new. |
 | `--no-check` | Leaves out the readings against limits and records. |
 | `-y`, `--yes` | Starts without asking. Needed where nobody can answer. |
 | `--new` | Starts a new run, even though an earlier one did not finish. |
 
-`--model=NAME`, `--limit=5` and `--limit-tokens=N` work too.
+`--model=NAME`, `--budget=5` and `--budget-tokens=N` work too.
 
-`write` prints the plan, its steps and the scenes it leaves, then asks
-`Start? [y/N]`. Without a terminal, and without `--yes`, it stops there:
+`run` prints the plan, its steps and the scenes it leaves, then asks
+`Start? [y/N]` on standard error. `storypnt plan` takes the same words and
+flags, but not `--yes`, prints the same plan, and stops: nothing is sent
+to be written and nothing is spent. Without a terminal, and without `--yes`, it stops there:
 `a run waits for your yes: add --yes to start it without being asked`.
 
 Once started, it prints a line as each step begins, such as
@@ -583,22 +585,22 @@ run ended and what it spent. A whole-book run that finishes makes a draft
 of the book.
 
 It exits with 0 when the run is done, and with 1 when it stopped or
-failed, saying `storypnt write STORY carries it on`.
+failed, saying `storypnt run STORY carries it on`.
 
-If an earlier run did not finish, `write` carries it on first, and takes
+If an earlier run did not finish, `run` carries it on first, and takes
 no words, `--model`, `--no-extract` or `--no-check` while it does. Given
 any of them, it says
-`run 1 (the book) has not finished: storypnt write STORY carries it on, or --new starts another`.
-`--limit` and `--limit-tokens` still apply.
+`run 1 (the book) has not finished: storypnt run STORY carries it on, or --new starts another`.
+`--budget` and `--budget-tokens` still apply.
 
-`write` has no stop key of its own: `Ctrl-c` ends storypnt at once, and the
-next `storypnt write` carries the run on.
+`run` has no stop key of its own: `Ctrl-c` ends storypnt at once, and the
+next `storypnt run` carries the run on.
 
 ## A start from the premise
 
 A story with a premise and little else can start from it. Write the
 premise on the story's sheet, at the top of the World view, then use
-`:run premise` or `storypnt write STORY premise`.
+`:run premise` or `storypnt run STORY premise`.
 
 The plan has one step, `outline`. The model is sent the story's sheet, the
 premise and what the story holds already, and is asked for a cast, their

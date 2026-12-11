@@ -40,19 +40,24 @@ storypnt \- a story-writing harness for the terminal
 .RB [ \-\-out
 .IR story ]
 .br
-.B storypnt write
+.B storypnt run
 .I story
 .RI [ what ]
 .RB [ \-\-model
 .IR name ]
-.RB [ \-\-limit
+.RB [ \-\-budget
 .IR dollars ]
-.RB [ \-\-limit\-tokens
+.RB [ \-\-budget\-tokens
 .IR n ]
 .RB [ \-\-no\-extract ]
 .RB [ \-\-no\-check ]
 .RB [ \-\-yes ]
 .RB [ \-\-new ]
+.br
+.B storypnt plan
+.I story
+.RI [ what ]
+.RI [ "flags of run" ]
 .br
 .B storypnt mcp
 .I story
@@ -188,7 +193,7 @@ unless
 names it.
 It never replaces a file.
 .TP
-.BI "storypnt write" " story" " \fR[\fPwhat\fR]\fP"
+.BI "storypnt run" " story" " \fR[\fPwhat\fR]\fP"
 Draft with a model, without the terminal view.
 .I what
 is
@@ -208,8 +213,8 @@ them.
 It prints the plan, each step with its model and estimate, and waits for
 .BR y .
 A run that was stopped or killed carries on where it was the next time
-.B write
-is run.
+.B run
+is given.
 Each scene written is then read by a model, for what it established
 that the story does not hold, which is offered in Review, and against
 its content limits and the records.
@@ -220,12 +225,12 @@ The model to draft with, by its name in
 .IR providers.ini ,
 in place of the default.
 .TP
-.BI \-\-limit " dollars"
+.BI \-\-budget " dollars"
 Stop the run once it has spent this much.
-Without a limit, a run stops once it has cost one and a half times
+Without a budget, a run stops once it has cost one and a half times
 its estimate.
 .TP
-.BI \-\-limit\-tokens " n"
+.BI \-\-budget\-tokens " n"
 Stop the run once it has used this many tokens.
 .TP
 .B \-\-no\-extract
@@ -240,6 +245,13 @@ Start without asking, as it must where nobody can be asked.
 .B \-\-new
 Start a new run even though one stopped before it finished.
 .RE
+.TP
+.BI "storypnt plan" " story" " \fR[\fPwhat\fR]\fP"
+Print the plan
+.B run
+would print, from the same words and flags but
+.BR \-\-yes ,
+and stop: no model is asked to write anything and nothing is spent.
 .TP
 .BI "storypnt mcp" " story"
 Serve the story to an AI agent over the Model Context Protocol, on
@@ -720,7 +732,7 @@ A failure is reported on standard error, on a line that starts
 arguments it cannot read print the usage there instead.
 .B check
 also exits with 1 when it finds anything, and
-.B write
+.B run
 when a run ends without finishing.
 .SH EXAMPLES
 Start a story and open it:
@@ -738,7 +750,7 @@ five dollars:
 .RS
 .nf
 storypnt config add opus \-\-api anthropic \-\-model claude\-opus\-5\-5
-storypnt write tides.storypnt \-\-limit 5
+storypnt run tides.storypnt \-\-budget 5
 .fi
 .RE
 .PP

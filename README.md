@@ -8,7 +8,7 @@ and for your AI agent.
 > the views where you keep the world, shape the plot and write the scenes
 > in your own editor. An AI agent you already use can draft from it,
 > through `storypnt mcp`, and storypnt calls models too: `r` in Draft, or
-> `storypnt write`, drafts with any model you set up. The book comes out as
+> `storypnt run`, drafts with any model you set up. The book comes out as
 > an ebook or a manuscript. "Where it is going" below is the plan, not a
 > list of features.
 
@@ -22,7 +22,7 @@ Install it (see below), then:
 storypnt new mybook               # makes mybook.storypnt
 storypnt mybook.storypnt          # opens it
 storypnt check mybook.storypnt    # lists what the plan and drafts get wrong
-storypnt write mybook.storypnt    # drafts the book with a model you set up
+storypnt run mybook.storypnt    # drafts the book with a model you set up
 storypnt export mybook.storypnt   # writes the book beside it, as Markdown
 storypnt dump mybook.storypnt     # writes the whole story as text, for git
 storypnt load mybook.storypnt.txt --out again.storypnt
@@ -271,30 +271,30 @@ names any it used without asking. See Subscriptions in
 Then:
 
 ```sh
-storypnt write mybook.storypnt                      # the whole book
-storypnt write mybook.storypnt chapter "Low Water"
-storypnt write mybook.storypnt stale                # what changed since
-storypnt write mybook.storypnt premise              # a start from the premise
+storypnt run mybook.storypnt                      # the whole book
+storypnt run mybook.storypnt chapter "Low Water"
+storypnt run mybook.storypnt stale                # what changed since
+storypnt run mybook.storypnt premise              # a start from the premise
 ```
 
 In the views, `r` in Draft plans the same run for what is under the
-cursor, and `:run` takes the same words as `write`: `:run chapter Low
+cursor, and `:run` takes the same words as `run`: `:run chapter Low
 Water`.
 
 A story with nothing in it yet but a premise, written on its sheet at the
-top of the World view, can start from that: `write STORY premise`, or
+top of the World view, can start from that: `run STORY premise`, or
 `:run premise`, asks a model for a cast, places, arcs and the events in
 the order the book tells them. It all arrives in Review as one proposal,
 and nothing is made until you apply it. What you have made already is
 kept, and built around.
 
-Before anything is sent, `write` lists each scene it will draft, the model
+Before anything is sent, `run` lists each scene it will draft, the model
 and who sells it, how much text goes and what it should cost, and waits
 for `y`. The cost is reckoned at your own price for the model if
 `providers.ini` gives one, else at the vendor's where the vendor says it,
 as OpenRouter does, else at storypnt's own dated table, which is shown as
-an estimate. A run stops at its limit, half as much again as the estimate
-unless `--limit` (dollars) or `--limit-tokens` says otherwise. Each scene
+an estimate. `storypnt plan` shows the same and stops. A run stops at its budget, half as much again as the estimate
+unless `--budget` (dollars) or `--budget-tokens` says otherwise. Each scene
 is kept as it is written, as a new version marked with the model that
 wrote it, so a run that is stopped or killed carries on where it was the
 next time. Scenes you wrote yourself, and scenes marked final, are left
@@ -311,7 +311,7 @@ other reads the prose against the scene's limits on violence and sexual
 content and against the story's records, and what it finds shows with
 the checks: under `x` in Draft, in `:checks`, and from `storypnt check`.
 In the plan, `e` and `c` leave either kind out, as `--no-extract` and
-`--no-check` do for `write`. `providers.ini` can give each kind its own
+`--no-check` do for `run`. `providers.ini` can give each kind its own
 model, with `for = extract` or `for = check`.
 
 A run uses the model marked `default = yes` in `providers.ini`, or the

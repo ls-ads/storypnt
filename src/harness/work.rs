@@ -856,7 +856,7 @@ impl Worker<'_> {
         let spent_cost = self.cost - self.cost_before;
         if self.limit_tokens > 0 && spent_tokens + planned.input + planned.output > self.limit_tokens {
             let note = format!(
-                "\"{title}\" would pass the limit: it is expected to take {} tokens, and {} of the {} are left",
+                "\"{title}\" would go over the budget: it is expected to take {} tokens, and {} of the {} are left",
                 counted(planned.input + planned.output),
                 counted(self.limit_tokens.saturating_sub(spent_tokens)),
                 counted(self.limit_tokens)
@@ -868,7 +868,7 @@ impl Worker<'_> {
             && spent_cost + planned.cost(&prices) > self.limit_cost
         {
             let note = format!(
-                "\"{title}\" would pass the limit: it is expected to cost {}, and {} of the {} is left",
+                "\"{title}\" would go over the budget: it is expected to cost {}, and {} of the {} is left",
                 prices::money(planned.cost(&prices)),
                 prices::money(self.limit_cost.saturating_sub(spent_cost)),
                 prices::money(self.limit_cost)
@@ -942,8 +942,8 @@ impl Worker<'_> {
                 limit_cost > 0 && prices.is_some_and(|prices| spent_cost + running.cost(&prices) > limit_cost);
             if limit_reached.is_none() && (over_tokens || over_cost) {
                 limit_reached = Some(match over_tokens {
-                    true => format!("reached the limit of {} tokens", counted(limit_tokens)),
-                    false => format!("reached the limit of {}", prices::money(limit_cost)),
+                    true => format!("reached the budget of {} tokens", counted(limit_tokens)),
+                    false => format!("reached the budget of {}", prices::money(limit_cost)),
                 });
                 stop.pull();
             }

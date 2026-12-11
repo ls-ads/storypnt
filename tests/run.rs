@@ -1,4 +1,4 @@
-//! `storypnt write`, run as a person or a script would run it, against a
+//! `storypnt run`, run as a person or a script would run it, against a
 //! stand-in vendor on this machine, never a vendor's own model (ENG-012).
 //! (GEN-001, GEN-004, GEN-005, GEN-006, GEN-010, SAFE-002, SAFE-003,
 //! SAFE-004, MODEL-006, MODEL-007, CHECK-008, TEXT-003, TEXT-008, WORLD-010)
@@ -50,9 +50,14 @@ impl Bench {
     }
 
     fn command(&self, args: &[&str]) -> Command {
+        self.command_as("run", args)
+    }
+
+    /// `storypnt run`, or `plan`, on the bench's story.
+    fn command_as(&self, verb: &str, args: &[&str]) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_storypnt"));
         command
-            .arg("write")
+            .arg(verb)
             .arg(&self.story)
             .args(args)
             .env("APPDATA", self.folder.path())
@@ -72,15 +77,19 @@ impl Bench {
         command
     }
 
-    fn write(&self, args: &[&str]) -> Output {
+    fn run(&self, args: &[&str]) -> Output {
         self.command(args).output().expect("storypnt should start")
     }
 
-    /// `write` for a run that only writes, with no readings after.
+    fn plan(&self, args: &[&str]) -> Output {
+        self.command_as("plan", args).output().expect("storypnt should start")
+    }
+
+    /// `run` for a run that only writes, with no readings after.
     fn draft(&self, args: &[&str]) -> Output {
         let mut args = args.to_vec();
         args.extend(ALONE);
-        self.write(&args)
+        self.run(&args)
     }
 
     fn open(&self) -> Story {
@@ -177,8 +186,22 @@ fn a_book_is_drafted_scene_by_scene_and_kept_with_who_wrote_it() {
 fn nothing_is_sent_without_a_yes() {
     let standin = Standin::start(vec![written("the quay")]);
     let bench = Bench::new(&["The storm"], &standin, "");
-    let refused = error(&bench.write(&[]));
+    let refused = error(&bench.run(&[]));
     assert!(refused.contains("a run waits for your yes: add --yes"), "{refused}");
+    assert!(standin.requests().is_empty());
+    assert!(bench.open().runs().unwrap().is_empty());
+}
+
+/// plan shows what run would, word for word, and starts nothing: no run
+/// is recorded and no model is asked. (CLI-006)
+#[test]
+fn a_plan_is_the_run_shown_and_not_started() {
+    let standin = Standin::start(vec![written("the quay")]);
+    let bench = Bench::new(&["The storm"], &standin, "");
+    let plan = ok(&bench.plan(&["--budget", "3"]));
+    let asked = text(&bench.run(&["--budget", "3"]).stdout);
+    assert_eq!(plan, asked);
+    assert!(plan.contains("The storm") && plan.contains("Stops at $3"), "{plan}");
     assert!(standin.requests().is_empty());
     assert!(bench.open().runs().unwrap().is_empty());
 }
@@ -188,11 +211,11 @@ fn a_run_stops_cleanly_at_its_limit_and_says_so() {
     let standin = Standin::start(vec![written("the quay"), written("the bell")]);
     let priced = "price_in = 3\nprice_out = 15\n";
     let bench = Bench::new(&["The storm", "The bell"], &standin, priced);
-    let shown = text(&bench.draft(&["--yes", "--limit", "0.0001"]).stdout);
+    let shown = text(&bench.draft(&["--yes", "--budget", "0.0001"]).stdout);
     assert!(shown.contains("Estimate: $0."), "{shown}");
     assert!(shown.contains("Stops at $0.0001 or"), "{shown}");
     assert!(
-        shown.contains("Run 1 stopped: \"The storm\" would pass the limit"),
+        shown.contains("Run 1 stopped: \"The storm\" would go over the budget"),
         "{shown}"
     );
     assert!(
@@ -203,12 +226,12 @@ fn a_run_stops_cleanly_at_its_limit_and_says_so() {
 
     // A token limit with room for one scene but not two.
     let bench = Bench::new(&["The storm", "The bell"], &standin, "");
-    let plan = text(&bench.draft(&["--limit-tokens", "1"]).stdout);
+    let plan = text(&bench.draft(&["--budget-tokens", "1"]).stdout);
     let per_scene = planned_tokens(&plan, "The storm");
     // The stand-in counts 1,500 tokens for each answer: room for the first
     // scene's estimate, and not for the second's after the first.
     let room = (per_scene + 1_000).to_string();
-    let output = bench.draft(&["--yes", "--limit-tokens", &room]);
+    let output = bench.draft(&["--yes", "--budget-tokens", &room]);
     let failed = error(&output);
     assert!(failed.contains("run 1 stopped"), "{failed}");
     assert_eq!(asked(&standin).len(), 1);
@@ -233,10 +256,10 @@ fn a_limit_reached_while_the_answer_arrives_stops_it_and_keeps_none_of_it() {
     let pieces: Vec<&str> = long.iter().map(String::as_str).collect();
     let standin = Standin::start(vec![answer(&pieces, "stop"), written("the quay")]);
     let bench = Bench::new(&["The storm"], &standin, "");
-    let plan = text(&bench.draft(&["--limit-tokens", "1"]).stdout);
+    let plan = text(&bench.draft(&["--budget-tokens", "1"]).stdout);
     let room = (planned_tokens(&plan, "The storm") + 100).to_string();
-    let failed = error(&bench.draft(&["--yes", "--limit-tokens", &room]));
-    assert!(failed.contains("run 1 stopped: reached the limit of"), "{failed}");
+    let failed = error(&bench.draft(&["--yes", "--budget-tokens", &room]));
+    assert!(failed.contains("run 1 stopped: reached the budget of"), "{failed}");
     assert!(
         bench.prose(0).is_none(),
         "nothing of an answer stopped part way is kept"
@@ -244,13 +267,13 @@ fn a_limit_reached_while_the_answer_arrives_stops_it_and_keeps_none_of_it() {
     let story = bench.open();
     let steps = story.run_steps(1).unwrap();
     assert_eq!(steps[0].state, "stopped");
-    assert!(steps[0].note.starts_with("reached the limit of"), "{}", steps[0].note);
+    assert!(steps[0].note.starts_with("reached the budget of"), "{}", steps[0].note);
     // The vendor worked on it before the stop, though it sent no count.
     assert!(steps[0].tokens_in > 0 && steps[0].tokens_out > 0, "{:?}", steps[0]);
     story.close().unwrap();
 
     // Carried on with the default limit, it finishes.
-    let shown = ok(&bench.write(&["--yes"]));
+    let shown = ok(&bench.run(&["--yes"]));
     assert!(shown.contains("Carry on run 1"), "{shown}");
     assert!(shown.contains("Run 1 done"), "{shown}");
     assert_eq!(
@@ -439,11 +462,11 @@ fn the_plan_says_what_the_vendors_cache_saves() {
     let prices = "price_in = 3\nprice_out = 15\nprice_cache = 0.30\n";
     let bench = Bench::new(&["The storm", "The bell"], &standin, prices);
     // The second scene's readings send what the first's sent before them.
-    let plan = text(&bench.write(&[]).stdout);
+    let plan = text(&bench.run(&[]).stdout);
     assert!(plan.contains("at the price in providers.ini"), "{plan}");
     assert!(plan.contains("; the vendor's cache saves about $"), "{plan}");
     // A run of one scene sends nothing twice, and saves nothing.
-    let plan = text(&bench.write(&["scene", "The storm"]).stdout);
+    let plan = text(&bench.run(&["scene", "The storm"]).stdout);
     assert!(plan.contains("Estimate: $"), "{plan}");
     assert!(!plan.contains("saves"), "{plan}");
     assert!(standin.requests().is_empty());
@@ -470,7 +493,7 @@ fn a_runs_readings_go_to_its_model_unless_one_is_set_up_for_them() {
     // reads for what is new.
     let standin = Standin::start(replies());
     let bench = Bench::new(&["The storm"], &standin, &other(&standin, ""));
-    let shown = ok(&bench.write(&["--model", "other", "--yes"]));
+    let shown = ok(&bench.run(&["--model", "other", "--yes"]));
     assert_eq!(models_asked(&standin), ["qwen3", "mistral", "qwen3"], "{shown}");
 
     // A scene above a content level another model is set up for is read
@@ -478,7 +501,7 @@ fn a_runs_readings_go_to_its_model_unless_one_is_set_up_for_them() {
     let standin = Standin::start(replies());
     let bench = Bench::new(&["The storm"], &standin, &other(&standin, "above = sex 2\n"));
     set_level(&bench, 0, "sex", 3);
-    ok(&bench.write(&["--yes"]));
+    ok(&bench.run(&["--yes"]));
     assert_eq!(models_asked(&standin), ["qwen3", "qwen3", "qwen3"]);
 }
 
@@ -489,7 +512,7 @@ fn a_scene_named_is_drafted_and_nothing_else() {
     let shown = ok(&bench.draft(&["scene", "the bell", "--yes"]));
     assert!(shown.starts_with("Draft the scene \"The bell\"."), "{shown}");
     assert_eq!((bench.prose(0).is_some(), bench.prose(1).is_some()), (false, true));
-    let missing = error(&bench.write(&["chapter", "Nowhere"]));
+    let missing = error(&bench.run(&["chapter", "Nowhere"]));
     assert!(missing.contains("there is no chapter called \"Nowhere\""), "{missing}");
 }
 
@@ -523,12 +546,12 @@ fn a_killed_run_carries_on_where_it_was() {
     running.wait().unwrap();
     assert!(bench.prose(0).is_some() && bench.prose(1).is_none());
 
-    let started_again = error(&bench.write(&["book", "--yes"]));
+    let started_again = error(&bench.run(&["book", "--yes"]));
     assert!(
         started_again.contains("run 1 (the book) has not finished"),
         "{started_again}"
     );
-    let shown = ok(&bench.write(&["--yes"]));
+    let shown = ok(&bench.run(&["--yes"]));
     assert!(shown.starts_with("Carry on run 1: the book."), "{shown}");
     assert!(shown.contains("2 scenes: 2 to draft."), "{shown}");
     assert_eq!(asked(&standin).len(), 4, "the first scene was not written twice");
@@ -652,19 +675,19 @@ fn each_scene_written_is_read_for_what_it_established_and_against_its_limits() {
     let bench = Bench::new(&["The storm"], &standin, "");
 
     // The plan names each reading, and either kind can be left out.
-    let plan = text(&bench.write(&[]).stdout);
+    let plan = text(&bench.run(&[]).stdout);
     assert!(plan.contains("1 scene: 1 to draft."), "{plan}");
     assert!(
         plan.contains("Then read: 1 for what is new, 1 against limits and records."),
         "{plan}"
     );
     assert!(plan.contains("extract  \"The storm\" with local"), "{plan}");
-    let plan = text(&bench.write(&["--no-extract"]).stdout);
+    let plan = text(&bench.run(&["--no-extract"]).stdout);
     assert!(plan.contains("Then read: 1 against limits and records."), "{plan}");
     assert!(!plan.contains("extract  "), "{plan}");
     assert!(standin.requests().is_empty());
 
-    let shown = ok(&bench.write(&["--yes"]));
+    let shown = ok(&bench.run(&["--yes"]));
     assert!(
         shown.contains("[2/3] reading \"The storm\" with local for what it established"),
         "{shown}"
@@ -740,7 +763,7 @@ fn a_change_the_story_will_not_take_is_left_out_and_the_rest_offered() {
         read_as(r#"{"violence": 5, "sex": 0, "against": []}"#),
     ]);
     let bench = Bench::new(&["The storm"], &standin, "");
-    let shown = ok(&bench.write(&["--yes"]));
+    let shown = ok(&bench.run(&["--yes"]));
     assert!(
         shown.contains("done: 1 change offered in Review; 1 left out"),
         "{shown}"
@@ -761,7 +784,7 @@ fn states(bench: &Bench) -> Vec<String> {
 fn the_readings_of_a_scene_whose_writing_failed_fail_with_it() {
     let standin = Standin::start(vec![answer(&["I would rather not."], "content_filter")]);
     let bench = Bench::new(&["The storm"], &standin, "");
-    let shown = ok(&bench.write(&["--yes"]));
+    let shown = ok(&bench.run(&["--yes"]));
     assert!(
         shown.contains("failed: its writing in this run did not finish"),
         "{shown}"
@@ -785,7 +808,7 @@ fn a_run_carried_on_reads_what_it_writes_the_second_time() {
         read_as(r#"{"violence": 0, "sex": 0, "against": []}"#),
     ]);
     let bench = Bench::new(&["The storm", "The bell"], &standin, "");
-    let failed = error(&bench.write(&["--yes"]));
+    let failed = error(&bench.run(&["--yes"]));
     assert!(failed.contains("run 1 failed"), "{failed}");
     assert_eq!(
         states(&bench),
@@ -794,7 +817,7 @@ fn a_run_carried_on_reads_what_it_writes_the_second_time() {
 
     // Carried on, each scene is written and then read, and the plan says
     // so before anything is sent.
-    let shown = ok(&bench.write(&["--yes"]));
+    let shown = ok(&bench.run(&["--yes"]));
     assert!(shown.starts_with("Carry on run 1: the book."), "{shown}");
     assert!(shown.contains("2 scenes: 2 to draft."), "{shown}");
     assert!(
@@ -823,7 +846,7 @@ fn a_starting_state_is_offered_in_review_from_the_premise() {
     let bench = Bench::new(&["The storm"], &standin, "");
 
     // With no premise there is nothing to start from, and nothing is sent.
-    let refused = error(&bench.write(&["premise", "--yes"]));
+    let refused = error(&bench.run(&["premise", "--yes"]));
     assert!(refused.contains("the story has no premise yet"), "{refused}");
     assert!(standin.requests().is_empty());
 
@@ -837,7 +860,7 @@ fn a_starting_state_is_offered_in_review_from_the_premise() {
         .unwrap();
     story.close().unwrap();
 
-    let shown = ok(&bench.write(&["premise", "--yes"]));
+    let shown = ok(&bench.run(&["premise", "--yes"]));
     assert!(shown.starts_with("Draft a starting state from the premise."), "{shown}");
     assert!(
         shown.contains("A cast, places, arcs and events, to review before any of it is made."),
@@ -944,12 +967,12 @@ fn a_limit_passed_by_an_answers_last_words_is_said_to_be_the_limit() {
         let mut command = bench.command(args);
         command.env("STORYPNT_TEST_KEY", "not-a-real-key").output().unwrap()
     };
-    let plan = text(&run(&["--limit-tokens", "1", ALONE[0], ALONE[1]]).stdout);
+    let plan = text(&run(&["--budget-tokens", "1", ALONE[0], ALONE[1]]).stdout);
     // Room for both scenes as planned; the first then thinks far longer.
     let room = planned_tokens(&plan, "The storm") + planned_tokens(&plan, "The bell") + 1_000;
     let failed = error(&run(&[
         "--yes",
-        "--limit-tokens",
+        "--budget-tokens",
         &room.to_string(),
         ALONE[0],
         ALONE[1],
@@ -1072,7 +1095,7 @@ fn review_carrying_on_a_named_scene_keeps_the_authors_newer_prose_current() {
         .save_prose(&bench.events[0], "Ada wrote this herself.", "author", "")
         .unwrap();
     story.close().unwrap();
-    let shown = ok(&bench.write(&["--yes"]));
+    let shown = ok(&bench.run(&["--yes"]));
     assert!(shown.starts_with("Carry on run 1"), "{shown}");
     assert_eq!(bench.prose(0).as_deref(), Some("Ada wrote this herself."), "{shown}");
 }
@@ -1113,7 +1136,7 @@ fn review_a_long_scenes_revision_may_write_what_its_plan_expects() {
     let scene = format!("{}The keeper slept.", "The tide came in over the light. ".repeat(1_000));
     let standin = Standin::start(vec![answer(&[&scene], "stop"), answer(&[""], "stop")]);
     let bench = Bench::new(&["The light"], &standin, "");
-    ok(&bench.draft(&["--yes", "--limit-tokens", "100000"]));
+    ok(&bench.draft(&["--yes", "--budget-tokens", "100000"]));
     set_field(&bench, 0, "weather", "fog");
     let expected = planned(&bench, storypnt::harness::Scope::Stale).steps[0].usage.output;
     ok(&bench.draft(&["stale", "--yes"]));
@@ -1194,7 +1217,7 @@ fn review_a_money_limit_holds_when_the_count_comes_at_the_end() {
     let bench = Bench::new(&["The storm"], &standin, "price_in = 3\nprice_out = 15\n");
     let limit = planned(&bench, storypnt::harness::Scope::Book).steps[0].cost.unwrap() * 11 / 10;
     let dollars = format!("{}.{:06}", limit / 1_000_000, limit % 1_000_000);
-    let shown = text(&bench.draft(&["--yes", "--limit", &dollars]).stdout);
+    let shown = text(&bench.draft(&["--yes", "--budget", &dollars]).stdout);
     // At $3 and $15 a million, a token costs 3 or 15 millionths of a dollar.
     let allowed = asked(&standin)[0]["max_tokens"].as_u64().unwrap();
     assert!(
@@ -1245,12 +1268,12 @@ fn review_carrying_on_an_old_run_does_not_draft_again_what_a_later_run_wrote() {
     ]);
     let other = format!("\n[other]\napi = compatible\nmodel = qwen3\nurl = {}/v1\n", standin.url);
     let bench = Bench::new(&["The storm", "The bell"], &standin, &other);
-    let plan = text(&bench.draft(&["--limit-tokens", "1"]).stdout);
+    let plan = text(&bench.draft(&["--budget-tokens", "1"]).stdout);
     let room = (planned_tokens(&plan, "The storm") + 1_000).to_string();
-    error(&bench.draft(&["--yes", "--limit-tokens", &room]));
+    error(&bench.draft(&["--yes", "--budget-tokens", &room]));
     ok(&bench.draft(&["--new", "--model", "other", "--yes"]));
     let drafted = bench.prose(1);
-    let shown = text(&bench.write(&["--yes"]).stdout);
+    let shown = text(&bench.run(&["--yes"]).stdout);
     assert_eq!(asked(&standin).len(), 2, "{shown}");
     assert_eq!(bench.prose(1), drafted);
 }
@@ -1267,9 +1290,9 @@ fn review_a_scene_made_final_is_left_alone_when_its_run_is_carried_on() {
     set_field(&bench, 0, "weather", "fog");
     set_field(&bench, 1, "weather", "fog");
     // The rebuild stops at its limit after the first scene.
-    let plan = text(&bench.draft(&["stale", "--limit-tokens", "1"]).stdout);
+    let plan = text(&bench.draft(&["stale", "--budget-tokens", "1"]).stdout);
     let room = (planned_tokens(&plan, "The storm") + 1_000).to_string();
-    error(&bench.draft(&["stale", "--yes", "--limit-tokens", &room]));
+    error(&bench.draft(&["stale", "--yes", "--budget-tokens", &room]));
     assert_eq!(asked(&standin).len(), 3);
     // The author reads the second scene and marks it final.
     let scene = scene_of(&bench, 1);
@@ -1282,7 +1305,7 @@ fn review_a_scene_made_final_is_left_alone_when_its_run_is_carried_on() {
         .clone();
     story.toggle_flag(&scene, &final_field).unwrap();
     story.close().unwrap();
-    let shown = text(&bench.write(&["--yes"]).stdout);
+    let shown = text(&bench.run(&["--yes"]).stdout);
     assert_eq!(asked(&standin).len(), 3, "{shown}");
 }
 
@@ -1322,7 +1345,7 @@ fn review_a_draft_recovered_after_a_kill_keeps_what_it_spent() {
     let bench = Bench::new(&["The storm"], &standin, "");
     ok(&bench.draft(&["--yes"]));
     killed_before_the_end_of(&bench, 1);
-    let shown = ok(&bench.write(&["--yes"]));
+    let shown = ok(&bench.run(&["--yes"]));
     let mut story = bench.open();
     let (version, _) = story.prose(&bench.events[0]).unwrap().unwrap();
     let run = story.runs().unwrap()[0].clone();
@@ -1345,9 +1368,9 @@ fn review_a_reading_offered_before_a_kill_is_not_paid_for_and_offered_again() {
         read_as(check),
     ]);
     let bench = Bench::new(&["The storm"], &standin, "");
-    ok(&bench.write(&["--yes"]));
+    ok(&bench.run(&["--yes"]));
     killed_before_the_end_of(&bench, 2);
-    let shown = ok(&bench.write(&["--yes"]));
+    let shown = ok(&bench.run(&["--yes"]));
     assert_eq!(bench.open().proposals().unwrap().len(), 1, "{shown}");
     assert_eq!(asked(&standin).len(), 4, "only the check was still to do: {shown}");
 }
@@ -1375,7 +1398,7 @@ fn before_the_yes_only_a_price_list_is_asked_for() {
     .unwrap();
     let mut write = Command::new(env!("CARGO_BIN_EXE_storypnt"));
     write
-        .arg("write")
+        .arg("run")
         .arg(&story)
         .env("APPDATA", folder.path())
         .env("XDG_CONFIG_HOME", folder.path())

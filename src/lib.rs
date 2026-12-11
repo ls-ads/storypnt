@@ -10,7 +10,8 @@
 //! - `cli` — reads the command line.
 //! - `config`, `config_cli` — the models the author sets up in
 //!   `providers.ini`, and `storypnt config`, which looks after them.
-//! - `write_cli` — `storypnt write`: a model run with no terminal view.
+//! - `run_cli` — `storypnt run` and `storypnt plan`: a model run with no
+//!   terminal view, and the plan for one.
 //! - `tui` — the terminal view. A face: it shows a story and turns keys into
 //!   calls on `tools`. It never touches the story file itself.
 //! - `mcp` — `storypnt mcp`, the face an agent the author runs talks to. It
@@ -95,6 +96,7 @@ pub mod plot;
 pub mod policy;
 pub mod prose;
 pub mod provider;
+pub mod run_cli;
 pub mod shape;
 pub mod store;
 pub mod targets;
@@ -104,5 +106,4 @@ pub mod tui;
 pub mod values;
 pub mod workcopy;
 pub mod world;
-pub mod write_cli;
 pub mod zip;

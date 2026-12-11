@@ -252,7 +252,7 @@ impl Plan {
     }
 
     /// Leave every step that does `action` out of the run, and estimate
-    /// what is left again: `storypnt write --no-extract`.
+    /// what is left again: `storypnt run --no-extract`.
     pub fn leave_out(&mut self, story: &mut Story, models: &[Configured], action: Action) -> Result<(), String> {
         self.steps.retain(|step| step.action != action);
         self.estimate_again(story, models)

@@ -134,7 +134,7 @@ impl Bench {
 
     fn write(&self) -> Output {
         let story = self.story.to_string_lossy();
-        self.storypnt(&["write", &story, "--yes", "--no-extract", "--no-check"])
+        self.storypnt(&["run", &story, "--yes", "--no-extract", "--no-check"])
     }
 
     /// What the stand-in was sent, as it wrote it down.
@@ -349,7 +349,7 @@ fn credentials() {
     let bench = Bench::new("draft");
     let story = bench.story.to_string_lossy().into_owned();
     let output = Command::new(env!("CARGO_BIN_EXE_storypnt"))
-        .args(["write", &story, "--yes", "--no-extract", "--no-check"])
+        .args(["run", &story, "--yes", "--no-extract", "--no-check"])
         .env("APPDATA", bench.folder.path())
         .env("XDG_CONFIG_HOME", bench.folder.path())
         .env("ANTHROPIC_AUTH_TOKEN", "stand-in-not-a-token")

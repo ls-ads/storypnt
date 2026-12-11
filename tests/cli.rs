@@ -94,7 +94,17 @@ fn arguments_it_cannot_read_are_an_error() {
 /// part of the usage on standard output, and succeeds. (CLI-007)
 #[test]
 fn every_command_has_its_own_help() {
-    for command in ["new", "check", "authorship", "export", "dump", "load", "write", "mcp"] {
+    for command in [
+        "new",
+        "check",
+        "authorship",
+        "export",
+        "dump",
+        "load",
+        "run",
+        "plan",
+        "mcp",
+    ] {
         for args in [vec![command, "--help"], vec![command, "tides", "-h"]] {
             let output = storypnt(&args);
             assert_eq!(output.status.code(), Some(0), "{args:?}");
@@ -108,7 +118,7 @@ fn every_command_has_its_own_help() {
         export.contains("-f|--format") && export.contains("--chapter"),
         "{export}"
     );
-    assert!(!export.contains("storypnt write"), "{export}");
+    assert!(!export.contains("storypnt run"), "{export}");
 }
 
 #[test]

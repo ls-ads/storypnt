@@ -415,7 +415,7 @@ impl Talker<'_> {
         let tokens = planned.input + planned.output;
         if self.limit_tokens > 0 && self.spent_tokens + tokens > self.limit_tokens {
             return Some(format!(
-                "the next call would pass the limit: it is expected to take {} tokens, and {} of the {} are left",
+                "the next call would go over the budget: it is expected to take {} tokens, and {} of the {} are left",
                 counted(tokens),
                 counted(self.limit_tokens.saturating_sub(self.spent_tokens)),
                 counted(self.limit_tokens)
@@ -425,7 +425,7 @@ impl Talker<'_> {
         let cost = planned.cost(&prices);
         if self.limit_cost > 0 && self.spent_cost + cost > self.limit_cost {
             return Some(format!(
-                "the next call would pass the limit: it is expected to cost {}, and {} of the {} is left",
+                "the next call would go over the budget: it is expected to cost {}, and {} of the {} is left",
                 prices::money(cost),
                 prices::money(self.limit_cost.saturating_sub(self.spent_cost)),
                 prices::money(self.limit_cost)
@@ -494,8 +494,8 @@ impl Talker<'_> {
                 limit_cost > 0 && prices.is_some_and(|prices| spent_cost + running.cost(&prices) > limit_cost);
             if limit_reached.is_none() && (over_tokens || over_cost) {
                 limit_reached = Some(match over_tokens {
-                    true => format!("reached the limit of {} tokens", counted(limit_tokens)),
-                    false => format!("reached the limit of {}", prices::money(limit_cost)),
+                    true => format!("reached the budget of {} tokens", counted(limit_tokens)),
+                    false => format!("reached the budget of {}", prices::money(limit_cost)),
                 });
                 stop.pull();
             }

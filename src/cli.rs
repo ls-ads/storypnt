@@ -27,9 +27,13 @@ Usage:
                           write the whole story as one text file, for git
   storypnt load TEXT [--out STORY]
                           make a new story file from what dump wrote
-  storypnt write STORY [WHAT] [-m|--model NAME] [--limit DOLLARS]
-        [--limit-tokens N] [--no-extract] [--no-check] [-y|--yes] [--new]
+  storypnt run STORY [WHAT] [-m|--model NAME] [--budget DOLLARS]
+        [--budget-tokens N] [--no-extract] [--no-check] [-y|--yes] [--new]
                           draft with a model, without the terminal view
+  storypnt plan STORY [WHAT] [-m|--model NAME] [--budget DOLLARS]
+        [--budget-tokens N] [--no-extract] [--no-check] [--new]
+                          what run would send, to which model, and at what
+                          cost, without starting it
   storypnt mcp STORY      serve the story to an agent over MCP, on stdio
   storypnt config [COMMAND]
                           the models storypnt may call: config --help says more
@@ -63,20 +67,23 @@ the versions kept, and lists every version with its writer, and a
 model's tokens and cost: a record to answer a store or a publisher that
 asks what a machine wrote.
 
-write drafts what needs it in WHAT: the book (the default), stale (the
+run drafts what needs it in WHAT: the book (the default), stale (the
 scenes whose story has changed since they were written), or chapter,
 part or scene followed by its name. premise instead asks for a starting
 state from the story's premise: a cast, places, arcs and events, which
 wait in Review until you apply them. It shows what the run will send,
 to which model, and what it is expected to cost, then waits for y; with
 --yes it starts without asking, which it must where nobody can be asked.
-A run stops at its limit, half as much again as the estimate unless
---limit or --limit-tokens says otherwise. A run that was stopped, or
-killed, carries on where it was the next time write is run, unless
+A run stops at its budget, half as much again as the estimate unless
+--budget or --budget-tokens says otherwise. A run that was stopped, or
+killed, carries on where it was the next time run is given, unless
 --new starts another. Each scene written is then read by a model: for
 what it established that the story does not hold, offered in Review,
 and against its limits and the records. --no-extract and --no-check
 leave those readings out.
+
+plan shows what run would do, in the same words, and stops there: no
+model is asked anything and nothing is spent.
 
 dump writes the story's kinds, fields and objects and the current prose
 of each scene, beside the story as STORY.txt unless --out names the file.
@@ -132,23 +139,25 @@ pub enum Command {
     /// after it as given. (CLI-003)
     Config(Vec<String>),
     /// `write STORY [WHAT] [options]`: draft with a model, with no terminal
-    /// view. (GEN-010, CLI-002)
-    Write(Write),
+    /// view. (GEN-010, CLI-002, CLI-006)
+    Run(Run),
+    /// `plan STORY [WHAT] [flags]`: what `run` would do, and nothing sent.
+    Plan(Run),
     /// Anything else, or nothing at all: print the usage as an error.
     Usage,
 }
 
-/// What `write` was asked: the story, what to draft in it and how.
+/// What `run` or `plan` was asked: the story, what to draft in it and how.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Write {
+pub struct Run {
     pub story: PathBuf,
     /// What to draft, as typed: empty for the book, or `book`, `stale`,
     /// or `chapter`, `part` or `scene` and a name.
     pub what: Vec<String>,
     pub model: Option<String>,
-    /// The limits as typed: dollars, and tokens.
-    pub limit: Option<String>,
-    pub limit_tokens: Option<String>,
+    /// The budgets as typed: dollars, and tokens.
+    pub budget: Option<String>,
+    pub budget_tokens: Option<String>,
     /// Start without asking.
     pub yes: bool,
     /// Start a new run even though one stopped before it finished.
@@ -198,7 +207,12 @@ pub fn parse(args: &[OsString]) -> Command {
             Some((story, out)) => Command::Dump { story, out },
             None => Command::Usage,
         },
-        [word, rest @ ..] if word == "write" => parse_write(rest),
+        [word, rest @ ..] if word == "run" => parse_run(rest).map_or(Command::Usage, Command::Run),
+        [word, rest @ ..] if word == "plan" => match parse_run(rest) {
+            // Nobody is asked anything by a plan, so there is no yes to give.
+            Some(run) if !run.yes => Command::Plan(run),
+            _ => Command::Usage,
+        },
         [word, rest @ ..] if word == "config" => {
             Command::Config(rest.iter().map(|arg| arg.to_string_lossy().into_owned()).collect())
         }
@@ -251,7 +265,8 @@ fn is_command(arg: &OsStr) -> bool {
         "dump",
         "load",
         "config",
-        "write",
+        "run",
+        "plan",
     ]
     .iter()
     .any(|word| arg == *word)
@@ -304,10 +319,10 @@ fn parse_export(args: &[OsString]) -> Command {
     }
 }
 
-/// What follows `write`: the story first, then what to draft and the
+/// What follows `run` or `plan`: the story first, then what to draft and the
 /// options, in any order.
-fn parse_write(args: &[OsString]) -> Command {
-    let mut write = Write::default();
+fn parse_run(args: &[OsString]) -> Option<Run> {
+    let mut run = Run::default();
     let mut story = None;
     let mut args = args.iter();
     while let Some(arg) = args.next() {
@@ -322,31 +337,19 @@ fn parse_write(args: &[OsString]) -> Command {
                 .or_else(|| args.next().map(|arg| arg.to_string_lossy().into_owned()))
         };
         match flag.as_str() {
-            "--model" | "-m" => match value() {
-                Some(name) => write.model = Some(name),
-                None => return Command::Usage,
-            },
-            "--limit" => match value() {
-                Some(limit) => write.limit = Some(limit),
-                None => return Command::Usage,
-            },
-            "--limit-tokens" => match value() {
-                Some(limit) => write.limit_tokens = Some(limit),
-                None => return Command::Usage,
-            },
-            "--yes" | "-y" if attached.is_none() => write.yes = true,
-            "--new" if attached.is_none() => write.new = true,
-            "--no-extract" if attached.is_none() => write.no_extract = true,
-            "--no-check" if attached.is_none() => write.no_check = true,
-            _ if is_flag(arg) => return Command::Usage,
+            "--model" | "-m" => run.model = Some(value()?),
+            "--budget" => run.budget = Some(value()?),
+            "--budget-tokens" => run.budget_tokens = Some(value()?),
+            "--yes" | "-y" if attached.is_none() => run.yes = true,
+            "--new" if attached.is_none() => run.new = true,
+            "--no-extract" if attached.is_none() => run.no_extract = true,
+            "--no-check" if attached.is_none() => run.no_check = true,
+            _ if is_flag(arg) => return None,
             _ if story.is_none() => story = Some(PathBuf::from(arg)),
-            _ => write.what.push(text),
+            _ => run.what.push(text),
         }
     }
-    match story {
-        Some(story) => Command::Write(Write { story, ..write }),
-        None => Command::Usage,
-    }
+    story.map(|story| Run { story, ..run })
 }
 
 /// One path, and `--out` with another, in either order.
@@ -457,27 +460,39 @@ mod tests {
     }
 
     #[test]
-    fn write_takes_what_to_draft_and_its_options_in_any_order() {
-        let Command::Write(write) = parsed(&[
-            "write",
+    fn run_takes_what_to_draft_and_its_options_in_any_order() {
+        let Command::Run(run) = parsed(&[
+            "run",
             "tides",
             "chapter",
             "Low Water",
-            "--limit=5",
+            "--budget=5",
             "-m",
             "opus",
             "--yes",
         ]) else {
-            panic!("not a write");
+            panic!("not a run");
         };
-        assert_eq!(write.story, PathBuf::from("tides"));
-        assert_eq!(write.what, ["chapter", "Low Water"]);
-        assert_eq!(write.limit.as_deref(), Some("5"));
-        assert_eq!(write.model.as_deref(), Some("opus"));
-        assert!(write.yes && !write.new);
-        assert_eq!(parsed(&["write"]), Command::Usage);
-        assert_eq!(parsed(&["write", "tides", "--model"]), Command::Usage);
-        assert_eq!(parsed(&["write", "tides", "--fast"]), Command::Usage);
+        assert_eq!(run.story, PathBuf::from("tides"));
+        assert_eq!(run.what, ["chapter", "Low Water"]);
+        assert_eq!(run.budget.as_deref(), Some("5"));
+        assert_eq!(run.model.as_deref(), Some("opus"));
+        assert!(run.yes && !run.new);
+        assert_eq!(parsed(&["run"]), Command::Usage);
+        assert_eq!(parsed(&["run", "tides", "--model"]), Command::Usage);
+        assert_eq!(parsed(&["run", "tides", "--fast"]), Command::Usage);
+        // The old names are gone, not kept beside the new ones. (CLI-006)
+        assert_eq!(parsed(&["run", "tides", "--limit", "5"]), Command::Usage);
+    }
+
+    #[test]
+    fn plan_takes_what_run_takes_but_no_yes() {
+        let Command::Plan(plan) = parsed(&["plan", "tides", "stale", "--budget-tokens", "9000"]) else {
+            panic!("not a plan");
+        };
+        assert_eq!(plan.what, ["stale"]);
+        assert_eq!(plan.budget_tokens.as_deref(), Some("9000"));
+        assert_eq!(parsed(&["plan", "tides", "--yes"]), Command::Usage);
     }
 
     #[test]

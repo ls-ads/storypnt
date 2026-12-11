@@ -31,7 +31,7 @@ use storypnt::{cli, config_cli};
 /// The sources that parse the command line, where every flag storypnt
 /// takes is spelt out in quotes, or in `config add`'s table without its
 /// dashes.
-const PARSERS: [&str; 3] = ["src/cli.rs", "src/config_cli.rs", "src/write_cli.rs"];
+const PARSERS: [&str; 3] = ["src/cli.rs", "src/config_cli.rs", "src/run_cli.rs"];
 
 fn repo() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -70,7 +70,7 @@ fn in_a_name(c: char) -> bool {
 }
 
 /// Whether `text` names `word` on its own and not as part of a longer
-/// name, so that `--limit` is not found in `--limit-tokens`, nor `:draft`
+/// name, so that `--budget` is not found in `--budget-tokens`, nor `:draft`
 /// in `:drafts`.
 fn mentions(text: &str, word: &str) -> bool {
     text.match_indices(word).any(|(at, _)| {
@@ -81,7 +81,7 @@ fn mentions(text: &str, word: &str) -> bool {
     })
 }
 
-/// The flags named in `text`: words such as `--limit-tokens` and `-o`.
+/// The flags named in `text`: words such as `--budget-tokens` and `-o`.
 fn flags(text: &str) -> BTreeSet<String> {
     text.split(|c: char| !in_a_name(c))
         .filter(|word| {
@@ -149,7 +149,7 @@ fn every_command_in_the_help_is_in_the_man_page_and_cli_md() {
 fn every_flag_in_the_help_is_in_the_man_page_and_cli_md() {
     let mut named = flags(cli::USAGE);
     named.extend(flags(config_cli::USAGE));
-    assert!(named.contains("--limit-tokens") && named.contains("-f"), "{named:?}");
+    assert!(named.contains("--budget-tokens") && named.contains("-f"), "{named:?}");
     for (name, page) in references() {
         let lacking = missing(&named, |flag| mentions(&page, flag));
         assert!(lacking.is_empty(), "{name} does not describe {lacking:?}");
@@ -194,8 +194,8 @@ fn every_command_of_the_colon_line_is_in_the_man_page_and_cli_md() {
 
 #[test]
 fn a_name_is_found_alone_and_not_inside_a_longer_one() {
-    assert!(mentions("a run stops at --limit dollars", "--limit"));
-    assert!(!mentions("only --limit-tokens here", "--limit"));
+    assert!(mentions("a run stops at --budget dollars", "--budget"));
+    assert!(!mentions("only --budget-tokens here", "--budget"));
     assert!(!mentions("see :drafts", ":draft"));
     assert!(mentions(".B :draft\n", ":draft"));
     assert_eq!(

@@ -186,16 +186,20 @@ This project follows [Semantic Versioning](https://semver.org/).
   typed into `providers.ini` is refused. `config check NAME` asks the
   vendor whether the model answers and what it reads, writes and costs,
   and sends no story.
-- `storypnt write STORY [WHAT]` drafts the book, the stale scenes, or a
+- `storypnt run STORY [WHAT]` drafts the book, the stale scenes, or a
   chapter, part or scene, with no terminal view. First it shows each
   scene it will send, the models and who sells them, how much text goes
   and what it should cost, and waits for a yes (`--yes` where nobody can
   be asked). A run stops at a limit in money and in tokens, half as much
-  again as the estimate unless `--limit` or `--limit-tokens` says
+  again as the estimate unless `--budget` or `--budget-tokens` says
   otherwise; a call stopped part-way counts what the vendor is thought to
   have used. Each step is kept as it ends, so a run that is stopped or
   killed carries on where it was the next time; a state version is made
   before every run, and a run through the whole book is a draft of it.
+- `storypnt plan STORY [WHAT]` prints the plan `run` would, and starts
+  nothing. `run` asks its question on standard error.
+- Every command answers `--help` with its own part of the usage, and
+  arguments storypnt cannot read exit with 2.
 - The Run view, 4: every run, its steps, how each ended and what it
   spent, and the answer as it arrives. `r` in Draft plans a run of the
   scene, chapter or part under the cursor, `R` the rebuild of every stale
@@ -242,9 +246,9 @@ This project follows [Semantic Versioning](https://semver.org/).
   against the version it read, and shown apart from the checks under `x`
   in Draft, in `:checks`, from `storypnt check` and to agents. `e` and
   `c` in the plan leave either kind out, as `--no-extract` and
-  `--no-check` do for `storypnt write`, and `providers.ini` can give each
+  `--no-check` do for `storypnt run`, and `providers.ini` can give each
   kind its own model (`for = extract`, `for = check`).
-- `storypnt write STORY premise`, and `:run premise`, ask a model for
+- `storypnt run STORY premise`, and `:run premise`, ask a model for
   a starting state from the story's premise: a cast, places, arcs and
   the events in the order the book tells them, offered in Review as one
   proposal and built around what the story holds already.
@@ -257,7 +261,7 @@ This project follows [Semantic Versioning](https://semver.org/).
   this machine is always reached directly.
 - Where a vendor says what a model costs and the longest answer it gives,
   as OpenRouter does, a plan and its limits go by that. storypnt asks when
-  it starts and before `storypnt write` plans, with no key and none of the
+  it starts and before `storypnt run` plans, with no key and none of the
   story. A price of your own in `providers.ini` comes first, and
   storypnt's dated table is used only when neither says.
 - One storypnt at a time works a run. While one does, a file named for

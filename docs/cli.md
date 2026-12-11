@@ -16,8 +16,9 @@ storypnt authorship STORY [scene NAME]
 storypnt export STORY [--format FORMAT] [--out PLACE] [--chapter NAME | --part NAME]
 storypnt dump STORY [--out FILE]
 storypnt load TEXT [--out STORY]
-storypnt write STORY [WHAT] [--model NAME] [--limit DOLLARS] [--limit-tokens N]
-               [--no-extract] [--no-check] [--yes] [--new]
+storypnt run STORY [WHAT] [--model NAME] [--budget DOLLARS] [--budget-tokens N]
+             [--no-extract] [--no-check] [--yes] [--new]
+storypnt plan STORY [WHAT] [the flags of run but --yes]
 storypnt mcp STORY
 storypnt config [COMMAND] [ARGUMENTS]
 storypnt --help
@@ -59,7 +60,8 @@ calls the model.
 | `storypnt export` STORY | Write the book as Markdown, chapters, text, HTML, an ebook or a manuscript. |
 | `storypnt dump` STORY | Write the whole story as one text file, for git. |
 | `storypnt load` TEXT | Make a new story file from what `storypnt dump` wrote. |
-| `storypnt write` STORY [WHAT] | Draft with a model, without the terminal view. |
+| `storypnt run` STORY [WHAT] | Draft with a model, without the terminal view. |
+| `storypnt plan` STORY [WHAT] | Print what `run` would do, and start nothing. |
 | `storypnt mcp` STORY | Serve the story to an AI agent over MCP, on standard input and output. |
 | `storypnt config` [COMMAND] | The models storypnt may call. |
 | `storypnt -h`, `storypnt --help` | Print the usage, and succeed. |
@@ -172,9 +174,9 @@ wrote: the same story, its ids unchanged. It is named for the text less its
 | `-o`, `--out` FILE | For `storypnt dump`: the text file to write. |
 | `-o`, `--out` STORY | For `storypnt load`: the story file to make. |
 
-## storypnt write
+## storypnt run
 
-`storypnt write` STORY [WHAT] drafts with a model, without the terminal
+`storypnt run` STORY [WHAT] drafts with a model, without the terminal
 view. It drafts what needs it in WHAT:
 
 | WHAT | What it covers |
@@ -196,9 +198,9 @@ the story does not hold, which is offered in Review, and against its
 content limits and the records. `--no-extract` and `--no-check` leave
 those readings out.
 
-A run stops at its limit: one and a half times its estimate, unless
-`--limit` or `--limit-tokens` says otherwise. A run that was stopped or
-killed carries on where it was the next time `storypnt write` runs, unless
+A run stops at its budget: one and a half times its estimate, unless
+`--budget` or `--budget-tokens` says otherwise. A run that was stopped or
+killed carries on where it was the next time `storypnt run` is given, unless
 `--new` starts another. While one waits to be carried on, WHAT, `--model`,
 `--no-extract` and `--no-check` are refused without `--new`, and storypnt
 says which run has not finished.
@@ -206,8 +208,8 @@ says which run has not finished.
 | Flag | What it does |
 |---|---|
 | `-m`, `--model` NAME | The model to draft with, by its name in `providers.ini`, in place of the default. |
-| `--limit` DOLLARS | Stop the run once it has spent this much, such as `5` or `2.50`. |
-| `--limit-tokens` N | Stop the run once it has used this many tokens. |
+| `--budget` DOLLARS | Stop the run once it has spent this much, such as `5` or `2.50`. |
+| `--budget-tokens` N | Stop the run once it has used this many tokens. |
 | `--no-extract` | Leave out the reading of what each scene established. |
 | `--no-check` | Leave out the reading of each scene against its limits and the records. |
 | `-y`, `--yes` | Start without asking. |
@@ -215,13 +217,25 @@ says which run has not finished.
 
 WHAT and the flags may come in any order after the story, and a long flag
 may take its value after `=`. When a run ends without finishing,
-`storypnt write` exits with 1 and says how to carry it on.
+`storypnt run` exits with 1 and says how to carry it on.
 
 ```sh
-storypnt write tides.storypnt
-storypnt write tides.storypnt chapter "Low Water"
-storypnt write tides.storypnt stale --limit 5
-storypnt write tides.storypnt premise
+storypnt run tides.storypnt
+storypnt run tides.storypnt chapter "Low Water"
+storypnt run tides.storypnt stale --budget 5
+storypnt run tides.storypnt premise
+```
+
+## storypnt plan
+
+`storypnt plan` STORY [WHAT] prints the plan `storypnt run` would print for
+the same words and flags, and stops there: no model is asked to write
+anything, no run is recorded and nothing is spent. It takes every flag
+`run` takes except `--yes`, and fails as `run` would when the plan cannot
+start.
+
+```sh
+storypnt plan tides.storypnt stale --budget 5
 ```
 
 ## storypnt mcp
@@ -408,7 +422,7 @@ storypnt may also make these beside a story called `tides.storypnt`:
 0 on success, 1 on failure, and 2 for arguments storypnt cannot read. A
 failure is reported on standard error, on a line that starts `storypnt:`;
 arguments it cannot read print the usage there instead. `storypnt check` also exits with 1 when it finds
-anything, and `storypnt write` when a run ends without finishing.
+anything, and `storypnt run` when a run ends without finishing.
 
 ## Examples
 
@@ -424,7 +438,7 @@ dollars:
 
 ```sh
 storypnt config add opus --api anthropic --model claude-opus-5-5
-storypnt write tides.storypnt --limit 5
+storypnt run tides.storypnt --budget 5
 ```
 
 Write an ebook, a manuscript to submit, and a record of who wrote it:

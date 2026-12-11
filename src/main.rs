@@ -34,7 +34,8 @@ fn main() -> ExitCode {
         Command::Dump { story, out } => dump_story(&story, out.as_deref()),
         Command::Load { text, out } => load_story(&text, out.as_deref()),
         Command::Config(args) => configure(&args),
-        Command::Write(write) => write_story(&write),
+        Command::Run(request) => run_story(&request),
+        Command::Plan(request) => storypnt::run_cli::plan(&request, &mut std::io::stdout()),
         Command::HelpFor(command) => {
             println!("{}", cli::help_for(&command));
             Ok(())
@@ -65,14 +66,14 @@ fn configure(args: &[String]) -> Result<(), String> {
     storypnt::config_cli::run(args, &mut input, &mut std::io::stdout(), asking)
 }
 
-/// `storypnt write`: a person is asked for their yes only at a terminal,
+/// `storypnt run`: a person is asked for their yes only at a terminal,
 /// where the question, on standard error, can be seen and answered.
-fn write_story(write: &cli::Write) -> Result<(), String> {
+fn run_story(request: &cli::Run) -> Result<(), String> {
     use std::io::IsTerminal;
     let asking = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
     let mut input = std::io::stdin().lock();
-    storypnt::write_cli::run(
-        write,
+    storypnt::run_cli::run(
+        request,
         &mut input,
         &mut std::io::stdout(),
         &mut std::io::stderr(),

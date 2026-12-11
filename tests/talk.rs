@@ -198,7 +198,7 @@ fn a_call_that_would_pass_the_limit_is_not_sent() {
     let ended = talk::take_turn(&setting.turn(run, "Hello?"), &mut said, WAIT, &mut |_| {}).unwrap();
     assert_eq!(ended.state, "stopped");
     assert!(
-        ended.note.starts_with("the next call would pass the limit"),
+        ended.note.starts_with("the next call would go over the budget"),
         "{}",
         ended.note
     );
