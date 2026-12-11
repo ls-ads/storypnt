@@ -273,3 +273,109 @@ fn a_book_with_nothing_written_says_so() {
         "{text}"
     );
 }
+
+/// The author moving a model's paragraph, without changing a
+/// word of it, does not make its words the author's. (SAFE-009)
+#[test]
+fn moving_a_models_paragraph_does_not_make_it_the_authors() {
+    let drafted = "The harbour wall gave way at dawn and nobody saw it go.\n\n\
+                   Pell counted the gulls on the roof of the customs house.\n\n\
+                   By noon the whole town knew the ledger was gone for good.";
+    let moved = "Pell counted the gulls on the roof of the customs house.\n\n\
+                 The harbour wall gave way at dawn and nobody saw it go.\n\n\
+                 By noon the whole town knew the ledger was gone for good.";
+    let found = storypnt::authorship::shares(&[(model(), drafted.to_string()), (Writer::Author, moved.to_string())]);
+    assert_eq!(
+        found,
+        vec![share(model(), 35)],
+        "the author wrote no word of it, but is given some"
+    );
+}
+
+/// A long scene a model drafted and the author then revised
+/// throughout, adding a line at the end, is still mostly the model's
+/// words. (SAFE-009)
+#[test]
+fn a_revision_of_a_long_draft_leaves_the_model_its_words() {
+    // A hundred paragraphs of forty words, the model's: 4,000 words.
+    let paragraph = |n: usize, changed: bool| -> String {
+        (0..40)
+            .map(|w| {
+                if changed && w % 5 == 0 {
+                    format!("new{n}x{w}")
+                } else {
+                    format!("old{n}x{w}")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let drafted: Vec<String> = (0..100).map(|n| paragraph(n, false)).collect();
+    // The author changes one word in five of every paragraph, and adds a
+    // line of their own at the end.
+    let mut revised: Vec<String> = (0..100).map(|n| paragraph(n, true)).collect();
+    revised.push("And that was that.".to_string());
+    let found = storypnt::authorship::shares(&[
+        (
+            model(),
+            drafted.join(
+                "
+
+",
+            ),
+        ),
+        (
+            Writer::Author,
+            revised.join(
+                "
+
+",
+            ),
+        ),
+    ]);
+    // Thirty-two of each forty words are still the model's: 3,200 of 4,004.
+    let model_words = found
+        .iter()
+        .find(|share| share.writer == model())
+        .map_or(0, |share| share.words);
+    assert_eq!(model_words, 3_200, "{found:?}");
+}
+
+/// A story read back from `storypnt load` still names the model
+/// whose draft a scene began as. (SAFE-009; docs/trust.md, "Agents")
+#[test]
+fn a_story_loaded_from_a_dump_still_names_the_machine_it_began_with() {
+    let book = book();
+    let text = book.story.dump().unwrap();
+    let folder = Folder::new();
+    let mut loaded = Story::load(&text, &folder.file("again.storypnt")).unwrap();
+    let record = loaded.authorship("again").unwrap();
+    let letter = record
+        .scenes
+        .iter()
+        .find(|scene| scene.name == "Mira finds the letter")
+        .unwrap();
+    assert_ne!(
+        letter.origin(),
+        Origin::AuthorAlone,
+        "a model's draft is now reported as the author's alone: {letter:?}"
+    );
+}
+
+/// The record's lines are at most 72 characters wide, as
+/// docs/books.md says, whatever the model's id. (SAFE-009)
+#[test]
+fn no_line_of_the_record_is_wider_than_72_for_a_long_model_id() {
+    let long = Writer::Model("meta-llama/Meta-Llama-3.1-405B-Instruct-Turbo (Together)".to_string());
+    let record = storypnt::authorship::Book {
+        title: "tides".to_string(),
+        scenes: vec![Scene {
+            name: "The stair gives way".to_string(),
+            versions: Vec::new(),
+            shares: vec![share(long, 1_204), share(Writer::Author, 96)],
+        }],
+    };
+    let text = report(&record);
+    let wide: Vec<&str> = text.lines().filter(|line| line.chars().count() > 72).collect();
+    assert!(wide.is_empty(), "lines wider than 72: {wide:#?}");
+}

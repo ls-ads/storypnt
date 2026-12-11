@@ -178,7 +178,11 @@ impl App {
                 }
                 self.say(exported.told(&place).join(" · "));
             }
-            Err(error) => self.message = Some((error, true)),
+            Err(error) => {
+                // The book was never written, so it is no draft.
+                let taken_back = self.story.take_back_draft(&exported);
+                self.message = Some((taken_back.err().unwrap_or(error), true));
+            }
         }
     }
 }

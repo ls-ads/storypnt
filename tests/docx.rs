@@ -373,3 +373,31 @@ fn manuscripts_are_written_for_the_validator_when_asked() {
     let mut empty = Book::empty();
     write_export(&folder.join("empty.docx"), &empty.export(Format::Docx)).unwrap();
 }
+
+/// An author who writes "US" for their spelling, as the
+/// spelling field's own hint has it (English (US)), gets an American
+/// manuscript: on Letter, marked as American English. (OUT-002, OUT-006)
+#[test]
+fn a_spelling_of_us_is_set_on_letter() {
+    let mut book = Book::new();
+    let story = book.story.world().unwrap().story().unwrap().id.clone();
+    book.set(&story, "spelling", "US");
+    let files = unzipped(&book.export(Format::Docx));
+    let document = text(&files, "word/document.xml");
+    let size = document
+        .split("<w:pgSz ")
+        .nth(1)
+        .and_then(|rest| rest.split("/>").next())
+        .unwrap_or_default();
+    let styles = text(&files, "word/styles.xml");
+    let lang = styles
+        .split("<w:lang ")
+        .nth(1)
+        .and_then(|rest| rest.split("/>").next())
+        .unwrap_or_default();
+    assert_eq!(
+        (size, lang),
+        ("w:w=\"12240\" w:h=\"15840\"", "w:val=\"en-US\""),
+        "not an American manuscript"
+    );
+}

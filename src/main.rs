@@ -130,7 +130,13 @@ fn export_story(path: &Path, format: Option<&str>, out: Option<&Path>) -> Result
     story.close()?;
     let exported = exported?;
     let place = tools::export_place(path, out, &exported);
-    tools::write_export(&place, &exported)?;
+    if let Err(error) = tools::write_export(&place, &exported) {
+        // The book was never written, so it is no draft.
+        let mut story = Story::open(path)?;
+        story.take_back_draft(&exported)?;
+        story.close()?;
+        return Err(error);
+    }
     println!("{}", exported.told(&place).join("\n"));
     Ok(())
 }

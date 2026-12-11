@@ -30,6 +30,10 @@ const SHORTEST_KEPT: usize = 3;
 /// terminal and in a box on the screen.
 const WIDTH: usize = 72;
 
+/// The columns of a share's line besides the name: an indent of two, then
+/// two spaces, the words in nine and two spaces, and the share in four.
+const SHARE_FIGURES: usize = 2 + 2 + 9 + 2 + 4;
+
 /// How the words are counted, said under every report.
 const COUNTED: &str = "How the words are counted: each word is its writer's until a \
                        later version takes it out. A version's new words are its writer's, \
@@ -237,6 +241,7 @@ struct Owned {
 /// version `at`'s; so is a run of fewer than `SHORTEST_KEPT` kept words,
 /// when `at` is a model's or an agent's.
 fn carried(pieces: &[Piece], older: &[Owned], at: usize, machine: bool) -> Vec<Owned> {
+    let older_all = older;
     let mut older = older.iter().copied();
     let mut newer = Vec::new();
     let mut kept: Vec<Owned> = Vec::new();
@@ -261,7 +266,80 @@ fn carried(pieces: &[Piece], older: &[Owned], at: usize, machine: bool) -> Vec<O
         }
     }
     settle(&mut kept, &mut newer, at, machine);
+    moved(pieces, older_all, &mut newer);
     newer
+}
+
+/// A paragraph moved, word for word, is shown taken out in one place and
+/// put in at another, as a comparison has no moves: give it back the
+/// writers it had, so moving a paragraph writes none of it.
+fn moved(pieces: &[Piece], older: &[Owned], newer: &mut [Owned]) {
+    /// A paragraph's words, where its writers are among the older's or the
+    /// newer's, and whether every word of it was taken out (or put in).
+    struct Paragraph {
+        words: Vec<String>,
+        start: usize,
+        whole: bool,
+    }
+    let (mut gone, mut put): (Vec<Paragraph>, Vec<Paragraph>) = (Vec::new(), Vec::new());
+    let start = |list: &mut Vec<Paragraph>, at: usize| {
+        list.push(Paragraph {
+            words: Vec::new(),
+            start: at,
+            whole: true,
+        });
+    };
+    let (mut at_old, mut at_new) = (0, 0);
+    start(&mut gone, 0);
+    start(&mut put, 0);
+    for piece in pieces {
+        match (&piece.token, piece.change) {
+            (Token::Paragraph, change) => {
+                if change != Change::New {
+                    start(&mut gone, at_old);
+                }
+                if change != Change::Gone {
+                    start(&mut put, at_new);
+                }
+            }
+            (Token::Word(word), change) => {
+                if change != Change::New
+                    && let Some(paragraph) = gone.last_mut()
+                {
+                    paragraph.words.push(word.clone());
+                    paragraph.whole &= change == Change::Gone;
+                    at_old += 1;
+                }
+                if change != Change::Gone
+                    && let Some(paragraph) = put.last_mut()
+                {
+                    paragraph.words.push(word.clone());
+                    paragraph.whole &= change == Change::New;
+                    at_new += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut used = vec![false; gone.len()];
+    for paragraph in put
+        .iter()
+        .filter(|paragraph| paragraph.whole && !paragraph.words.is_empty())
+    {
+        let found = gone
+            .iter()
+            .enumerate()
+            .find(|(n, old)| !used[*n] && old.whole && old.words == paragraph.words);
+        let Some((n, old)) = found else { continue };
+        used[n] = true;
+        let count = paragraph.words.len();
+        if let (Some(from), Some(to)) = (
+            older.get(old.start..old.start + count),
+            newer.get_mut(paragraph.start..paragraph.start + count),
+        ) {
+            to.copy_from_slice(from);
+        }
+    }
 }
 
 /// A run of kept words joins the newer text: as version `at`'s, if that is
@@ -310,19 +388,30 @@ pub fn report(book: &Book) -> String {
     let shares = book.shares();
     if !shares.is_empty() {
         out.push('\n');
+        // Room for a name beside its figures: the indent, two gaps, the
+        // words and the share. A longer name goes on lines of its own, and
+        // its figures under it, so no line passes WIDTH.
+        let room = WIDTH - SHARE_FIGURES;
         let widest = shares
             .iter()
             .map(|share| columns(&share.writer.named()))
+            .filter(|width| *width <= room)
             .max()
             .unwrap_or(0);
         for share in &shares {
             let name = share.writer.named();
-            let pad = " ".repeat(widest - columns(&name));
-            out.push_str(&format!(
-                "  {name}{pad}  {:>9}  {:>4}\n",
+            let figures = format!(
+                "  {:>9}  {:>4}\n",
                 counted(share.words, "word"),
                 percent(share.words, words)
-            ));
+            );
+            if columns(&name) > room {
+                out.push_str(&wrapped(&name, "  ", "  "));
+                out.push_str(&format!("  {}{figures}", " ".repeat(widest)));
+            } else {
+                let pad = " ".repeat(widest - columns(&name));
+                out.push_str(&format!("  {name}{pad}{figures}"));
+            }
         }
     }
     if !book.scenes.is_empty() {

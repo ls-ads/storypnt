@@ -96,7 +96,8 @@ const ELIDED: &[&str] = &[
 /// Sets text, carrying what it has read from one run to the next.
 struct Setter<'m> {
     marks: &'m Marks,
-    /// The character before the one being read, as typed.
+    /// The character before the one being read: as typed, but for a
+    /// quotation mark, as set, so that a mark just opened is seen as one.
     before: Option<char>,
     /// Whether a quotation, or one inside it, is open.
     outer_open: bool,
@@ -119,6 +120,8 @@ impl<'m> Setter<'m> {
         let mut at = 0;
         while at < chars.len() {
             let c = chars[at];
+            // What this character is set as, when it opens a quotation.
+            let mut opened = None;
             let next = chars.get(at + 1).copied();
             // A mark with a space or an opening before it and a word after
             // it opens; one with a word before it and a space or a stop
@@ -138,6 +141,7 @@ impl<'m> Setter<'m> {
                     self.outer_open = opens;
                     if opens {
                         out.push(self.marks.open);
+                        opened = Some(self.marks.open);
                         if self.marks.french {
                             out.push(NARROW);
                             at += skip_spaces(&chars, at + 1);
@@ -154,8 +158,13 @@ impl<'m> Setter<'m> {
                     let word: String = chars[at + 1..].iter().take_while(|c| c.is_alphanumeric()).collect();
                     let elided = ELIDED.contains(&word.to_lowercase().as_str())
                         || word.chars().next().is_some_and(|c| c.is_ascii_digit());
-                    if space_before && !elided && !space_after {
+                    // As with `"`: before a word it opens, and alone, with
+                    // a space or an end on each side (before italics, or an
+                    // ellipsis), it opens if none is open.
+                    let opens = space_before && !elided && (!space_after || !self.inner_open);
+                    if opens {
                         out.push(self.marks.open_inner);
+                        opened = Some(self.marks.open_inner);
                         self.inner_open = true;
                     } else if self.inner_open && next.is_none_or(|next| !next.is_alphanumeric()) {
                         out.push(self.marks.close_inner);
@@ -180,7 +189,7 @@ impl<'m> Setter<'m> {
                 ' ' if self.marks.french && next.is_some_and(|next| ";:!?".contains(next)) => out.push(NARROW),
                 c => out.push(c),
             }
-            self.before = Some(chars[at]);
+            self.before = Some(opened.unwrap_or(chars[at]));
             at += 1;
         }
         out

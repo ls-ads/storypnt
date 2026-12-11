@@ -161,11 +161,12 @@ round them.
   read it. A story from an older storypnt is upgraded when it opens, and a
   copy of it as it was is kept beside it.
 - **The whole story as text.** `storypnt dump` writes a story, every
-  object and value and the current prose of each scene, as one plain text
+  object and value and the current prose of each scene with the versions
+  it grew from, as one plain text
   file that diffs and merges in git: a line for each value, named by its
   field, and prose between fences, as it stands. `storypnt load` makes a
   story file of it again, losing nothing: the same story, with the same
-  ids. The history, the older versions and the drafts stay in the story
+  ids. The history, the other versions and the drafts stay in the story
   file and are not in the text.
 - **Quick on a big story.** On a story of 500 events and half a million
   words, a change in World or Plot is back on screen in under a sixtieth

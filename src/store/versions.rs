@@ -352,6 +352,14 @@ impl Store {
         Ok(number)
     }
 
+    /// Take away draft `number` and what it held: for a draft an export
+    /// made and then could not write.
+    pub fn delete_draft(&self, number: i64) -> Result<(), String> {
+        self.run("DELETE FROM draft_scene WHERE draft = ?1", [number])?;
+        self.run("DELETE FROM draft WHERE number = ?1", [number])?;
+        Ok(())
+    }
+
     pub fn drafts(&self) -> Result<Vec<DraftRow>, String> {
         self.list(
             "SELECT number, label, made, state_version, words, cost FROM draft ORDER BY number",
@@ -369,10 +377,11 @@ impl Store {
         )
     }
 
-    /// The version of each scene a draft held.
+    /// The version of each scene a draft held, in the order it was kept:
+    /// the book's order, for a draft made since that was so.
     pub fn draft_scenes(&self, number: i64) -> Result<Vec<(Id, Id)>, String> {
         self.list(
-            "SELECT scene_id, version_id FROM draft_scene WHERE draft = ?1",
+            "SELECT scene_id, version_id FROM draft_scene WHERE draft = ?1 ORDER BY rowid",
             [number],
             |row| Ok((Id(row.get(0)?), Id(row.get(1)?))),
         )

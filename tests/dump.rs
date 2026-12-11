@@ -168,8 +168,8 @@ fn a_story_written_out_as_text_reads_back_with_nothing_lost() {
     let deleted = rows(&second, "SELECT count(*) FROM object WHERE deleted = 1");
     assert_eq!(deleted, [[Sql::Integer(1)]]);
 
-    // Each scene's current prose is the same version, but for the two
-    // columns that name the past the text leaves out.
+    // Each scene's current prose is the same version, but for the version
+    // of the state it was drafted under, which the text leaves out.
     let current = "SELECT id, scene_id, number, writer, name, made, fingerprint, words,
                           tokens_in, tokens_out, cost, text, brief FROM version
                    WHERE id IN (SELECT value FROM value) ORDER BY id";
@@ -177,16 +177,16 @@ fn a_story_written_out_as_text_reads_back_with_nothing_lost() {
     assert_eq!(before.len(), 2);
     assert_eq!(rows(&second, current), before);
     assert_eq!(
-        rows(
-            &second,
-            "SELECT number, state_version, based_on FROM version ORDER BY number"
-        ),
-        [
-            [Sql::Integer(1), Sql::Integer(0), Sql::Null],
-            [Sql::Integer(2), Sql::Integer(0), Sql::Null]
-        ],
-        "the first scene's older version is left out"
+        rows(&second, "SELECT count(*) FROM version WHERE state_version <> 0"),
+        [[Sql::Integer(0)]]
     );
+    // The older version the first scene's current one was made from is
+    // kept, and still named as what it was made from, so the authorship
+    // record reads the same. (SAFE-009)
+    let made_from = "SELECT newer.number, older.number FROM version newer
+                     JOIN version older ON newer.based_on = older.id";
+    assert_eq!(rows(&second, made_from), rows(&first, made_from));
+    assert_eq!(rows(&second, made_from), [[Sql::Integer(2), Sql::Integer(1)]]);
     for table in ["change", "edit", "state_version", "draft", "proposal"] {
         assert_eq!(
             rows(&second, &format!("SELECT count(*) FROM {table}")),

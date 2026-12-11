@@ -5,9 +5,11 @@
 //! over whole; then, where paragraphs differ, their words. Both use the
 //! shortest-edit method of Myers (1986), which finds the fewest words to
 //! take out and put in. Finding them costs more the more there are, so past
-//! `MOST_CHANGES` a passage is compared paragraph by paragraph if it kept
-//! its number of paragraphs, as a scene tightened throughout does, and
-//! otherwise shown taken out whole and put in whole: it was rewritten.
+//! `MOST_CHANGES` a passage is compared paragraph by paragraph: one for one
+//! if it kept its number of paragraphs, as a scene tightened throughout
+//! does, and otherwise each paragraph with the one most like it, found by
+//! the same method with "alike" for "the same". A paragraph like none is
+//! shown taken out whole or put in whole: it was rewritten.
 //!
 //! The fewest changes are not always the clearest: two different sentences
 //! share a "the". A run of kept words shorter than the changes on both
@@ -136,19 +138,46 @@ fn passage(gone: &[&[Token]], put: &[&[Token]], pieces: &mut Vec<Piece>) {
         return;
     }
     // Too much changed to search the passage as one. Revised one for one,
-    // its paragraphs are compared in pairs; otherwise it was rewritten.
-    if gone.len() == put.len() {
-        for (n, (old, new)) in gone.iter().zip(put).enumerate() {
-            if n > 0 {
-                pieces.push(same(Token::Paragraph));
-            }
-            match words(old, new) {
-                Some(found) => pieces.extend(found),
-                None => whole(old, new, pieces),
-            }
-        }
+    // its paragraphs are compared in pairs; otherwise each with the one
+    // most like it, and one like none was rewritten.
+    let pairs: Vec<Change> = if gone.len() == put.len() {
+        vec![Change::Same; gone.len()]
     } else {
-        whole(&old, &new, pieces);
+        let alike = |paragraphs: &[&[Token]]| -> Vec<Alike> {
+            paragraphs.iter().map(|paragraph| Alike(paragraph.to_vec())).collect()
+        };
+        shortest(&alike(gone), &alike(put), usize::MAX).unwrap_or_default()
+    };
+    let (mut old, mut new) = (gone.iter(), put.iter());
+    for (n, step) in pairs.into_iter().enumerate() {
+        if n > 0 {
+            pieces.push(same(Token::Paragraph));
+        }
+        match step {
+            Change::Same => {
+                let (Some(old), Some(new)) = (old.next(), new.next()) else {
+                    break;
+                };
+                match words(old, new) {
+                    Some(found) => pieces.extend(found),
+                    None => whole(old, new, pieces),
+                }
+            }
+            Change::Gone => whole(old.next().copied().unwrap_or_default(), &[], pieces),
+            Change::New => whole(&[], new.next().copied().unwrap_or_default(), pieces),
+        }
+    }
+}
+
+/// A paragraph, equal to another when the two are alike: when at least
+/// half the words of the longer are in the shorter. Used to pair the
+/// paragraphs of a passage revised throughout.
+struct Alike(Vec<Token>);
+
+impl PartialEq for Alike {
+    fn eq(&self, other: &Alike) -> bool {
+        let longer = self.0.len().max(other.0.len());
+        longer > 0 && 2 * shared(&self.0, &other.0) >= longer
     }
 }
 

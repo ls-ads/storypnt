@@ -1370,6 +1370,33 @@ fn plan(kind: &KindSeed) -> Vec<Planned> {
 }
 
 impl Store {
+    /// A kind of the author's own that took a key a later format gives a
+    /// built-in kind (a kind labelled Publishing, before format 4 had one)
+    /// is given the next free key, as `define` would have given it then,
+    /// so the seed does not take it for its own. Taken away or not, it
+    /// stays the author's, with its objects. (FILE-003)
+    fn move_aside_own_kind(&self, key: &str) -> Result<(), String> {
+        let own = self.first("SELECT id FROM kind WHERE key = ?1 AND built_in = 0", [key], |row| {
+            row.get::<_, String>(0)
+        })?;
+        let Some(own) = own else { return Ok(()) };
+        let mut n = 2;
+        loop {
+            let free = format!("{key}_{n}");
+            let taken = self
+                .first("SELECT 1 FROM kind WHERE key = ?1", [free.as_str()], |row| {
+                    row.get::<_, i64>(0)
+                })?
+                .is_some();
+            if !taken {
+                return self
+                    .run("UPDATE kind SET key = ?2 WHERE id = ?1", params![own, free])
+                    .map(|_| ());
+            }
+            n += 1;
+        }
+    }
+
     /// Write the built-in kinds into a story file, adding what is missing:
     /// everything, for a new file; for an upgraded one, the kinds and fields
     /// its format did not have. A kind or field already there keeps its id
@@ -1378,6 +1405,7 @@ impl Store {
     pub(super) fn seed_built_in(&self, title: &str) -> Result<(), String> {
         let mut kinds = Vec::new();
         for (position, kind) in KINDS.iter().enumerate() {
+            self.move_aside_own_kind(kind.key)?;
             let id = match self.kind_by_key(kind.key)? {
                 Some(found) => {
                     self.run(

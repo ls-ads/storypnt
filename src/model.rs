@@ -311,6 +311,15 @@ pub fn ref_ids(text: &str) -> Vec<Id> {
     text.split_whitespace().map(|id| Id(id.to_string())).collect()
 }
 
+/// Whether agents are kept from what a field holds: the contact block on
+/// the publishing sheet, the author's own name, address and phone for a
+/// manuscript's first page. No model needs them, so none is shown them,
+/// nor found by them in a search, nor told them when it asks to change
+/// them. (OUT-003, OUT-005)
+pub fn kept_from_agents(kind_key: &str, field_key: &str) -> bool {
+    kind_key == "publishing" && field_key == "contact"
+}
+
 /// A refs value from ids, in order.
 pub fn join_ids(ids: &[Id]) -> String {
     ids.iter().map(Id::as_str).collect::<Vec<_>>().join(" ")

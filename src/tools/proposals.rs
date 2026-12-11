@@ -157,6 +157,9 @@ pub struct EditLine {
     /// It makes a version of a scene's prose current: one the author picks
     /// whole, not a value to retype.
     pub version: bool,
+    /// Its field is one agents are kept from, so an agent is told neither
+    /// `before` nor `now`. (OUT-005)
+    pub kept_from_agents: bool,
 }
 
 /// A proposal as the author sees it.
@@ -1007,6 +1010,7 @@ impl Story {
                         after: String::new(),
                         now: None,
                         version: false,
+                        kept_from_agents: false,
                     }
                 }
                 What::Delete => EditLine {
@@ -1018,6 +1022,7 @@ impl Story {
                     after: String::new(),
                     now: None,
                     version: false,
+                    kept_from_agents: false,
                 },
                 _ => {
                     let field = edit.field.as_ref().and_then(|field| world.field(field));
@@ -1083,6 +1088,11 @@ impl Story {
                         after: show(edit.after.as_ref())?,
                         now,
                         version,
+                        kept_from_agents: field.is_some_and(|field| {
+                            world
+                                .kind_of(&edit.object)
+                                .is_some_and(|kind| crate::model::kept_from_agents(&kind.key, &field.key))
+                        }),
                     }
                 }
             };

@@ -274,3 +274,88 @@ fn the_publishing_sheet_is_carried_by_markdown_and_html() {
     // The contact block is for a manuscript's first page alone.
     assert!(!markdown.contains("Quay Street") && !html.contains("Quay Street"));
 }
+
+/// A written scene made to tell a different event moves in the book,
+/// so the book is not the earlier draft's. (TEXT-008)
+#[test]
+fn a_written_scene_moved_to_another_event_is_a_new_draft() {
+    let mut book = Book::new();
+    let first = book.export(Format::Markdown);
+    let tide = book.called("The tide turns");
+    let world = book.story.world().unwrap();
+    let scene = world
+        .objects_of_key("scene")
+        .into_iter()
+        .find(|scene| world.references(&scene.id, "tells").contains(&tide))
+        .unwrap()
+        .id
+        .clone();
+    book.set(&scene, "tells", "Oswin lies");
+    let again = book.export(Format::Markdown);
+    assert_ne!(one(&again), one(&first), "the scene did not move");
+    assert_ne!(
+        again.draft,
+        first.draft,
+        "a different book is stamped as the same draft:\n{}",
+        one(&again)
+    );
+}
+
+/// The text of each paragraph of `text` as typography sets it in `lang`,
+/// with italics between `<` and `>`.
+fn set(lang: &str, text: &str) -> Vec<String> {
+    use storypnt::export::typography::{Marks, blocks};
+    use storypnt::prose::{Block, parse};
+    blocks(&parse(text), &Marks::of(Some(lang)))
+        .iter()
+        .map(|block| match block {
+            Block::Paragraph(spans) => spans
+                .iter()
+                .map(|span| {
+                    if span.emphasis {
+                        format!("<{}>", span.text)
+                    } else {
+                        span.text.clone()
+                    }
+                })
+                .collect(),
+            other => panic!("{other:?}"),
+        })
+        .collect()
+}
+
+/// A quotation that opens just inside another opens with the
+/// inner opening mark, not an apostrophe. (OUT-006)
+#[test]
+fn a_quotation_opening_just_inside_another_opens_with_the_inner_mark() {
+    assert_eq!(
+        set("en-GB", "\"'Bram' is my name,\" he said."),
+        ["“‘Bram’ is my name,” he said."]
+    );
+    assert_eq!(set("de", "\"'Komm', sagte sie.\""), ["„‚Komm‘, sagte sie.“"]);
+}
+
+/// Speech that starts in italics, or with an ellipsis, is opened by a
+/// single quotation mark as by a double one. (OUT-006)
+#[test]
+fn single_quotes_open_before_italics_and_an_ellipsis() {
+    assert_eq!(set("en-GB", "'*Run!*' she said."), ["‘<Run!>’ she said."]);
+    assert_eq!(set("en-GB", "'...and then,' she said."), ["‘…and then,’ she said."]);
+    // As double quotes already do.
+    assert_eq!(set("en-US", "\"*Run!*\" she said."), ["“<Run!>” she said."]);
+    assert_eq!(set("en-US", "\"...and then,\" she said."), ["“…and then,” she said."]);
+}
+
+/// "UK" and "US", as an author writes them in `spelling` for
+/// English (UK) and English (US), are not read as the tags of other
+/// languages. (OUT-005, OUT-006)
+#[test]
+fn a_spelling_of_uk_or_us_is_english() {
+    assert!(storypnt::language::is_english(Some("US")), "US is not read as English");
+    assert!(storypnt::language::is_english(Some("UK")), "UK is not read as English");
+    let mut book = Book::new();
+    let story = book.story.world().unwrap().story().unwrap().id.clone();
+    book.set(&story, "spelling", "UK");
+    let html = one(&book.export(Format::Html)).to_string();
+    assert!(html.contains("<html lang=\"en-GB\">"), "{}", &html[..120]);
+}

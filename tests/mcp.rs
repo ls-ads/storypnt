@@ -918,3 +918,29 @@ fn prompts_set_out_the_common_jobs() {
         -32602
     );
 }
+
+/// Asking to change the contact block must not show the agent
+/// what it says now, any more than reading the sheet does. (OUT-005)
+#[test]
+fn a_proposal_does_not_show_an_agent_the_contact_block() {
+    let mut fixture = Fixture::new();
+    let story = &mut fixture.story;
+    let publishing = story.world().unwrap().objects_of_key("publishing")[0].id.clone();
+    let contact = field(story, "publishing", "contact");
+    story
+        .set_text(
+            &publishing,
+            &contact,
+            Side::Both,
+            "Ana Ruiz, 12 Quay Street, Porthleven, 01326 555 0199",
+        )
+        .unwrap();
+    let (said, _) = fixture.call(
+        "propose",
+        json!({ "changes": [{ "set": publishing.as_str(), "field": "contact", "value": "x" }] }),
+    );
+    assert!(
+        !said.contains("Quay Street") && !said.contains("0199"),
+        "the agent was shown the contact block: {said}"
+    );
+}

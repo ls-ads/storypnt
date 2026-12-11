@@ -116,12 +116,9 @@ fn mentions(world: &World, object: &Id, query: &str) -> bool {
     })
 }
 
-/// Whether agents are kept from what a field holds: the contact block on
-/// the publishing sheet, the author's own name, address and phone for a
-/// manuscript's first page. No model needs them, so none is shown them,
-/// nor found by them in a search. (OUT-003, OUT-005)
+/// Whether agents are kept from what a field holds (`model::kept_from_agents`).
 fn kept_from_agents(kind: &Kind, field: &Field) -> bool {
-    kind.key == "publishing" && field.key == "contact"
+    crate::model::kept_from_agents(&kind.key, &field.key)
 }
 
 /// One object in full, as it stands at the opening or just after `at`.
@@ -538,6 +535,10 @@ pub fn writer(version: &VersionRow) -> String {
 /// One edit of a proposal in words.
 pub fn edit_line(line: &EditLine) -> String {
     match line.what {
+        // Its value is not the agent's to see, before or now.
+        "set" if line.kept_from_agents => {
+            format!("{} on {}: (kept from agents) → {}", line.field, line.name, line.after)
+        }
         "set" => {
             let now = line
                 .now

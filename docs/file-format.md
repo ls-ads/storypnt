@@ -619,7 +619,8 @@ Instead:
   plain text file, `mybook.storypnt.txt`, that diffs and merges in git, and
   `storypnt load mybook.storypnt.txt --out again.storypnt` makes a new
   story file from that, with the same ids. A story read back has no
-  history, no older versions of its prose, no state versions or drafts,
+  history, none of the versions of its prose that the current ones were
+  not made from, no state versions or drafts,
   and no proposals or runs. `load` never replaces a file, and reads only a
   dump in its own format. See [The command line](cli.md).
 - **For the book itself,** use `storypnt export`. See [Books](books.md).

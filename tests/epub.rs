@@ -506,3 +506,25 @@ fn ebooks_are_written_for_epubcheck_when_asked() {
     let mut empty = Book::empty();
     write_export(&folder.join("empty.epub"), &empty.export(Format::Epub)).unwrap();
 }
+
+/// A spelling of "US" or "GB" names no language. The ebook is
+/// marked as English, or else as und with the author asked to set the
+/// spelling, as docs/books.md says; never with a tag that names no
+/// language at all, and nothing said. (OUT-005)
+#[test]
+fn a_spelling_of_a_country_does_not_mark_the_ebook_with_no_language() {
+    for (spelling, english) in [("US", "en-US"), ("GB", "en-GB")] {
+        let mut book = Book::new();
+        let story = book.story.world().unwrap().story().unwrap().id.clone();
+        book.set(&story, "spelling", spelling);
+        let epub = book.export(Format::Epub);
+        let files = unzipped(&epub);
+        let language = metadata(&package(&files), "dc:language");
+        let told = epub.told(&book.path());
+        let asked = told.iter().any(|line| line.contains("set the spelling"));
+        assert!(
+            language == [english] || (language == ["und"] && asked),
+            "spelling {spelling}: the ebook's language is {language:?}, and the author was told {told:?}"
+        );
+    }
+}

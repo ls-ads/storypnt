@@ -127,7 +127,10 @@ with UK, US, Canada, Australia, New Zealand, Ireland, India or South Africa;
 French, with Canada; Portuguese, with Brazil; Spanish, with Mexico or Latin
 America; and German, Italian, Dutch, Swedish, Danish, Norwegian, Finnish,
 Polish and Catalan, in English or in their own words, as Deutsch or
-Français. A tag may be written with an underscore, as en_US. Some checks
+Français. A tag may be written with an underscore, as en_US. A country
+alone, in capitals, is that country's English: UK or GB, US or USA, CA,
+AU, NZ, IE, IN or ZA; in small letters, `uk` and `ca` stay the tags of
+Ukrainian and Catalan. Some checks
 of a draft read the prose as English, and run only when the spelling
 names English or nothing (see [writing.md](writing.md)).
 

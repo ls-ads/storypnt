@@ -469,18 +469,30 @@ impl Story {
             let mut scenes = Vec::new();
             let mut words = 0i64;
             let mut cost = 0i64;
-            for scene in world.objects_of_key("scene") {
-                if let Some(current) = world.text(&scene.id, "current").map(Id::new)
+            // In the book's order, then any scene the book does not place:
+            // a scene made to tell a different event moves in the book, and the
+            // state version does not see it, as a written scene is the
+            // book's (D-029). The order tells the two books apart.
+            let book = crate::compile::Book::new(&world);
+            let placed: Vec<Id> = book.scenes().iter().filter_map(|slot| slot.scene.clone()).collect();
+            let mut seen = HashSet::new();
+            let ordered: Vec<Id> = placed
+                .into_iter()
+                .chain(world.objects_of_key("scene").into_iter().map(|scene| scene.id.clone()))
+                .filter(|scene| seen.insert(scene.clone()))
+                .collect();
+            for scene in ordered {
+                if let Some(current) = world.text(&scene, "current").map(Id::new)
                     && let Some(row) = versions.get(&current)
                 {
                     words = words.saturating_add(row.words);
                     cost = cost.saturating_add(row.cost);
-                    scenes.push((scene.id.clone(), current));
+                    scenes.push((scene, current));
                 }
             }
             if reuse && let Some(newest) = store.drafts()?.last() {
-                let held: HashSet<(Id, Id)> = store.draft_scenes(newest.number)?.into_iter().collect();
-                if newest.state_version == state_version && held == scenes.iter().cloned().collect() {
+                let held = store.draft_scenes(newest.number)?;
+                if newest.state_version == state_version && held == scenes {
                     return Ok(((newest.number, false), read));
                 }
             }
@@ -495,6 +507,16 @@ impl Story {
 
     pub fn drafts(&self) -> Result<Vec<DraftRow>, String> {
         self.store.drafts()
+    }
+
+    /// Take back the draft an export made, when the book could not be
+    /// written: a draft is a book that was exported, and this one was not.
+    /// One the export reused stays. (TEXT-008)
+    pub fn take_back_draft(&mut self, exported: &super::Exported) -> Result<(), String> {
+        if !exported.new_draft {
+            return Ok(());
+        }
+        self.store.transaction(|store| store.delete_draft(exported.draft))
     }
 
     /// Make a draft's version of every scene current again, as one change:

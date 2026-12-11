@@ -475,3 +475,40 @@ fn check_on_a_story_that_is_not_there_makes_nothing() {
     assert!(text(&output.stderr).starts_with("storypnt: "));
     assert!(folder.names().is_empty(), "no story was made");
 }
+
+/// An export turned away because a file of the author's own has the
+/// name the book would take beside the story leaves no draft behind, as
+/// docs/books.md says. (OUT-001, TEXT-008)
+#[test]
+fn an_export_refused_at_its_own_place_leaves_no_draft_behind() {
+    let folder = Folder::new();
+    let path = folder.file("tides.storypnt");
+    let mut story = storypnt::tools::Story::create(&path).unwrap();
+    let event = story.add_event_near(None, true, "The stair gives way").unwrap();
+    story
+        .save_prose(&event, "The stair gave *way*.", storypnt::tools::AUTHOR, "")
+        .unwrap();
+    story.close().unwrap();
+    // The author's own first draft, written before storypnt, by the name
+    // storypnt's first draft would take.
+    std::fs::write(folder.file("tides-draft-1.md"), "My own first go at it.\n").unwrap();
+
+    let refused = storypnt_in(folder.path(), &["export", "tides.storypnt"]);
+    assert_eq!(refused.status.code(), Some(1), "{}", text(&refused.stdout));
+    assert_eq!(
+        std::fs::read_to_string(folder.file("tides-draft-1.md")).unwrap(),
+        "My own first go at it.\n"
+    );
+    let story = storypnt::tools::Story::open(&path).unwrap();
+    let drafts: Vec<String> = story
+        .drafts()
+        .unwrap()
+        .iter()
+        .map(|draft| format!("draft {}: {}", draft.number, draft.label))
+        .collect();
+    assert!(
+        drafts.is_empty(),
+        "the refused export left {drafts:?}; it said: {}",
+        text(&refused.stderr)
+    );
+}

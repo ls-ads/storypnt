@@ -4,11 +4,32 @@
 //! checks that read prose as English run only when it is English. Reading
 //! it in one place keeps the two from disagreeing about a story. Pure.
 
+/// Countries written alone for the English spoken there.
+const COUNTRIES: &[(&str, &str)] = &[
+    ("UK", "en-GB"),
+    ("GB", "en-GB"),
+    ("US", "en-US"),
+    ("USA", "en-US"),
+    ("CA", "en-CA"),
+    ("AU", "en-AU"),
+    ("NZ", "en-NZ"),
+    ("IE", "en-IE"),
+    ("IN", "en-IN"),
+    ("ZA", "en-ZA"),
+];
+
 /// The language `spelling` names, as a BCP 47 tag (`en-GB`). `None` when
 /// it names no language storypnt knows.
 pub fn tag(spelling: &str) -> Option<String> {
     // `en_US` is how a locale is written on Unix; a tag takes a hyphen.
     let typed = spelling.trim().replace('_', "-");
+    // A country alone, in capitals, as the spelling field's own hint has
+    // it (English (UK)): the English of that country. Without this, `UK`
+    // would pass for a tag and mark the book as Ukrainian, whose tag is
+    // `uk`, and `US` or `GB` would name no language at all.
+    if let Some((_, tag)) = COUNTRIES.iter().find(|(country, _)| *country == typed) {
+        return Some((*tag).to_string());
+    }
     if is_tag(&typed) {
         return Some(typed);
     }
@@ -123,6 +144,11 @@ mod tests {
         assert_eq!(tag("français").as_deref(), Some("fr"));
         assert_eq!(tag("Deutsch").as_deref(), Some("de"));
         assert_eq!(tag("Norsk").as_deref(), Some("nb"));
+        assert_eq!(tag("UK").as_deref(), Some("en-GB"));
+        assert_eq!(tag("US").as_deref(), Some("en-US"));
+        // A language's own tag, in small letters, is still that language.
+        assert_eq!(tag("uk").as_deref(), Some("uk"));
+        assert_eq!(tag("ca").as_deref(), Some("ca"));
         assert_eq!(tag("Klingon"), None);
         assert_eq!(tag(""), None);
     }

@@ -15,8 +15,10 @@
 //!   that label, and a field held as a value by its kind's key and its
 //!   own: `character.want`. References to objects stay ids, as names need
 //!   not be unique;
-//! - after each scene, the version of its prose that is current, with
-//!   every column but the two that name what a dump leaves out;
+//! - after each scene, the version of its prose that is current and each
+//!   version it was made from, back to the first, with every column but
+//!   the version of the state each was drafted under. So the authorship
+//!   record (SAFE-009) reads the same in a story read back;
 //! - last, as a person rarely needs to read them, every kind, field, band
 //!   and option, the deleted ones too, each kind followed by its fields
 //!   and each field by its bands and options. Each is a record with a
@@ -28,8 +30,8 @@
 //! names no option or field where its field takes one.
 //!
 //! Left out is what the file keeps of the past: the history of changes,
-//! the other versions of each scene, the versions of the state, the drafts
-//! of the book, and proposals and runs. A story read back starts with none
+//! the versions of each scene the current one did not grow from, the
+//! versions of the state, the drafts of the book, and proposals and runs. A story read back starts with none
 //! of them, as a new story does.
 
 use std::path::Path;
@@ -46,17 +48,18 @@ use crate::dump::{Cell, Record, Writer};
 /// own way, so that they read as the story they are.
 const WHOLE_ROWS: [&str; 5] = ["kind", "field", "band", "choice", "version"];
 
-/// Columns of a version that name what a dump leaves out: the version of
-/// the state it was written from, and the version it was made from. A
-/// version read back has neither, as one made before both existed.
-const LEFT_OUT: [&str; 2] = ["state_version", "based_on"];
+/// The column of a version that names what a dump leaves out: the version
+/// of the state it was drafted under. A version read back has none, as one
+/// made before state versions existed.
+const LEFT_OUT: [&str; 1] = ["state_version"];
 
 /// Said at the top of every dump, for whoever opens it.
 const NOTE: &str = "\
 A storypnt story written out as text: its kinds, fields and objects, and
-the prose of each scene as it stands. `storypnt load` makes a story file
-of it again: the same story, with the same ids. The history, the older
-versions of the prose, and the numbered versions and drafts are not in it.";
+the prose of each scene as it stands, with the versions it grew from.
+`storypnt load` makes a story file of it again: the same story, under
+its own ids. The history, the other versions of the prose, and the numbered
+versions and drafts are not in it.";
 
 /// A row as its columns' names and values.
 type Row = Vec<(String, Cell)>;
@@ -398,8 +401,14 @@ impl Store {
                 out.value(&key, &names.written(field, cell)?);
             }
 
-            let current = "SELECT * FROM version WHERE scene_id = ?1
-                           AND id IN (SELECT value FROM value WHERE object_id = ?1) ORDER BY number";
+            // The current version and each it was made from, oldest first.
+            let current = "WITH RECURSIVE line(id) AS (
+                               SELECT id FROM version WHERE scene_id = ?1
+                                   AND id IN (SELECT value FROM value WHERE object_id = ?1)
+                               UNION
+                               SELECT version.based_on FROM version JOIN line ON version.id = line.id
+                                   WHERE version.based_on IS NOT NULL)
+                           SELECT * FROM version WHERE scene_id = ?1 AND id IN line ORDER BY number";
             for version in self.rows_of(current, [&id])? {
                 write_row(out, "version", &version, &versions)?;
             }

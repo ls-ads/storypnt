@@ -151,9 +151,11 @@ more.
 
 `storypnt dump` STORY writes the whole story as one text file that diffs
 and merges in git: its kinds, fields and objects, and the current prose of
-each scene. It goes beside the story, under the story's whole name with
+each scene, with each earlier version it was made from, so that
+`storypnt authorship` says the same of a story loaded from it. It goes
+beside the story, under the story's whole name with
 `.txt` after it, so `tides.storypnt` gives `tides.storypnt.txt`. The
-history, the older versions of the prose, and the numbered state versions
+history, the other versions of the prose, and the numbered state versions
 and drafts are not written. It writes over no file but one `storypnt dump`
 wrote.
 

@@ -414,3 +414,70 @@ fn make_the_fixture() {
     set(&mut story, &sheet, "content_notes", "at the back");
     story.close().unwrap();
 }
+
+/// A copy of the format 3 fixture in which the author had made a kind of
+/// their own labelled Publishing, as `add_kind` made it then (its key is
+/// `publishing`), with two entries; `deleted` says whether they then took
+/// the kind away again.
+fn format_3_with_a_publishing_kind_of_the_authors(folder: &Folder, deleted: bool) -> std::path::PathBuf {
+    let path = folder.file("carried.storypnt");
+    std::fs::copy(FORMAT_3, &path).unwrap();
+    let conn = Connection::open(&path).unwrap();
+    conn.execute(
+        "INSERT INTO kind (id, key, label, plural, position, built_in, deleted)
+           VALUES ('a1a1a1a1a1a1a1a1', 'publishing', 'Publishing', 'Publishing', 19, 0, ?1)",
+        [deleted],
+    )
+    .unwrap();
+    conn.execute_batch(
+        "INSERT INTO field (id, kind_id, key, label, hint, type, is_name, position, built_in)
+           VALUES ('b2b2b2b2b2b2b2b2', 'a1a1a1a1a1a1a1a1', 'name', 'name', 'what the story calls it', 'line', 1, 1, 0);
+         INSERT INTO object (id, kind_id, position, created)
+           VALUES ('c3c3c3c3c3c3c3c3', 'a1a1a1a1a1a1a1a1', 1, 0),
+                  ('d4d4d4d4d4d4d4d4', 'a1a1a1a1a1a1a1a1', 2, 0);
+         INSERT INTO value (object_id, field_id, side, value)
+           VALUES ('c3c3c3c3c3c3c3c3', 'b2b2b2b2b2b2b2b2', '', 'Harbour Press, sent 3 March, no reply'),
+                  ('d4d4d4d4d4d4d4d4', 'b2b2b2b2b2b2b2b2', '', 'Tidewater Books, declined');",
+    )
+    .unwrap();
+    drop(conn);
+    path
+}
+
+/// A kind of the author's own labelled Publishing, made before
+/// format 4, is not taken for the book's publishing sheet when the story
+/// is upgraded: the name of one of its entries does not become the book's
+/// author. (OUT-005, FILE-003)
+#[test]
+fn an_authors_own_publishing_kind_is_not_taken_for_the_books_sheet() {
+    let folder = Folder::new();
+    let path = format_3_with_a_publishing_kind_of_the_authors(&folder, false);
+    let mut story = Story::open(&path).unwrap();
+    assert!(story.take_notice().is_some(), "the story was not upgraded");
+    let exported = story.export(storypnt::export::Format::Html, "carried", None).unwrap();
+    let storypnt::tools::Files::One(html) = &exported.files else {
+        panic!("one file of HTML was wanted")
+    };
+    let head: Vec<&str> = html.lines().filter(|line| line.contains("<meta")).collect();
+    assert!(
+        !html.contains("Harbour Press"),
+        "an entry of the author's own kind is the book's author: {head:#?}"
+    );
+    has_its_publishing_sheet(&mut story);
+}
+
+/// A story whose author once made a kind labelled Publishing,
+/// and took it away again, still has its publishing sheet after the
+/// upgrade. (OUT-005, FILE-003)
+#[test]
+fn a_publishing_kind_the_author_took_away_does_not_hide_the_sheet() {
+    let folder = Folder::new();
+    let path = format_3_with_a_publishing_kind_of_the_authors(&folder, true);
+    let mut story = Story::open(&path).unwrap();
+    assert!(story.take_notice().is_some(), "the story was not upgraded");
+    let world = story.world().unwrap();
+    assert!(
+        world.kind_by_key("publishing").is_some(),
+        "the upgraded story has no publishing sheet"
+    );
+}
