@@ -4,7 +4,6 @@ use std::process::ExitCode;
 
 use storypnt::cli::{self, Command};
 use storypnt::export::{FORMATS, Format};
-use storypnt::harness::{self, Scope};
 use storypnt::tools::{self, Piece, Story};
 use storypnt::tui;
 
@@ -23,8 +22,11 @@ fn main() -> ExitCode {
         Command::New(path) => new_story(&path),
         Command::Open(path) => open_story(&path),
         Command::Mcp(path) => storypnt::mcp::run(&path),
-        Command::Check(path) => return check_story(&path),
-        Command::Authorship { story, scene } => authorship(&story, scene.as_deref()),
+        Command::Tool(call) => return run_tool(&call),
+        Command::Tools => {
+            print!("{}", tools_list());
+            Ok(())
+        }
         Command::Export {
             story,
             format,
@@ -100,30 +102,6 @@ fn open_story(path: &Path) -> Result<(), String> {
     tui::run(story, title_of(path), path)
 }
 
-/// `storypnt authorship`: who wrote the book, or one scene, as a record
-/// to keep or to send. (SAFE-009)
-fn authorship(path: &Path, scene: Option<&str>) -> Result<(), String> {
-    let mut story = Story::open(path)?;
-    let report = match scene {
-        None => storypnt::authorship::report(&story.authorship(&title_of(path))?),
-        Some(name) => {
-            let world = story.world()?;
-            // Found as `write` finds a scene, so a name means the same to both.
-            let words = ["scene".to_string(), name.to_string()];
-            let Scope::Scene(target) = harness::scope_named(&world, &words)? else {
-                return Err(format!("there is no scene called \"{name}\""));
-            };
-            match story.scene_authorship(&target)? {
-                Some(scene) => storypnt::authorship::scene_report(&scene),
-                None => return Err(format!("\"{name}\" is not in the book")),
-            }
-        }
-    };
-    story.close()?;
-    print!("{report}");
-    Ok(())
-}
-
 /// A story is known by its file's name, without the ending, until it has
 /// a title of its own.
 fn title_of(path: &Path) -> String {
@@ -188,39 +166,32 @@ fn load_story(text_path: &Path, out: Option<&Path>) -> Result<(), String> {
     Ok(())
 }
 
-/// Print what the checks find. Finding anything is a failure, so a script
-/// or a hook can stop on it; nothing is changed either way. (CHECK-005,
-/// CHECK-006)
-fn check_story(path: &Path) -> ExitCode {
-    let checked = Story::open(path).and_then(|mut story| {
-        let checked = story.check()?;
-        let world = story.world()?;
-        story.close()?;
-        Ok((checked, world))
-    });
-    match checked {
-        Ok((checked, world)) => {
-            println!(
-                "Checked the plan, and the prose of {} of the book's {} scenes.\n",
-                checked.drafted, checked.scenes
-            );
-            print!("{}", storypnt::check::report(&world, &checked.findings));
-            // A model's reading is shown, but only the checks decide how
-            // check exits: a script stops on rules, not on a judgement.
-            if !checked.readings.is_empty() {
-                print!("\n{}", storypnt::check::readings_report(&world, &checked.readings));
-            }
-            if checked.findings.is_empty() {
-                ExitCode::SUCCESS
-            } else {
-                ExitCode::FAILURE
-            }
-        }
+/// One of the agent's tools, run for a person or a script. `check` exits
+/// with 1 when it finds anything, so a script can stop on it. (CLI-005)
+fn run_tool(call: &storypnt::tool_cli::Call) -> ExitCode {
+    let mut input = std::io::stdin().lock();
+    match storypnt::tool_cli::run(call, &mut input, &mut std::io::stdout()) {
+        Ok(false) => ExitCode::SUCCESS,
+        Ok(true) => ExitCode::FAILURE,
         Err(error) => {
             eprintln!("storypnt: {error}");
             ExitCode::FAILURE
         }
     }
+}
+
+/// `storypnt tools`: each tool's command and what it does, the first
+/// sentence of what an agent is told of it.
+fn tools_list() -> String {
+    let mut text = String::new();
+    for tool in storypnt::toolbox::manifest() {
+        let name = tool["name"].as_str().unwrap_or_default();
+        let what = tool["description"].as_str().unwrap_or_default();
+        let first = what.split_once(". ").map_or(what, |(first, _)| first);
+        let first = first.trim_end_matches('.');
+        text.push_str(&format!("{:<12} {first}.\n", storypnt::tool_cli::command_of(name)));
+    }
+    text
 }
 
 fn is_missing(path: &Path) -> bool {

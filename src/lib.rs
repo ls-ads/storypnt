@@ -100,6 +100,7 @@ pub mod run_cli;
 pub mod shape;
 pub mod store;
 pub mod targets;
+pub mod tool_cli;
 pub mod toolbox;
 pub mod tools;
 pub mod tui;

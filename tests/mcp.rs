@@ -580,9 +580,9 @@ fn an_agent_reads_a_scenes_brief_and_its_prose() {
         chapter.contains("## Mira finds the letter\n\n(not written yet)"),
         "{chapter}"
     );
-    let versions = fixture.read("prose", json!({ "scene": "The stair gives way", "versions": true }));
+    let versions = fixture.read("versions", json!({ "scene": "The stair gives way" }));
     assert!(
-        versions.contains("- version 1 by the author, 6 words (current)"),
+        versions.contains(") by the author, 6 words (current)") && versions.contains("- version 1 ("),
         "{versions}"
     );
     assert!(

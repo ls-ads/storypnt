@@ -15,10 +15,6 @@ storypnt — a story-writing harness for the terminal
 Usage:
   storypnt STORY          open a story
   storypnt new STORY      make a new, empty story file
-  storypnt check STORY    check the plan and the drafts against the story
-  storypnt authorship STORY [scene NAME]
-                          who wrote the book, or one scene: the author, a
-                          model or an agent
   storypnt export STORY [-f|--format FORMAT] [-o|--out PLACE]
         [--chapter NAME | --part NAME]
                           write the book as markdown, chapters, text, html,
@@ -35,6 +31,21 @@ Usage:
                           what run would send, to which model, and at what
                           cost, without starting it
   storypnt mcp STORY      serve the story to an agent over MCP, on stdio
+  storypnt tools          the commands below, which are an agent's tools too
+  storypnt outline STORY [--cursor CURSOR] [--limit N]
+  storypnt kinds STORY [--kind KIND]
+  storypnt list STORY [--cursor CURSOR] [--kind KIND] [--limit N]
+        [--query QUERY]
+  storypnt read STORY OBJECT [--at AT]
+  storypnt events STORY [--cursor CURSOR] [--limit N] [--order book|story]
+  storypnt brief STORY SCENE
+  storypnt prose STORY [--chapter CHAPTER] [--cursor CURSOR] [--limit N]
+        [--scene SCENE] [--version N]
+  storypnt versions STORY SCENE
+  storypnt authorship STORY [--scene SCENE]
+  storypnt check STORY [--scene SCENE]
+  storypnt propose STORY CHANGES
+  storypnt save-prose STORY SCENE TEXT
   storypnt config [COMMAND]
                           the models storypnt may call: config --help says more
   storypnt --help         show this help; COMMAND --help shows one command's
@@ -43,6 +54,12 @@ Usage:
 A story is one file, by custom ending in .storypnt. storypnt writes each
 change to it at once, so there is nothing to save and nothing to lose by
 quitting. Inside, press ? for the keys.
+
+The commands from outline to save-prose are the tools an agent is given
+over MCP, with the same arguments and the same answers; tools lists them,
+and COMMAND --help says what each does. What propose and save-prose give is
+kept as an agent's work, in the name storypnt cli: it waits in Review as
+an agent's would.
 
 check prints what it finds and changes nothing; it exits with 1 when it
 finds anything, so a script can stop on it. After that, apart, it prints
@@ -115,12 +132,11 @@ pub enum Command {
     /// `mcp STORY`: serve the story to an agent on standard input and
     /// output. (AGENT-001)
     Mcp(PathBuf),
-    /// `check STORY`: check the plan and every draft, and print what was
-    /// found. (CHECK-001, CHECK-002, CHECK-005)
-    Check(PathBuf),
-    /// `authorship STORY [scene NAME]`: who wrote the book, or one scene,
-    /// and every version of it. (SAFE-009)
-    Authorship { story: PathBuf, scene: Option<String> },
+    /// One of the agent's tools, as a command: `outline`, `read`, `check`,
+    /// `authorship` and the rest. (CLI-005)
+    Tool(crate::tool_cli::Call),
+    /// `tools`: the tools, with what each does. (CLI-005)
+    Tools,
     /// `export STORY [--format FORMAT] [--out PLACE]`: write the book as a
     /// file. The format is checked when it is used. (OUT-001)
     Export {
@@ -184,23 +200,9 @@ pub fn parse(args: &[OsString]) -> Command {
         [flag] if flag == "--version" || flag == "-V" => Command::Version,
         [word, target] if word == "new" && !is_flag(target) => Command::New(new_story_path(target)),
         [word, target] if word == "mcp" && !is_flag(target) => Command::Mcp(PathBuf::from(target)),
-        [word, target] if word == "check" && !is_flag(target) => Command::Check(PathBuf::from(target)),
-        [word, target] if word == "authorship" && !is_flag(target) => Command::Authorship {
-            story: PathBuf::from(target),
-            scene: None,
-        },
-        [word, target, scene, name @ ..]
-            if word == "authorship" && !is_flag(target) && scene == "scene" && !name.is_empty() =>
-        {
-            Command::Authorship {
-                story: PathBuf::from(target),
-                scene: Some(
-                    name.iter()
-                        .map(|word| word.to_string_lossy())
-                        .collect::<Vec<_>>()
-                        .join(" "),
-                ),
-            }
+        [word] if word == "tools" => Command::Tools,
+        [word, rest @ ..] if crate::tool_cli::is_tool(&word.to_string_lossy()) => {
+            crate::tool_cli::parse(&word.to_string_lossy(), rest).map_or(Command::Usage, Command::Tool)
         }
         [word, rest @ ..] if word == "export" => parse_export(rest),
         [word, rest @ ..] if word == "dump" => match parse_with_out(rest) {
@@ -229,6 +231,10 @@ pub fn parse(args: &[OsString]) -> Command {
 /// below that say what it does. The text is the usage's own, so the two
 /// cannot drift apart.
 pub fn help_for(command: &str) -> String {
+    // A tool's help is the tool's own, from the table MCP lists.
+    if let Some(help) = crate::tool_cli::help(command) {
+        return help;
+    }
     let start = format!("  storypnt {command}");
     let mut lines: Vec<&str> = Vec::new();
     let mut taking = false;
@@ -256,20 +262,10 @@ pub fn help_for(command: &str) -> String {
 /// A word that names a command, so a story by that name is opened as
 /// `./new`, as the usage says.
 fn is_command(arg: &OsStr) -> bool {
-    [
-        "new",
-        "mcp",
-        "check",
-        "authorship",
-        "export",
-        "dump",
-        "load",
-        "config",
-        "run",
-        "plan",
-    ]
-    .iter()
-    .any(|word| arg == *word)
+    ["new", "mcp", "tools", "export", "dump", "load", "config", "run", "plan"]
+        .iter()
+        .any(|word| arg == *word)
+        || crate::tool_cli::is_tool(&arg.to_string_lossy())
 }
 
 /// What follows `export`: the story, and the format and the place in any
@@ -451,6 +447,21 @@ mod tests {
     fn parsed(args: &[&str]) -> Command {
         let owned: Vec<OsString> = args.iter().map(OsString::from).collect();
         parse(&owned)
+    }
+
+    /// The usage lists every tool's command exactly as the tool's table
+    /// gives it, so --help, MCP and the commands cannot disagree. (CLI-005)
+    #[test]
+    fn the_usage_lists_every_tool_as_its_table_gives_it() {
+        // A line carried on below is joined to the line it carries on.
+        let joined = USAGE.replace("\n        [", " [");
+        for command in crate::tool_cli::commands() {
+            let line = crate::tool_cli::usage_line(&command).unwrap();
+            assert!(
+                joined.lines().any(|usage| usage.trim() == line),
+                "the usage does not list {line}"
+            );
+        }
     }
 
     #[test]
@@ -654,41 +665,37 @@ mod tests {
     }
 
     #[test]
-    fn check_reads_a_story_as_it_is_named() {
-        assert_eq!(
-            parsed(&["check", "mybook.storypnt"]),
-            Command::Check(PathBuf::from("mybook.storypnt"))
-        );
-        assert_eq!(parsed(&["./check"]), Command::Open(PathBuf::from("./check")));
-        assert_eq!(parsed(&["check"]), Command::Usage);
-        assert_eq!(parsed(&["check", "--all"]), Command::Usage);
-    }
-
-    #[test]
-    fn authorship_reads_a_story_and_perhaps_a_scene() {
+    fn check_and_authorship_are_tools_that_take_a_scene() {
+        use crate::tool_cli::Call;
+        use serde_json::json;
         let story = PathBuf::from("mybook.storypnt");
         assert_eq!(
-            parsed(&["authorship", "mybook.storypnt"]),
-            Command::Authorship {
+            parsed(&["check", "mybook.storypnt"]),
+            Command::Tool(Call {
+                tool: "check".to_string(),
                 story: story.clone(),
-                scene: None
-            }
+                args: json!({}),
+            })
         );
         assert_eq!(
-            parsed(&["authorship", "mybook.storypnt", "scene", "The", "stair"]),
-            Command::Authorship {
+            parsed(&["authorship", "mybook.storypnt", "--scene", "The stair"]),
+            Command::Tool(Call {
+                tool: "authorship".to_string(),
                 story,
-                scene: Some("The stair".to_string())
-            }
+                args: json!({ "scene": "The stair" }),
+            })
         );
-        assert_eq!(parsed(&["authorship", "mybook.storypnt", "scene"]), Command::Usage);
+        for word in ["check", "authorship"] {
+            assert_eq!(parsed(&[word]), Command::Usage);
+            assert_eq!(parsed(&[word, "--all"]), Command::Usage);
+            let named = format!("./{word}");
+            assert_eq!(parsed(&[&named]), Command::Open(PathBuf::from(&named)));
+        }
         assert_eq!(
-            parsed(&["authorship", "mybook.storypnt", "chapter", "One"]),
+            parsed(&["authorship", "mybook.storypnt", "scene", "One"]),
             Command::Usage
         );
-        assert_eq!(parsed(&["authorship"]), Command::Usage);
-        assert_eq!(parsed(&["authorship", "--all"]), Command::Usage);
-        assert_eq!(parsed(&["./authorship"]), Command::Open(PathBuf::from("./authorship")));
+        assert_eq!(parsed(&["tools"]), Command::Tools);
     }
 
     #[test]

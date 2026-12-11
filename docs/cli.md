@@ -11,8 +11,8 @@ the terminal view are in [keys.md](keys.md).
 ```sh
 storypnt STORY
 storypnt new STORY
-storypnt check STORY
-storypnt authorship STORY [scene NAME]
+storypnt check STORY [--scene SCENE]
+storypnt authorship STORY [--scene SCENE]
 storypnt export STORY [--format FORMAT] [--out PLACE] [--chapter NAME | --part NAME]
 storypnt dump STORY [--out FILE]
 storypnt load TEXT [--out STORY]
@@ -20,6 +20,17 @@ storypnt run STORY [WHAT] [--model NAME] [--budget DOLLARS] [--budget-tokens N]
              [--no-extract] [--no-check] [--yes] [--new]
 storypnt plan STORY [WHAT] [the flags of run but --yes]
 storypnt mcp STORY
+storypnt tools
+storypnt outline STORY [--cursor CURSOR] [--limit N]
+storypnt kinds STORY [--kind KIND]
+storypnt list STORY [--cursor CURSOR] [--kind KIND] [--limit N] [--query QUERY]
+storypnt read STORY OBJECT [--at AT]
+storypnt events STORY [--cursor CURSOR] [--limit N] [--order book|story]
+storypnt brief STORY SCENE
+storypnt prose STORY [--chapter CHAPTER] [--cursor CURSOR] [--limit N] [--scene SCENE] [--version N]
+storypnt versions STORY SCENE
+storypnt propose STORY CHANGES
+storypnt save-prose STORY SCENE TEXT
 storypnt config [COMMAND] [ARGUMENTS]
 storypnt --help
 storypnt --version
@@ -56,7 +67,8 @@ calls the model.
 | `storypnt` STORY | Open the story in the terminal view. |
 | `storypnt new` STORY | Make a new, empty story file. |
 | `storypnt check` STORY | Check the plan and the drafts against the story, and print what it finds. |
-| `storypnt authorship` STORY [scene NAME] | Print who wrote the book, or one scene: you, a model or an agent. |
+| `storypnt authorship` STORY | Print who wrote the book, or one scene: you, a model or an agent. |
+| `storypnt tools` | List the commands that are an agent's tools too, from `outline` to `save-prose`. |
 | `storypnt export` STORY | Write the book as Markdown, chapters, text, HTML, an ebook or a manuscript. |
 | `storypnt dump` STORY | Write the whole story as one text file, for git. |
 | `storypnt load` TEXT | Make a new story file from what `storypnt dump` wrote. |
@@ -99,7 +111,8 @@ it.
 ## storypnt check
 
 `storypnt check` STORY checks the plan and the current prose of every
-scene against the story, and prints what it finds. A check only reports:
+scene against the story, and prints what it finds. With `--scene` SCENE it
+checks one scene, and the plan where it touches it. A check only reports:
 it changes nothing. It exits with 1 when it finds anything, so a script can
 stop on it.
 
@@ -114,8 +127,8 @@ the versions its text grew from. Every version is listed with its writer,
 its date, and a model's tokens and cost. It is the record to answer a store
 or a publisher that asks what a machine wrote.
 
-`storypnt authorship` STORY scene NAME prints one scene, found by its name
-or by the name of the event it tells. Neither changes anything.
+`storypnt authorship` STORY `--scene` SCENE prints one scene, found by its
+name, its id, or the name of the event it tells. Neither changes anything.
 
 ## storypnt export
 
@@ -246,6 +259,40 @@ proposes changes, which wait in Review for you to apply, unless you let
 agents write to this story directly with `:direct` on in the terminal view.
 An agent never replaces prose you wrote: its version waits beside yours.
 [agents.md](agents.md) says how to connect one.
+
+## The agent's tools as commands
+
+Every tool an agent is given over MCP is a command too, with the same
+arguments and the same answer, so a script, or you, can do what an agent
+does. `storypnt tools` lists them; `storypnt` COMMAND `--help` gives one's
+usage and what it does. The arguments an agent must give follow the story,
+in order; the rest are flags named as the agent's arguments are, with `-`
+for `_`.
+
+| Command | What it does |
+|---|---|
+| `storypnt outline` STORY | The story at a glance: its chapters and scenes in the book's order, each scene's words and writer, and whether it is stale. |
+| `storypnt kinds` STORY | The kinds of object and their fields; `--kind` KIND for one in full. |
+| `storypnt list` STORY | Objects, with their ids; `--kind` KIND and `--query` QUERY narrow it. |
+| `storypnt read` STORY OBJECT | One object in full; `--at` AT, an event, for its values just after it. |
+| `storypnt events` STORY | Events in the book's order, or `--order story` for story time. |
+| `storypnt brief` STORY SCENE | What a scene's writer is told. |
+| `storypnt prose` STORY | A scene's current prose (`--scene`), or a chapter's (`--chapter`); `--version` N for an earlier one. |
+| `storypnt versions` STORY SCENE | A scene's prose versions, with their writers and words. |
+| `storypnt propose` STORY CHANGES | Ask for changes, as JSON: `'[{"add": "character", "name": "Oren"}]'`. |
+| `storypnt save-prose` STORY SCENE TEXT | Keep prose for a scene as a new version; TEXT as `-` reads standard input. |
+
+A long list comes a page at a time: `--limit` N says how many, and the end
+of a page says the `--cursor` CURSOR for the next. What `propose` and
+`save-prose` give is kept as an agent's work, in the name `storypnt cli`:
+it waits in Review as an agent's would, and never displaces prose you
+wrote.
+
+```sh
+storypnt read tides.storypnt "Mira Castellan" --at "The storm"
+storypnt brief tides.storypnt "The storm" > brief.txt
+storypnt save-prose tides.storypnt "The storm" - < storm.md
+```
 
 ## storypnt config
 

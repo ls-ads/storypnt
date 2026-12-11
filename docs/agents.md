@@ -70,13 +70,19 @@ An agent cannot pass for you. A name that reads as the author, such as
 | `read` | One `object` in full: every field and value. With `at`, an event, the values as they stand just after it. |
 | `events` | The events in the order the book tells them, or in story time with `order` set to `story`. |
 | `brief` | What the writer of a `scene` is told, worked out from the story. |
-| `prose` | The current prose of a `scene`, or of every scene in a `chapter`. `version` gives an earlier version of a scene, and `versions` lists them. |
+| `prose` | The current prose of a `scene`, or of every scene in a `chapter`. `version` gives an earlier version of a scene. |
+| `versions` | A `scene`'s prose versions: each one's number, writer and words, and which is current. |
+| `authorship` | Who wrote the book, or one `scene`: the record `storypnt authorship` prints. It carries no prose. |
 | `check` | What the checks find, then, apart, what a model found reading a scene in a run. `scene` for one scene. It changes nothing. |
 | `propose` | Asks for changes to the story, applied or rejected together. |
 | `save_prose` | Keeps prose for a `scene` as a new version, marked as the agent's. |
 
 Wherever a tool takes a scene, the event it tells will do as well. An
 object is named by its name or its id.
+
+Each tool is a command as well, with the same arguments and answer, such
+as `storypnt read tides.storypnt "Mira Castellan"`: see
+[cli.md](cli.md#the-agents-tools-as-commands).
 
 `outline`, `list`, `events` and `prose` give a page at a time: `limit` says
 how many, and the `cursor` at the end of a page gives the next. No answer

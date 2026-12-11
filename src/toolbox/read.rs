@@ -502,20 +502,24 @@ pub fn scene_prose(world: &World, line: &SceneLine, text: Option<&str>) -> Strin
 
 pub fn version_list(world: &World, scene: &Id, versions: &[VersionRow]) -> String {
     let current = world.text(scene, "current");
+    // A scene is marked final, not a version: the mark goes on the
+    // version that is current, which is the one the author is done with.
+    let done = if world.flag(scene, "final") { ", final" } else { "" };
     let mut text = format!("The versions of {}, oldest first:\n", world.name(scene));
     for version in versions {
         let mark = if current == Some(version.id.as_str()) {
-            " (current)"
+            format!(" (current{done})")
         } else {
-            ""
+            String::new()
         };
         let state = match version.state_version {
             0 => String::new(),
             number => format!(", written from state {number}"),
         };
         text.push_str(&format!(
-            "- version {} by {}, {} words{state}{mark}\n",
+            "- version {} ({}) by {}, {} words{state}{mark}\n",
             version.number,
+            version.id.as_str(),
             writer(version),
             thousands(version.words)
         ));

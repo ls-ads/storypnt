@@ -160,6 +160,8 @@ pub struct Agent {
     name: String,
     key: StoryKey,
     trust: Trust,
+    /// What the story is called until it has a title: its file's name.
+    file_title: String,
 }
 
 impl Agent {
@@ -170,11 +172,16 @@ impl Agent {
         let key = StoryKey::of(&story, path)?;
         let name = agent_name("");
         story.act_as(&name);
+        let file_title = path.file_stem().map_or_else(
+            || path.display().to_string(),
+            |stem| stem.to_string_lossy().into_owned(),
+        );
         Ok(Agent {
             story,
             name,
             key,
             trust,
+            file_title,
         })
     }
 
@@ -233,6 +240,17 @@ impl Agent {
     /// What the checks find in one scene. `None` when it is not in the book.
     pub fn check_scene(&mut self, target: &Id) -> Result<Option<Vec<Finding>>, String> {
         self.story.check_scene(target)
+    }
+
+    /// Who wrote the book, scene by scene. (SAFE-009, AGENT-013)
+    pub fn authorship(&mut self) -> Result<crate::authorship::Book, String> {
+        let title = self.file_title.clone();
+        self.story.authorship(&title)
+    }
+
+    /// Who wrote one scene. `None` when it is not in the book.
+    pub fn scene_authorship(&mut self, target: &Id) -> Result<Option<crate::authorship::Scene>, String> {
+        self.story.scene_authorship(target)
     }
 
     /// What a model found reading one scene's current prose in a run.

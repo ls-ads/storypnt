@@ -159,8 +159,23 @@ fn every_flag_in_the_help_is_in_the_man_page_and_cli_md() {
 #[test]
 fn every_flag_the_man_page_and_cli_md_name_is_one_storypnt_takes() {
     let parsers: String = PARSERS.iter().map(|path| read(&repo().join(path))).collect();
+    // The tools' commands take their flags from the tools' table.
+    let tool_flags: Vec<String> = storypnt::toolbox::manifest()
+        .iter()
+        .flat_map(|tool| {
+            let names = tool["inputSchema"]["properties"]
+                .as_object()
+                .cloned()
+                .unwrap_or_default();
+            names
+                .keys()
+                .map(|name| format!("--{}", name.replace('_', "-")))
+                .collect::<Vec<_>>()
+        })
+        .collect();
     let taken = |flag: &str| {
-        parsers.contains(&format!("\"{flag}\""))
+        tool_flags.iter().any(|known| known == flag)
+            || parsers.contains(&format!("\"{flag}\""))
             || flag
                 .strip_prefix("--")
                 .is_some_and(|bare| parsers.contains(&format!("(\"{bare}\", ")))

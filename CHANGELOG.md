@@ -200,6 +200,11 @@ This project follows [Semantic Versioning](https://semver.org/).
   nothing. `run` asks its question on standard error.
 - Every command answers `--help` with its own part of the usage, and
   arguments storypnt cannot read exit with 2.
+- Every tool an agent is given is a command too, with the same arguments
+  and answer: `storypnt outline`, `read`, `brief`, `prose`, `propose`,
+  `save-prose` and the rest, listed by `storypnt tools`. `versions` and
+  `authorship` are tools for agents now as well. `check` and `authorship`
+  take `--scene`.
 - The Run view, 4: every run, its steps, how each ended and what it
   spent, and the answer as it arrives. `r` in Draft plans a run of the
   scene, chapter or part under the cursor, `R` the rebuild of every stale
@@ -331,7 +336,7 @@ This project follows [Semantic Versioning](https://semver.org/).
   with the version before count as its own. A scene that began as a
   model's or an agent's draft says so, however little of the draft is
   left. Every version is listed with its writer and date, and a model's
-  with its tokens and cost. `storypnt authorship STORY scene NAME` and
+  with its tokens and cost. `storypnt authorship STORY --scene NAME` and
   `:authorship scene` give one scene.
 - Markdown's metadata block, which Pandoc reads, carries the publishing
   sheet's details: subtitle, author, publisher, rights, description,

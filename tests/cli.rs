@@ -365,7 +365,7 @@ fn authorship_prints_who_wrote_the_book_or_a_scene() {
 "
     ));
 
-    let scene = storypnt(&["authorship", story, "scene", "mira", "finds", "the", "letter"]);
+    let scene = storypnt(&["authorship", story, "--scene", "mira finds the letter"]);
     assert_eq!(scene.status.code(), Some(0), "{}", text(&scene.stderr));
     let printed = text(&scene.stdout);
     assert!(
@@ -381,8 +381,8 @@ fn authorship_prints_who_wrote_the_book_or_a_scene() {
     );
 
     assert_one_line_error(
-        &storypnt(&["authorship", story, "scene", "The flood"]),
-        "there is no scene called \"The flood\"",
+        &storypnt(&["authorship", story, "--scene", "The flood"]),
+        "nothing in the story is called The flood: list finds names",
     );
     assert_eq!(std::fs::read(&path).unwrap(), before, "a report changed the file");
     assert_eq!(folder.names(), vec!["tides.storypnt"]);

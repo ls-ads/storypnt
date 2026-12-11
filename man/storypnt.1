@@ -17,11 +17,19 @@ storypnt \- a story-writing harness for the terminal
 .br
 .B storypnt check
 .I story
+.RB [ \-\-scene
+.IR scene ]
 .br
 .B storypnt authorship
 .I story
-.RB [ scene
-.IR name ]
+.RB [ \-\-scene
+.IR scene ]
+.br
+.B storypnt tools
+.br
+.B storypnt
+.I tool story
+.RI [ arguments ]
 .br
 .B storypnt export
 .I story
@@ -108,20 +116,23 @@ It never replaces a file.
 .BI "storypnt check" " story"
 Check the plan and the current prose of every scene against the story,
 and print what was found.
+With
+.BI \-\-scene " scene"
+it checks one scene, and the plan where it touches it.
 A check only reports: it changes nothing.
 It exits with 1 when it finds anything, so a script can stop on it.
 After the findings it prints, apart, what a model found reading each
 scene's prose in a run; those do not change how it exits.
 .TP
-.BI "storypnt authorship" " story" " \fR[\fPscene" " name\fR]\fP"
+.BI "storypnt authorship" " story"
 Print who wrote the book as it stands: each scene's words counted by
 who wrote them (you, a model or an agent) from the versions its text
 grew from, and every version listed with its writer, its date, and a
 model's tokens and cost.
 With
-.BI scene " name"
-it prints one scene, found by its name or the name of the event it
-tells.
+.BI \-\-scene " scene"
+it prints one scene, found by its name, its id, or the name of the
+event it tells.
 It changes nothing.
 .TP
 .BI "storypnt export" " story"
@@ -261,6 +272,80 @@ you to apply, unless you let agents write to this story directly with
 .B :direct on
 in the terminal view.
 An agent never replaces prose you wrote: its version waits beside yours.
+.TP
+.B storypnt tools
+List the commands that are an agent's tools too.
+Each takes the arguments the agent's tool takes, and gives the same answer:
+those the tool needs follow the story in order, and the rest are flags
+named for the tool's arguments, with
+.B \-
+for
+.BR _ .
+.B storypnt
+.I command
+.B \-\-help
+gives one's usage and what it does.
+What
+.B propose
+and
+.B save\-prose
+give is kept as an agent's work, in the name
+.BR "storypnt cli" ,
+and waits in Review as an agent's would.
+.RS
+.TP
+.BI "storypnt outline" " story"
+The story at a glance, a page at a time:
+.BI \-\-limit " n"
+says how many, and
+.BI \-\-cursor " cursor"
+where the next page starts, as the end of a page says.
+.TP
+.BI "storypnt kinds" " story"
+The kinds of object and their fields;
+.BI \-\-kind " kind"
+gives one in full.
+.TP
+.BI "storypnt list" " story"
+Objects, with their ids, narrowed by
+.BI \-\-kind " kind"
+and
+.BI \-\-query " query" .
+.TP
+.BI "storypnt read" " story object"
+One object in full;
+.BI \-\-at " at" ,
+an event, gives its values just after it.
+.TP
+.BI "storypnt events" " story"
+Events in the order the book tells them, or with
+.B \-\-order story
+in story time.
+.TP
+.BI "storypnt brief" " story scene"
+What a scene's writer is told.
+.TP
+.BI "storypnt prose" " story"
+The current prose of a scene,
+.BI \-\-scene " scene" ,
+or of a chapter,
+.BI \-\-chapter " chapter" ;
+.BI \-\-version " n"
+for an earlier version of a scene.
+.TP
+.BI "storypnt versions" " story scene"
+A scene's prose versions, with their writers and words.
+.TP
+.BI "storypnt propose" " story changes"
+Ask for changes to the story, given as JSON.
+.TP
+.BI "storypnt save\-prose" " story scene text"
+Keep prose for a scene as a new version;
+.I text
+given as
+.B \-
+is read from standard input.
+.RE
 .TP
 .BR "storypnt \-h" ", " "storypnt \-\-help"
 Print the usage and succeed.
