@@ -190,7 +190,7 @@ This project follows [Semantic Versioning](https://semver.org/).
   chapter, part or scene, with no terminal view. First it shows each
   scene it will send, the models and who sells them, how much text goes
   and what it should cost, and waits for a yes (`--yes` where nobody can
-  be asked). A run stops at a limit in money and in tokens, half as much
+  be asked). A run stops at a budget in money and in tokens, half as much
   again as the estimate unless `--budget` or `--budget-tokens` says
   otherwise; a call stopped part-way counts what the vendor is thought to
   have used. Each step is kept as it ends, so a run that is stopped or
@@ -388,7 +388,7 @@ This project follows [Semantic Versioning](https://semver.org/).
   and a missing API key names the program that drafts on the vendor's
   subscription instead.
 - Talking the story over with a model, in the Run view: `t`, or `:talk`
-  with a model's name and a limit in dollars. A box says which model it is,
+  with a model's name and a budget in dollars. A box says which model it is,
   who runs it, what the first call should cost and where the talk stops,
   and nothing is sent until `y`. The model reads the story and asks for
   changes through the tools an agent has over MCP, held to the same rules,
@@ -560,10 +560,10 @@ This project follows [Semantic Versioning](https://semver.org/).
   config` refuses an address that holds them, as it refuses a key.
 - An answer that breaks off, and a call stopped before any of its answer
   came, count what they are thought to have cost, never nothing. A call
-  is never allowed to write more than the money left in the run's limit
+  is never allowed to write more than the money left in the run's budget
   pays for, so a vendor that counts its tokens only at the end cannot
-  take a run past it. A limit crossed by the last piece of an answer is
-  reported as the limit, not as stopped by you. A vendor that sends only
+  take a run past it. A budget crossed by the last piece of an answer is
+  reported as the budget, not as stopped by you. A vendor that sends only
   keep-alives cannot hold a call open: five minutes without text ends it.
 - `providers.ini` reads a comment after a model's heading, a file that
   starts with a byte order mark, and long or non-ASCII model ids as they

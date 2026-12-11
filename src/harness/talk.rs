@@ -40,7 +40,7 @@ pub const JOB: &str = "talk";
 /// read what it needs and act on it, and an end for one going in circles.
 pub const MOST_CALLS: usize = 16;
 
-/// What a talk may spend unless the author names another limit: in tokens,
+/// What a talk may spend unless the author names another budget: in tokens,
 /// and in millionths of a dollar. (SAFE-004)
 pub const LIMIT_TOKENS: u64 = 1_000_000;
 pub const LIMIT_COST: u64 = 2_000_000;

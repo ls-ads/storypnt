@@ -443,7 +443,7 @@ Type a colon in the terminal view, then the command, then Enter.
 | `:files off` | Stop keeping the files in step, and leave them as they are. |
 | `:export` [FORMAT] [FILE] | Write the book, as `storypnt export` does. |
 | `:run` WHAT | Plan a model run: `book`, `stale`, `premise`, or `chapter`, `part` or `scene` and a name. |
-| `:talk` [MODEL] [$LIMIT] | Offer to talk the story over with a model, which reads it and asks for changes through an agent's tools. |
+| `:talk` [MODEL] [$BUDGET] | Offer to talk the story over with a model, which reads it and asks for changes through an agent's tools. |
 | `:direct` on, or off | Let agents write to this story directly, on this machine only, or make them propose again. |
 | `:world`, `:plot`, `:draft-view`, `:runs`, `:review` | Go to that view. `:1` to `:5` do the same. |
 | `:help` | The keys. |

@@ -143,7 +143,7 @@ environment, so that it cannot bill by the token.
 - `Ctrl-c` in Run ends the call at once: the connection is closed, so the
   vendor stops writing and stops charging. Nothing of that answer is kept.
 - A talk shows what its first call should cost before anything is sent,
-  and stops at a million tokens or $2 unless `:talk` names another limit.
+  and stops at a million tokens or $2 unless `:talk` names another budget.
   Each call is held to what is left, as a run's is.
 - An estimate is only an estimate. Prices come from storypnt's own table,
   which you can override for any model in `providers.ini`.

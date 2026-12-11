@@ -42,12 +42,12 @@ impl App {
         self.open_prompt(format!("say to {name}: "), "", Goal::Talk);
     }
 
-    /// `:talk MODEL $LIMIT`: offer a talk with the model named, or the
-    /// usual one, held to the limit named, or the usual one. A talk open
+    /// `:talk MODEL $BUDGET`: offer a talk with the model named, or the
+    /// usual one, held to the budget named, or the usual one. A talk open
     /// here ends once the new one begins.
     pub(super) fn talk_named(&mut self, rest: &str) {
         let mut named: Vec<&str> = Vec::new();
-        let mut limit = None;
+        let mut budget = None;
         // A name may be typed in quotes, as at a shell.
         let rest = rest.replace('"', "");
         for word in rest.split_whitespace() {
@@ -56,7 +56,7 @@ impl App {
                 continue;
             };
             match prices::read_dollars(dollars) {
-                Some(cost) if cost > 0 => limit = Some(cost),
+                Some(cost) if cost > 0 => budget = Some(cost),
                 _ => {
                     let error = format!("{word} is not an amount of dollars: :talk MODEL $2 holds a talk to $2");
                     self.message = Some((error, true));
@@ -65,7 +65,7 @@ impl App {
             }
         }
         let named = named.join(" ");
-        self.offer_talk((!named.is_empty()).then_some(named.as_str()), limit);
+        self.offer_talk((!named.is_empty()).then_some(named.as_str()), budget);
     }
 
     /// Open a talk with `named`, or the usual model, for the author's yes.

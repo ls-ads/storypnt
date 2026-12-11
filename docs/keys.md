@@ -286,7 +286,7 @@ A colon opens a line at the bottom for a command. `Enter` runs it, and
 | `:files off` | Stop keeping the files in step. The files stay. |
 | `:export` [FORMAT] [FILE] | Write the book, as `storypnt export` does: Markdown, unless a format or the file's ending says otherwise. |
 | `:run` [WHAT] | Plan a model run: `book` (the default), `stale`, `premise`, or `chapter`, `part` or `scene` and a name. The name may be in quotes. |
-| `:talk` [MODEL] [$LIMIT] | Offer to talk the story over with a model: the one named, or the usual one, stopping at the limit named, or at $2. |
+| `:talk` [MODEL] [$BUDGET] | Offer to talk the story over with a model: the one named, or the usual one, stopping at the budget named, or at $2. |
 | `:direct` on, or off | Let agents write to this story directly, on this machine only, or make them propose again. |
 | `:world` `:plot` `:draft-view` `:runs` `:review` | Go to that view. `:1` to `:5` do the same. |
 | `:help` | The keys of the pane in focus, as `?` shows them. `:h` does the same. |

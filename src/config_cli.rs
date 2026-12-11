@@ -358,7 +358,7 @@ fn add(path: &Path, args: &[&str], input: &mut dyn BufRead, out: &mut dyn Write,
     if configured.model.price().is_none() {
         writeln!(
             out,
-            "storypnt does not know its price: add --price-in and --price-out, or no run can be held to a limit in money"
+            "storypnt does not know its price: add --price-in and --price-out, or no run can be held to a budget in money"
         )
         .map_err(written)?;
     }
