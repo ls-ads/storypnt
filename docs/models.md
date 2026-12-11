@@ -703,16 +703,20 @@ program's name, and its vendor: Anthropic for a program whose name begins
 
 What storypnt does to keep the program to the scene:
 
-- It starts the program in an empty folder of its own, and removes the
-  folder afterwards.
+- It starts the program in a new, empty folder of its own, under a name
+  nobody could guess and make first, and removes the folder afterwards.
 - It tells the program that storypnt reads and writes no files for it and
   runs no terminals, and it gives it no tools.
 - It refuses every tool the program asks leave to use, each time: never
   "always", which a program could keep in its own settings.
-- It takes `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` and
-  `GOOGLE_API_KEY` out of the program's environment, so that the program
-  drafts on your subscription and does not bill a key by the token, which
-  storypnt could not count.
+- It takes out of the program's environment every variable that would make
+  it bill by the token: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
+  `OPENAI_API_KEY`, `CODEX_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_API_KEY`
+  and `AWS_BEARER_TOKEN_BEDROCK`, and the switches that send it to a cloud
+  account: `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`,
+  `CLAUDE_CODE_USE_FOUNDRY`, `GOOGLE_GENAI_USE_VERTEXAI` and
+  `GOOGLE_GENAI_USE_GCA`. So the program drafts on your subscription, and
+  storypnt never has to count what it cannot see.
 - It sends the brief as to any model, after a line asking for the text
   alone, and keeps as the draft the last message the program wrote with any
   text in it.
@@ -721,8 +725,9 @@ What it cannot do:
 
 - Some programs use a few of their tools unasked, such as reading a file,
   and storypnt cannot stop that. The step's note names each tool the
-  program was refused, and each one it used without asking, as in
-  `the program's own tools: refused: Run rm -rf ~`. This way of drafting is
+  program was refused, each one it used after it was refused, and each
+  one it used without asking, whether that use finished, failed or was
+  still going, as in `the program's own tools: refused: Run rm -rf ~`. This way of drafting is
   weaker than an API, where a model has no tools at all: see
   [What storypnt promises](trust.md).
 - The vendor's own instructions to its program come first, and a

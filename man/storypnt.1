@@ -663,10 +663,11 @@ The usual place of each vendor's key, unless a model's
 or
 .B key_command
 says otherwise.
-These three and
-.B GOOGLE_API_KEY
-are taken out of the environment of an agent program, so that it drafts
-on your sign-in and bills no key by the token.
+These three,
+.BR GOOGLE_API_KEY ,
+and the other key variables and cloud switches that the models page
+lists, are taken out of the environment of an agent program, so that it
+drafts on your sign-in and bills nothing by the token.
 .TP
 .BR ALL_PROXY ", " HTTPS_PROXY ", " HTTP_PROXY ", " NO_PROXY
 The proxy for calls to a hosted model: the first of the first three that

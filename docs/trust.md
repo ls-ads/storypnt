@@ -126,8 +126,9 @@ into a brief, a tool's answer or a message. Keeping the key in your own
 environment safe is up to you.
 
 A vendor's agent program takes no key from storypnt: it has a sign-in of
-its own, which storypnt never touches. The vendors' key variables are taken
-out of its environment, so that it cannot bill one by the token.
+its own, which storypnt never touches. The vendors' key variables, and the
+switches that send a program to a cloud account, are taken out of its
+environment, so that it cannot bill by the token.
 
 ## Money
 

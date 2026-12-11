@@ -16,9 +16,10 @@
 //! - It is told that storypnt reads and writes no files for it and runs no
 //!   terminals, and it is given no tool server.
 //! - Every request it makes to use a tool is refused.
-//! - The vendors' API keys are taken out of its environment, so that it
-//!   works on the author's sign-in and never bills a key by the token,
-//!   which storypnt could not count.
+//! - The vendors' API keys, and the switches that send their programs to
+//!   a cloud account, are taken out of its environment, so that it works
+//!   on the author's sign-in and never bills by the token, which storypnt
+//!   could not count.
 //!
 //! Some programs still use a few of their tools unasked. Nothing here can
 //! stop that, so each such use is reported, with each refusal, in
@@ -28,6 +29,8 @@
 //! Stopping kills the program and everything it started, and its
 //! connection to its vendor goes with it. (SAFE-005)
 
+use std::collections::hash_map::RandomState;
+use std::hash::{BuildHasher, Hasher};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Stdio};
@@ -51,15 +54,28 @@ const TICK: Duration = Duration::from_millis(100);
 /// made to.
 const LEAVING: Duration = Duration::from_secs(2);
 
-/// The variables vendors' programs read an API key from. A program that
-/// finds one may bill it by the token instead of using the author's
-/// sign-in, out of storypnt's sight, so they are kept from it.
-const API_KEYS: [&str; 4] = [
+/// The variables under which a vendor's program charges by the token, not
+/// the author's sign-in, out of storypnt's sight: API keys and
+/// tokens, and the switches that send a program to a cloud account
+/// (Bedrock, Vertex AI, Foundry). They are kept from it.
+const BILLED: [&str; 12] = [
     "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_VERTEX",
+    "CLAUDE_CODE_USE_FOUNDRY",
+    "AWS_BEARER_TOKEN_BEDROCK",
     "OPENAI_API_KEY",
+    "CODEX_API_KEY",
     "GEMINI_API_KEY",
     "GOOGLE_API_KEY",
+    "GOOGLE_GENAI_USE_VERTEXAI",
+    "GOOGLE_GENAI_USE_GCA",
 ];
+
+/// How many names a new folder for a program is tried under before giving
+/// up: each is new and unguessable, so a second try is already unlikely.
+const FOLDER_TRIES: u32 = 8;
 
 /// How much of what a program writes to its error output is kept, from
 /// the end, for the message when it fails.
@@ -135,9 +151,10 @@ pub fn program_name(command: &str) -> String {
     let runners = [
         "npx", "bunx", "pnpx", "uvx", "pipx", "dlx", "exec", "run", "pnpm", "bun", "uv",
     ];
-    let word = command
-        .split_whitespace()
-        .map(|word| word.trim_matches(|c| c == '"' || c == '\''))
+    let words = words(command);
+    let word = words
+        .iter()
+        .map(String::as_str)
         .find(|word| !word.starts_with('-') && !runners.contains(&word.to_ascii_lowercase().as_str()))
         .unwrap_or(command);
     // A path's last part, without a Windows ending.
@@ -151,6 +168,67 @@ pub fn program_name(command: &str) -> String {
         Some(at) if at > 0 => file[..at].to_string(),
         _ => file.to_string(),
     }
+}
+
+/// The words of a command, as a shell splits them: a quoted word is one
+/// word, spaces and all, so a path under `C:\Users\Jane Doe` stays whole.
+fn words(command: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut quote: Option<char> = None;
+    let mut started = false;
+    for c in command.chars() {
+        match (quote, c) {
+            (Some(open), c) if c == open => quote = None,
+            (Some(_), c) => word.push(c),
+            (None, '"' | '\'') => {
+                quote = Some(c);
+                started = true;
+            }
+            (None, c) if c.is_whitespace() => {
+                if started {
+                    words.push(std::mem::take(&mut word));
+                    started = false;
+                }
+            }
+            (None, c) => {
+                word.push(c);
+                started = true;
+            }
+        }
+    }
+    if started {
+        words.push(word);
+    }
+    words
+}
+
+/// Make a new folder for a program to work in: one this call has made, so
+/// empty, under a name nobody could have guessed and made first. On Unix
+/// only its owner may enter it.
+fn new_folder() -> std::io::Result<PathBuf> {
+    let mut last = None;
+    for _ in 0..FOLDER_TRIES {
+        // Each RandomState is seeded afresh by the system.
+        let mut hasher = RandomState::new().build_hasher();
+        hasher.write_u32(FOLDERS.fetch_add(1, Ordering::Relaxed));
+        let folder = std::env::temp_dir().join(format!(
+            "storypnt-agent-{}-{:016x}",
+            std::process::id(),
+            hasher.finish()
+        ));
+        // Changed only on Unix, to set who may enter.
+        #[cfg_attr(not(unix), allow(unused_mut))]
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        // `create`, not `create_all`: a folder already there is refused.
+        match builder.create(&folder) {
+            Ok(()) => return Ok(folder),
+            Err(error) => last = Some(error),
+        }
+    }
+    Err(last.unwrap_or_else(|| std::io::Error::other("no folder could be made")))
 }
 
 /// A program, started for one call.
@@ -183,21 +261,14 @@ enum Heard {
 impl Program {
     fn start(model: &Model) -> Result<Program, String> {
         let name = program_name(&model.command);
-        let folder = std::env::temp_dir().join(format!(
-            "storypnt-agent-{}-{}",
-            std::process::id(),
-            FOLDERS.fetch_add(1, Ordering::Relaxed)
-        ));
-        // A folder an earlier storypnt left, under a process id used again.
-        let _ = std::fs::remove_dir_all(&folder);
-        std::fs::create_dir_all(&folder).map_err(|error| format!("cannot make a folder for {name}: {error}"))?;
+        let folder = new_folder().map_err(|error| format!("cannot make a folder for {name}: {error}"))?;
         let mut command = shell(&model.command);
         command
             .current_dir(&folder)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        for key in API_KEYS {
+        for key in BILLED {
             command.env_remove(key);
         }
         // A group of its own, so that stopping reaches whatever it starts.
@@ -214,9 +285,15 @@ impl Program {
         let (send, lines) = mpsc::channel();
         if let Some(output) = child.stdout.take() {
             std::thread::spawn(move || {
-                for line in BufReader::new(output).lines() {
-                    let Ok(line) = line else { break };
-                    if send.send(Some(line)).is_err() {
+                // Read as bytes: a line that is not UTF-8, as a wrapper
+                // writing in a Windows code page may print, is passed over
+                // like any other line that is not a message.
+                for line in BufReader::new(output).split(b'\n') {
+                    let Ok(bytes) = line else { break };
+                    let Ok(line) = String::from_utf8(bytes) else {
+                        continue;
+                    };
+                    if send.send(Some(line.trim_end_matches('\r').to_string())).is_err() {
                         return;
                     }
                 }
@@ -329,7 +406,10 @@ impl Program {
                 Some("end_turn") => Ending::Finished,
                 Some("max_tokens") => Ending::CutOff,
                 Some("refusal") => Ending::Refused(format!("{} would not write it", self.name)),
-                Some("cancelled") => Ending::Stopped,
+                // storypnt never cancels a turn it waits on (a stop ends the
+                // program), so this is the program's own doing, not the
+                // author's.
+                Some("cancelled") => failed(format!("{} ended its answer itself, unfinished", self.name), true),
                 Some("max_turn_requests") => {
                     failed(format!("{} gave up after the most turns it may take", self.name), false)
                 }
@@ -477,7 +557,13 @@ impl Program {
     /// End the program: close its input, give it a moment to leave unless
     /// it is to go `at_once`, then stop it and all it started, and take
     /// away its folder.
+    ///
+    /// On Windows the tree is stopped first, while its root still lives:
+    /// once the `cmd` at the root has gone, `taskkill` cannot find what it
+    /// started, and those programs would run on in the folder.
     fn finish(mut self, at_once: bool) {
+        #[cfg(windows)]
+        stop_all(&mut self.child);
         drop(self.input.take());
         let leaving = Instant::now();
         while !at_once && leaving.elapsed() < LEAVING {
@@ -487,7 +573,11 @@ impl Program {
             std::thread::sleep(TICK);
         }
         stop_all(&mut self.child);
-        let _ = std::fs::remove_dir_all(&self.folder);
+        // A stopped program's files are let go a moment after it ends.
+        let removing = Instant::now();
+        while std::fs::remove_dir_all(&self.folder).is_err() && self.folder.exists() && removing.elapsed() < LEAVING {
+            std::thread::sleep(TICK);
+        }
     }
 }
 
@@ -522,6 +612,8 @@ struct Tool {
     kind: String,
     status: String,
     refused: bool,
+    /// It was started or finished after storypnt refused it.
+    ran_anyway: bool,
 }
 
 /// What an answer has brought so far.
@@ -571,6 +663,9 @@ impl Turn {
                 }
                 if let Some(status) = update["status"].as_str() {
                     tool.status = status.to_string();
+                    if tool.refused && ran(status) {
+                        tool.ran_anyway = true;
+                    }
                 }
                 None
             }
@@ -591,6 +686,7 @@ impl Turn {
                     kind: String::new(),
                     status: String::new(),
                     refused: false,
+                    ran_anyway: false,
                 });
                 self.tools.len() - 1
             }
@@ -632,15 +728,20 @@ impl Turn {
         }
     }
 
-    /// Each tool refused, and each one used without asking, in order. A
-    /// tool for thinking does nothing outside the program and is left out.
+    /// Each tool refused, each one used after it was refused, and each one
+    /// used without asking, in order. Used means the program said it
+    /// started it, whether it then finished, failed or was still running.
+    /// A tool for thinking does nothing outside the program and is left out.
     fn told(&self) -> Vec<String> {
         self.tools
             .iter()
+            .filter(|tool| tool.kind != "think")
             .filter_map(|tool| {
-                if tool.refused {
+                if tool.ran_anyway {
+                    Some(format!("refused, but used all the same: {}", tool.title))
+                } else if tool.refused {
                     Some(format!("refused: {}", tool.title))
-                } else if tool.status == "completed" && tool.kind != "think" {
+                } else if ran(&tool.status) {
                     Some(format!("used without asking: {}", tool.title))
                 } else {
                     None
@@ -648,6 +749,11 @@ impl Turn {
             })
             .collect()
     }
+}
+
+/// Whether a tool call's status says the program started it.
+fn ran(status: &str) -> bool {
+    matches!(status, "in_progress" | "completed" | "failed")
 }
 
 #[cfg(test)]
@@ -663,6 +769,10 @@ mod tests {
         );
         assert_eq!(program_name("\"C:\\Tools\\codex-acp.exe\" --quiet"), "codex-acp");
         assert_eq!(program_name("/usr/local/bin/opencode acp"), "opencode");
+        assert_eq!(
+            program_name("\"C:\\Users\\Jane Doe\\npm\\claude-agent-acp.cmd\" --x"),
+            "claude-agent-acp"
+        );
     }
 
     #[test]

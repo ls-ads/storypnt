@@ -389,7 +389,7 @@ storypnt may also make these beside a story called `tides.storypnt`:
 | Variable | What it does |
 |---|---|
 | `VISUAL`, `EDITOR` | The editor scenes, definitions and `providers.ini` open in, in that order. Without either, `vi`, or `notepad` on Windows. |
-| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` | The usual place of each vendor's key, unless a model's `key_env` or `key_command` says otherwise. These three and `GOOGLE_API_KEY` are taken out of the environment of an agent program, so that it drafts on your sign-in and bills no key by the token. |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` | The usual place of each vendor's key, unless a model's `key_env` or `key_command` says otherwise. These three, `GOOGLE_API_KEY`, and the other variables listed in [models.md](models.md#subscriptions) are taken out of the environment of an agent program, so that it drafts on your sign-in and bills nothing by the token. |
 | `ALL_PROXY`, `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | The proxy for calls to a hosted model: the first of the first three that is set, for every call, and `NO_PROXY` for hosts reached directly. Each may be in lower case. A model on this machine is never called through one. |
 | `NO_COLOR` | When set and not empty, no colour. |
 | `TERM`, `COLORTERM` | How many colours the terminal can show; each theme steps down to fit. `TERM=dumb` means no colour. |
