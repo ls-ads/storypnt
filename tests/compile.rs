@@ -527,3 +527,44 @@ fn review_a_minor_in_a_group_the_scene_names_keeps_it_to_kissing() {
     assert!(brief.contains("Pell"), "{brief}");
     assert!(brief.contains("nothing beyond kissing"), "{brief}");
 }
+
+/// An item gained partway through the book: held by nobody at the start,
+/// and handed over by an impact of the event where it is gained. A brief
+/// before that event does not show it; one after shows it held. (TEXT-004)
+#[test]
+fn an_item_gained_by_an_event_is_not_in_the_briefs_before_it() {
+    let mut book = Book::new();
+    let vex = book.add("character", "Vex");
+    let brand = book.add("item", "Blood-Tether Brand");
+    let arrival = book.event("Vex arrives at the hall");
+    let binding = book.event("Vex is bound");
+    let ride = book.event("Vex rides out");
+    for event in [&arrival, &binding, &ride] {
+        book.set(event, "who", "Vex");
+    }
+    book.impact(
+        &binding,
+        &brand,
+        "0",
+        "the brand is set on Vex",
+        Some(("holder", "Vex")),
+    );
+    let briefs = book.briefs();
+    assert_eq!(briefs.len(), 3);
+    assert!(!briefs[0].contains("Blood-Tether Brand"), "{}", briefs[0]);
+    // The scene it is gained in tells of it as that event's impact, and
+    // does not have Vex holding it from the start.
+    assert!(briefs[1].contains("it touches Blood-Tether Brand"), "{}", briefs[1]);
+    assert!(!things(&briefs[1]).contains("Blood-Tether Brand"), "{}", briefs[1]);
+    assert!(things(&briefs[2]).contains("Blood-Tether Brand"), "{}", briefs[2]);
+    let _ = vex;
+}
+
+/// The section of a brief that lists the things at hand.
+fn things(brief: &str) -> String {
+    brief
+        .split("\n# ")
+        .find(|section| section.starts_with("THINGS"))
+        .unwrap_or_default()
+        .to_string()
+}

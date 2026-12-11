@@ -93,7 +93,8 @@ impl<'b, 'a> Drafts<'b, 'a> {
             return Vec::new();
         };
         let scene: Vec<Id> = slot.id().cloned().into_iter().collect();
-        let pieces = pieces(text);
+        let with_italics = pieces_with_italics(text);
+        let pieces: Vec<String> = with_italics.iter().map(|(piece, _)| piece.clone()).collect();
         let mut found = Vec::new();
         let finding = |check: Check, about: Vec<Id>, text: String, place: Option<String>| Finding {
             check,
@@ -103,13 +104,16 @@ impl<'b, 'a> Drafts<'b, 'a> {
             place,
         };
         if self.english {
-            for (name, times, context) in self.unknown_names(&pieces) {
-                let text = match times {
+            for (name, times, context) in self.unknown_names(&with_italics) {
+                let mut text = match times {
                     1 => format!("\"{name}\" is not a name the story has: \"…{context}…\"."),
                     n => {
                         format!("\"{name}\" is not a name the story has, and comes {n} times; first: \"…{context}…\".")
                     }
                 };
+                if let Some(whole) = self.longer_name(&name) {
+                    text.push_str(&format!(" If it is {whole}, add it to {whole}'s aliases."));
+                }
                 found.push(finding(Check::Name, Vec::new(), text, Some(context)));
             }
         }
@@ -170,12 +174,15 @@ impl<'b, 'a> Drafts<'b, 'a> {
     /// The capitalised words that are not at the start of a sentence and
     /// not a word of anything the story holds: each once, in the order
     /// first met, with how often it comes and the words around it there.
-    fn unknown_names(&self, pieces: &[String]) -> Vec<(String, usize, String)> {
+    fn unknown_names(&self, pieces: &[(String, Vec<usize>)]) -> Vec<(String, usize, String)> {
         let mut found: Vec<(String, usize, String)> = Vec::new();
-        for piece in pieces {
+        for (piece, italics) in pieces {
             let words = words_of(piece);
             for (n, word) in words.iter().enumerate() {
-                if word.starts_sentence || !is_capitalised(&word.text) {
+                if word.starts_sentence
+                    || !is_capitalised(&word.text)
+                    || opens_italics_after_dash(piece, italics, word.start)
+                {
                     continue;
                 }
                 let name = bare(&word.text);
@@ -198,6 +205,26 @@ impl<'b, 'a> Drafts<'b, 'a> {
             }
         }
         found
+    }
+
+    /// The name of a character `name` may be short for, when one of its
+    /// words begins with it (`Cass` of Cassian): a hint for the finding,
+    /// never a reason to pass the word, since a typo would pass as well.
+    fn longer_name(&self, name: &str) -> Option<String> {
+        let short = folded(&name.to_lowercase());
+        if short.chars().count() < 3 {
+            return None;
+        }
+        let world = self.book.world();
+        world
+            .objects_of_key("character")
+            .into_iter()
+            .map(|character| world.name(&character.id).to_string())
+            .find(|whole| {
+                name_words(whole)
+                    .iter()
+                    .any(|word| word.len() > short.len() && word.starts_with(&short))
+            })
     }
 
     fn is_known(&self, word: &str) -> bool {
@@ -257,18 +284,40 @@ impl<'b, 'a> Drafts<'b, 'a> {
 /// The text of a draft in pieces a sentence cannot run across: each
 /// paragraph, each paragraph of a quoted block, each line of verse.
 pub(super) fn pieces(text: &str) -> Vec<String> {
+    pieces_with_italics(text).into_iter().map(|(piece, _)| piece).collect()
+}
+
+/// `pieces`, each with where in it, in bytes, a run of italics begins.
+fn pieces_with_italics(text: &str) -> Vec<(String, Vec<usize>)> {
+    let read = |spans: &[prose::Span]| {
+        let mut plain = String::new();
+        let mut opens = Vec::new();
+        for span in spans {
+            if span.emphasis {
+                opens.push(plain.len());
+            }
+            plain.push_str(&span.text);
+        }
+        (plain, opens)
+    };
     let mut found = Vec::new();
     for block in prose::parse(text) {
         match block {
-            Block::Paragraph(spans) => found.push(prose::plain(&spans)),
+            Block::Paragraph(spans) => found.push(read(&spans)),
             Block::Quote(paragraphs) | Block::Verse(paragraphs) => {
-                found.extend(paragraphs.iter().map(|spans| prose::plain(spans)));
+                found.extend(paragraphs.iter().map(|spans| read(spans)));
             }
             Block::SceneBreak => {}
         }
     }
-    found.retain(|piece| !piece.trim().is_empty());
+    found.retain(|(piece, _)| !piece.trim().is_empty());
     found
+}
+
+/// Whether the word at `start` of `piece` opens italics right after a dash:
+/// `—*Duck*—`, a cry or a thought set in, whose capital says nothing.
+fn opens_italics_after_dash(piece: &str, opens: &[usize], start: usize) -> bool {
+    opens.contains(&start) && piece[..start].trim_end().ends_with(['—', '–'])
 }
 
 /// A word as written, and whether a sentence or a speech starts with it,

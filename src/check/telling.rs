@@ -155,7 +155,7 @@ pub fn check(book: &Book, at: usize, text: &str) -> Vec<Finding> {
         }
     }
 
-    for (phrase, times) in repeated(&paragraphs(&blocks)) {
+    for (phrase, times) in repeated(&paragraphs(&blocks), &name_words_of(world)) {
         let said = format!("\"{phrase}\" comes {times} times.");
         found.push(finding(Check::Repeated, Vec::new(), said, Some(phrase)));
     }
@@ -468,7 +468,7 @@ fn closes_speech(piece: &str, words: &[Word], n: usize) -> bool {
 /// told apart by their words alone, whatever their capitals and the marks
 /// between them, and do not run across the end of a sentence; one that
 /// runs on from a phrase already named is part of it, and not named again.
-fn repeated(pieces: &[String]) -> Vec<(String, usize)> {
+fn repeated(pieces: &[String], names: &HashSet<String>) -> Vec<(String, usize)> {
     // Each phrase with how often it comes, when it first came, and its
     // words as written there: what a reader is taken to.
     let mut counted: HashMap<Vec<String>, (usize, usize, String)> = HashMap::new();
@@ -492,7 +492,14 @@ fn repeated(pieces: &[String]) -> Vec<(String, usize)> {
     let mut often: Vec<(Vec<String>, usize, usize, String)> = counted
         .into_iter()
         .filter(|(phrase, (times, ..))| {
-            *times >= MOST_TIMES && phrase.iter().filter(|word| !COMMON.contains(&word.as_str())).count() >= 2
+            // A name said again is the story's place or person, not a
+            // habit of the prose: its words do not make a phrase stand out.
+            *times >= MOST_TIMES
+                && phrase
+                    .iter()
+                    .filter(|word| !COMMON.contains(&word.as_str()) && !names.contains(word.as_str()))
+                    .count()
+                    >= 2
         })
         .map(|(phrase, (times, first, written))| (phrase, times, first, written))
         .collect();
@@ -512,6 +519,19 @@ fn repeated(pieces: &[String]) -> Vec<(String, usize)> {
         covered.push(phrase);
     }
     named
+}
+
+/// The words of every name in the story, and every alias, lower case:
+/// the Hall of Ashes said three times is the place, not a repeated phrase.
+fn name_words_of(world: &World) -> HashSet<String> {
+    let mut words = HashSet::new();
+    for object in world.all() {
+        words.extend(name_words(world.name(&object.id)));
+        if let Some(aliases) = world.text(&object.id, "aliases") {
+            words.extend(name_words(aliases));
+        }
+    }
+    words
 }
 
 /// Whether one phrase runs on from the other by a word, as the phrases of
@@ -575,7 +595,10 @@ mod tests {
         .map(|piece| piece.to_string())
         .collect();
         // As first written, for the reader to be taken to.
-        assert_eq!(repeated(&pieces), vec![("She shook her head".to_string(), 3)]);
+        assert_eq!(
+            repeated(&pieces, &HashSet::new()),
+            vec![("She shook her head".to_string(), 3)]
+        );
     }
 
     #[test]
@@ -584,6 +607,9 @@ mod tests {
             .map(|n| format!("Day {n} came. The grey tide, rising slowly at the quay, took the boats."))
             .collect();
         // A whole sentence in common: its phrases run on from its first.
-        assert_eq!(repeated(&pieces), vec![("The grey tide, rising".to_string(), 3)]);
+        assert_eq!(
+            repeated(&pieces, &HashSet::new()),
+            vec![("The grey tide, rising".to_string(), 3)]
+        );
     }
 }

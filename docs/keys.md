@@ -127,13 +127,20 @@ The pane below the plot: what the event does to someone or something.
 | Key | What it does |
 |---|---|
 | `j` `k` | The next impact, the one before. |
-| `a` | A new impact: pick who or what it is on, a character, relationship, arc, group or place. |
+| `a` | A new impact: pick who or what it is on, a character, relationship, arc, group, place or item. |
 | `h` `l` | Worse off, better off, from −5 to +5. Left and Right do the same. |
 | `e` | What changes, in a few words. |
 | `f` | A field of theirs it changes, and to what: `+2` or `−1` moves a dial, and anything else is the new value. It works on someone or something dynamic. |
 | `dd` | Remove the impact. |
 | `Enter` | Its whole sheet, in World. |
 | `Esc` `i` `Tab` | Back to the events. |
+
+A brief shows the story as it stands when its scene begins. So something
+gained partway through the book, an item or a mark, is set by the event
+that brings it: leave an item's `held by` empty, and give that event an
+impact on the item whose field is `held by`. Scenes before it do not show
+the item, and scenes after it show it held. A mark on a character's
+`appearance` is the same, with an impact on the character.
 
 ## Draft
 

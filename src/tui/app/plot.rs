@@ -368,7 +368,9 @@ impl App {
         };
         let world = self.world.clone();
         let mut options = Vec::new();
-        for key in ["character", "relationship", "arc", "group", "place"] {
+        // An item too: an impact that sets who holds it is how one is
+        // gained partway through the book.
+        for key in ["character", "relationship", "arc", "group", "place", "item"] {
             for object in world.objects_of_key(key) {
                 let kind = world.kind(&object.kind).map_or("", |kind| kind.label.as_str());
                 options.push(Pick::new(

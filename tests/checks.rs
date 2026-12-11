@@ -748,3 +748,79 @@ fn review_a_name_with_a_combining_accent_is_the_name_the_story_has() {
     let names = found(&mut book, Check::Name);
     assert!(names.is_empty(), "{names:#?}");
 }
+
+/// Forms of address and ranks are not names: "Your Majesty", "His Grace",
+/// "Captain" before a name the story has. (CHECK-001)
+#[test]
+fn forms_of_address_and_ranks_are_not_taken_for_names() {
+    let mut book = Book::new();
+    book.add("character", "Orlov");
+    book.event("Orlov bows", &[("who", "Orlov")]);
+    book.scene(
+        "The bow",
+        &[("tells", "Orlov bows")],
+        Some("He bowed low to Your Majesty, as His Grace had, and Captain Orlov after them both."),
+    );
+    let names = found(&mut book, Check::Name);
+    assert!(names.is_empty(), "{names:#?}");
+}
+
+/// A cry set in italics between dashes starts afresh, as speech does:
+/// "Duck" there is no name. A capital met after a dash without italics
+/// still is. (CHECK-001)
+#[test]
+fn a_cry_in_italics_after_a_dash_is_not_a_name() {
+    let mut book = Book::new();
+    book.add("character", "Cassian");
+    book.event("Cassian hides", &[("who", "Cassian")]);
+    book.scene(
+        "The hiding",
+        &[("tells", "Cassian hides")],
+        Some("Cassian heard the bolt—*Duck*—and dropped. He called to the stair—Marrow—and waited."),
+    );
+    let names = found(&mut book, Check::Name);
+    assert_eq!(names.len(), 1, "{names:#?}");
+    assert!(names[0].contains("\"Marrow\""), "{names:#?}");
+}
+
+/// A name a character's name begins with is still unknown until it is one
+/// of their aliases, but the finding says so. (CHECK-001)
+#[test]
+fn a_short_form_of_a_name_says_to_add_it_as_an_alias() {
+    let mut book = Book::new();
+    book.add("character", "Cassian Vale");
+    book.event("Cassian hides", &[("who", "Cassian Vale")]);
+    book.scene(
+        "The hiding",
+        &[("tells", "Cassian hides")],
+        Some("She whispered that Cass should stay down."),
+    );
+    let names = found(&mut book, Check::Name);
+    assert_eq!(names.len(), 1, "{names:#?}");
+    assert!(
+        names[0].contains("If it is Cassian Vale, add it to Cassian Vale's aliases."),
+        "{names:#?}"
+    );
+}
+
+/// A place named again and again is the place, not a habit of the prose:
+/// "the Hall of Ashes" three times is no repeated phrase. A phrase of the
+/// prose's own said as often still is. (CHECK-001)
+#[test]
+fn a_name_said_again_is_not_a_repeated_phrase() {
+    let mut book = Book::new();
+    book.add("place", "Hall of Ashes");
+    book.event("The trial", &[]);
+    book.scene(
+        "The trial",
+        &[("tells", "The trial")],
+        Some(
+            "They came to the Hall of Ashes at dawn. She shook her head slowly.\n\n\
+             Nobody left the Hall of Ashes that day. She shook her head slowly.\n\n\
+             At dusk the Hall of Ashes was empty. She shook her head slowly.",
+        ),
+    );
+    let repeated = found(&mut book, Check::Repeated);
+    assert_eq!(repeated.len(), 1, "{repeated:#?}");
+    assert!(repeated[0].contains("shook her head"), "{repeated:#?}");
+}

@@ -116,7 +116,23 @@ pub fn asked_from_json(changes: &[Json]) -> Result<Vec<Asked>, String> {
                     Some("ba") => Side::BA,
                     Some(other) => return Err(format!("change {at}: way is ab or ba, not {other}")),
                 },
-                value: value_text.ok_or_else(|| format!("change {at}: say the value (\"\" empties it)"))?,
+                // The keys it did have, so that one misnamed or left out
+                // (`values`, `text`) is plain to whoever wrote it.
+                value: value_text.ok_or_else(|| {
+                    let keys: Vec<&str> = change
+                        .as_object()
+                        .map(|keys| keys.keys().map(String::as_str).collect())
+                        .unwrap_or_default();
+                    let null = if change.get("value").is_some() {
+                        ", value is null"
+                    } else {
+                        ""
+                    };
+                    format!(
+                        "change {at}: say the value (\"\" empties it); the change has {}{null}",
+                        keys.join(", ")
+                    )
+                })?,
             },
             (None, None, Some(object)) => Asked::Delete {
                 object: target(object, at)?,

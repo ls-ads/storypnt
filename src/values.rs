@@ -173,8 +173,17 @@ pub fn change_value(field: &Field, text: &str, world: &World) -> Result<Option<V
     parsed(field, text, world)
 }
 
-/// The one object of the right kind called `name`.
+/// The one object of the right kind called `name`, or whose id it is: an
+/// id is how two things of one name are told apart, wherever a reference
+/// is written, as it is when a change names what it changes.
 fn named(world: &World, field: &Field, target: Option<&Id>, name: &str) -> Result<Id, String> {
+    let by_id = Id::new(name.trim());
+    if world
+        .object(&by_id)
+        .is_some_and(|object| target.is_none_or(|kind| object.kind == *kind))
+    {
+        return Ok(by_id);
+    }
     let found: Vec<Id> = world
         .all()
         .iter()
@@ -185,10 +194,14 @@ fn named(world: &World, field: &Field, target: Option<&Id>, name: &str) -> Resul
     match found.as_slice() {
         [one] => Ok(one.clone()),
         [] => Err(format!("{}: nothing is called {name}", field.label)),
-        _ => Err(format!(
-            "{}: more than one thing is called {name}; pick it from the list",
-            field.label
-        )),
+        many => {
+            let ids: Vec<&str> = many.iter().map(Id::as_str).collect();
+            Err(format!(
+                "{}: more than one thing is called {name}; pick it from the list, or give its id: {}",
+                field.label,
+                ids.join(", ")
+            ))
+        }
     }
 }
 

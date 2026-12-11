@@ -61,9 +61,44 @@ pub fn strong(word: &str) -> Option<i64> {
 }
 
 /// Words English writes with a capital that are not names a story keeps:
-/// the days, the months, forms of address and of kin. Lower case, with
-/// the straight apostrophe, as the checks fold every word they compare.
+/// the days, the months, forms of address and of kin, and the ranks and
+/// titles written before a name (`Your Majesty`, `Captain Vale`). Lower
+/// case, with the straight apostrophe, as the checks fold every word they
+/// compare.
 pub const NOT_NAMES: &[&str] = &[
+    "your",
+    "his",
+    "her",
+    "majesty",
+    "highness",
+    "grace",
+    "excellency",
+    "eminence",
+    "holiness",
+    "lordship",
+    "ladyship",
+    "honour",
+    "honor",
+    "king",
+    "queen",
+    "prince",
+    "princess",
+    "emperor",
+    "empress",
+    "duke",
+    "duchess",
+    "earl",
+    "countess",
+    "baron",
+    "baroness",
+    "captain",
+    "general",
+    "commander",
+    "colonel",
+    "lieutenant",
+    "sergeant",
+    "admiral",
+    "professor",
     "i",
     "i'm",
     "i'd",

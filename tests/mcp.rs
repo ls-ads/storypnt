@@ -944,3 +944,72 @@ fn a_proposal_does_not_show_an_agent_the_contact_block() {
         "the agent was shown the contact block: {said}"
     );
 }
+
+/// Two things share a name; a change names the one it means by its id,
+/// both as what it changes and as the value of a reference. (AGENT-003)
+#[test]
+fn an_id_names_one_of_two_things_of_one_name_as_a_reference_value() {
+    let mut fixture = Fixture::new();
+    let item = kind(&mut fixture.story, "item");
+    let chapter = kind(&mut fixture.story, "chapter");
+    fixture.story.add_object(&item, "The Cinder-Crown").unwrap();
+    let the_chapter = fixture.story.add_object(&chapter, "The Cinder-Crown").unwrap();
+    let said = fixture.read(
+        "propose",
+        json!({ "changes": [
+            { "add": "event", "name": "The crowning" },
+            { "set": "#1", "field": "chapter", "value": the_chapter.as_str() },
+        ] }),
+    );
+    assert!(!said.contains("nothing is called"), "{said}");
+    assert!(said.contains("chapter on The crowning: — → The Cinder-Crown"), "{said}");
+}
+
+/// A large batch read over stdio, as a host sends it: 90 changes and about
+/// 100 KB on one line. Every change is read whole, and the proposal holds
+/// them all. (AGENT-003)
+#[test]
+fn a_large_batch_on_one_line_is_read_whole() {
+    let fixture = Fixture::new();
+    let mut server = fixture.server;
+    let long = "The ash fell on the stair and on the river, and nobody swept it. ".repeat(32);
+    let mut changes = Vec::new();
+    for n in 1..=45 {
+        changes.push(json!({ "add": "place", "name": format!("Ward {n}") }));
+        changes.push(json!({ "set": format!("#{}", 2 * n - 1), "field": "description", "value": long }));
+    }
+    let call = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": { "name": "propose", "arguments": { "changes": changes } },
+    });
+    let line = format!("{call}\n");
+    assert!(line.len() > 90_000, "the batch is {} bytes", line.len());
+    let mut output = Vec::new();
+    server.serve(line.as_bytes(), &mut output).unwrap();
+    let reply: Json = serde_json::from_slice(&output).unwrap();
+    let text = reply["result"]["content"][0]["text"].as_str().unwrap_or_default();
+    assert!(reply["result"]["isError"] != json!(true), "{text}");
+    assert!(!text.contains("say the value"), "{text}");
+    server.into_agent().close().unwrap();
+    let mut story = fixture.story;
+    let proposals = story.proposals().unwrap();
+    assert_eq!(proposals.len(), 1);
+}
+
+/// A change with no value says which keys it did have, so a misnamed one
+/// is plain to the agent that wrote it. (AGENT-003)
+#[test]
+fn a_change_with_no_value_names_the_keys_it_has() {
+    let mut fixture = Fixture::new();
+    let said = fixture.refused(
+        "propose",
+        json!({ "changes": [
+            { "set": "Mira Castellan", "field": "want", "values": "the lamp" },
+        ] }),
+    );
+    assert!(said.contains("say the value"), "{said}");
+    assert!(said.contains("the change has"), "{said}");
+    assert!(said.contains("values"), "{said}");
+}
