@@ -1,6 +1,8 @@
 //! Prompts: the common jobs, set out so an agent goes about them the way
 //! storypnt is made for, reading before writing and asking in small steps.
-//! (AGENT-008)
+//! (AGENT-008) Every prompt is listed whatever the agent holds; one that
+//! works from briefs or prose says it needs the content power, and is
+//! given only where it is granted. (AGENT-015)
 
 use serde_json::{Value as Json, json};
 
@@ -14,19 +16,29 @@ pub fn manifest() -> Vec<Json> {
         }),
         json!({
             "name": "draft_scene",
-            "description": "Draft a scene from its brief and keep it as a version.",
+            "description": "Draft a scene from its brief and keep it as a version. Needs --allow-content.",
             "arguments": [{ "name": "scene", "description": "Which scene; the first not written or stale if none is given.", "required": false }],
         }),
         json!({
             "name": "find_inconsistencies",
-            "description": "Read the plan and the prose for contradictions, report them, and propose fixes to the plan.",
+            "description": "Read the plan and the prose for contradictions, report them, and propose fixes to the plan. Needs --allow-content.",
             "arguments": [],
         }),
     ]
 }
 
-/// The prompt called `name`, filled in with `arguments`.
-pub fn get(name: &str, arguments: &Json) -> Result<Json, String> {
+/// The prompts that work from the story's text.
+const NEED_CONTENT: [&str; 2] = ["draft_scene", "find_inconsistencies"];
+
+/// The prompt called `name`, filled in with `arguments`, for an agent that
+/// holds the content power or not.
+pub fn get(name: &str, arguments: &Json, content: bool) -> Result<Json, String> {
+    if !content && NEED_CONTENT.contains(&name) {
+        return Err(format!(
+            "{name} works from briefs and prose, which need the content power: the author grants it by \
+             starting this server with --allow-content"
+        ));
+    }
     let given = |key: &str| {
         arguments
             .get(key)

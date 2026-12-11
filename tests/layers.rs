@@ -41,7 +41,15 @@ fn faces_reach_the_story_only_through_tools() {
     let faces = |name: &str| {
         name.starts_with("tui/")
             || name.starts_with("mcp/")
-            || ["cli.rs", "main.rs", "config_cli.rs", "run_cli.rs"].contains(&name)
+            || [
+                "cli.rs",
+                "main.rs",
+                "config_cli.rs",
+                "run_cli.rs",
+                "tool_cli.rs",
+                "allow_cli.rs",
+            ]
+            .contains(&name)
     };
     let mut checked = 0;
     for (name, source) in sources().iter().filter(|(name, _)| faces(name)) {

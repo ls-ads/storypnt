@@ -7,7 +7,7 @@ mod common;
 use common::Folder;
 use storypnt::authorship::{Origin, Scene, Share, Writer, report, scene_report};
 use storypnt::model::Id;
-use storypnt::policy::{Agent, Trust};
+use storypnt::policy::{Agent, Powers, Trust};
 use storypnt::tools::{AUTHOR, Story, Written};
 
 const MODEL: &str = "claude-opus-5-5 (Anthropic)";
@@ -92,7 +92,7 @@ fn book() -> Written4 {
         .save_prose(&events[2], "Oswin said he had never seen the ledger.", AUTHOR, "")
         .unwrap()
         .unwrap();
-    let mut agent = Agent::open(&path, Trust::at(folder.file("direct"))).unwrap();
+    let mut agent = Agent::open(&path, Trust::at(folder.file("trust")), Powers::person()).unwrap();
     agent.call("claude-code");
     let saved = agent
         .save_prose(&first.scene, "Oswin swore he had never seen the ledger, not once.")

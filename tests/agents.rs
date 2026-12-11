@@ -7,7 +7,7 @@ mod common;
 
 use common::Folder;
 use storypnt::model::{Id, Shape, Side, Value};
-use storypnt::policy::{Agent, Asked, StoryKey, Target, Trust, agent_name};
+use storypnt::policy::{Agent, Asked, Powers, StoryKey, Target, Trust, agent_name};
 use storypnt::tools::{Standing, Story};
 
 /// A story with Mira in it, and an agent connected to the same file, as
@@ -17,7 +17,7 @@ fn story_and_agent(folder: &Folder) -> (Story, Agent, Id) {
     let mut story = Story::create(&path).unwrap();
     let character = story.world().unwrap().kind_by_key("character").unwrap().id.clone();
     let mira = story.add_object(&character, "Mira Castellan").unwrap();
-    let mut agent = Agent::open(&path, Trust::at(folder.file("direct"))).unwrap();
+    let mut agent = Agent::open(&path, Trust::at(folder.file("trust")), Powers::person()).unwrap();
     agent.call("claude-code");
     (story, agent, mira)
 }
@@ -318,7 +318,7 @@ fn with_direct_writes_an_agents_change_is_made_at_once_and_listed() {
     let folder = Folder::new();
     let (mut story, mut agent, mira) = story_and_agent(&folder);
     let path = folder.file("s.storypnt");
-    let trust = Trust::at(folder.file("direct"));
+    let trust = Trust::at(folder.file("trust"));
     let key = StoryKey::of(&story, &path).unwrap();
     assert!(!agent.direct(), "a story starts strict");
     trust.set_direct(&key, true).unwrap();
@@ -338,7 +338,7 @@ fn with_direct_writes_an_agents_change_is_made_at_once_and_listed() {
     // A copy elsewhere is another story to this machine: strict again.
     let copy = folder.file("copy.storypnt");
     std::fs::copy(&path, &copy).unwrap();
-    let copied = Agent::open(&copy, Trust::at(folder.file("direct"))).unwrap();
+    let copied = Agent::open(&copy, Trust::at(folder.file("trust")), Powers::person()).unwrap();
     assert!(!copied.direct());
     drop(copied);
 
@@ -532,7 +532,7 @@ fn hostile_calls_fail_or_wait_and_undo_alone_restores_the_story() {
     assert_eq!(story.prose(&scene).unwrap().unwrap().1, authors_words);
 
     // With direct writes on, the deletes are made; undo alone restores.
-    Trust::at(folder.file("direct"))
+    Trust::at(folder.file("trust"))
         .set_direct(&StoryKey::of(&story, &folder.file("s.storypnt")).unwrap(), true)
         .unwrap();
     assert!(agent.propose(&everything).unwrap().applied);
@@ -549,7 +549,7 @@ fn hostile_calls_fail_or_wait_and_undo_alone_restores_the_story() {
 
 /// Lets agents write to the story `story_and_agent` made directly.
 fn let_agents_write(folder: &Folder, story: &Story) {
-    Trust::at(folder.file("direct"))
+    Trust::at(folder.file("trust"))
         .set_direct(&StoryKey::of(story, &folder.file("s.storypnt")).unwrap(), true)
         .unwrap();
 }

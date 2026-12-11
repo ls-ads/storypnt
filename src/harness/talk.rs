@@ -26,7 +26,7 @@ use super::plan::Scope;
 use super::words::counted;
 use super::work::{TEXT_EVERY, used};
 use crate::config::Configured;
-use crate::policy::{Agent, Trust};
+use crate::policy::{Agent, Powers, Trust};
 use crate::provider::{
     self, Ending, Prices, Said, Source, Stop, Talk, Tool, ToolCall, ToolResult, Usage, Wire, prices,
 };
@@ -71,7 +71,7 @@ waits in the author's Review until the author applies it.
 /// call of every talk, which a vendor's cache and its checks on the
 /// model's thinking both want. (provider/talk.rs)
 pub fn system() -> String {
-    format!("{HOW}\n\n{}", toolbox::INSTRUCTIONS)
+    format!("{HOW}\n\n{}", toolbox::instructions(&Powers::own_model()))
 }
 
 /// The tools an agent has over MCP, as a talk offers them to the model.
@@ -291,7 +291,7 @@ pub fn take_turn(
     }
     let ratios = estimate::ratios(&model.model, &story.model_use()?);
     // The model works on the story as an agent does, under the same rules.
-    let mut agent = Agent::open(&turn.path, turn.trust.clone())?;
+    let mut agent = Agent::open(&turn.path, turn.trust.clone(), Powers::own_model())?;
     agent.call(&format!("{}, in a talk", model.model.name));
     story.set_run_state(run, "running", "")?;
     said.push(Said::Author(turn.words.clone()));

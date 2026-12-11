@@ -225,7 +225,7 @@ impl App {
             "off" => false,
             "" => {
                 return self.say(if trust.is_direct(key) {
-                    "agents write to this story directly on this machine · :direct off makes them propose"
+                    "agents started with --allow-direct write to this story directly on this machine · :direct off makes them propose"
                 } else {
                     "agents propose: their changes wait in Review · :direct on lets them write directly"
                 });
@@ -236,7 +236,7 @@ impl App {
             Ok(()) => {
                 self.refresh();
                 self.say(if on {
-                    "agents now write to this story directly, on this machine: each change is made at once, listed in Review, and taken back with u"
+                    "agents started with --allow-direct now write to this story directly, on this machine: each change is made at once, listed in Review, and taken back with u"
                 } else {
                     "agents now propose: their changes wait in Review"
                 });

@@ -210,6 +210,18 @@ This project follows [Semantic Versioning](https://semver.org/).
   `next_cursor` for the next page, and `changed` for what a change did.
   Arguments a tool's schema does not allow are refused, not bent to fit.
   `--json` prints that answer from the command line.
+- An agent holds the powers it is granted when `storypnt mcp` starts, and
+  no others: `--allow-content` to read the story's text, `--allow-direct`
+  to have its changes made at once and to apply and reject proposals.
+  Each must be allowed for the story on this machine too, with `storypnt
+  allow`, which asks for the story's name; a power granted but not
+  allowed stops the server. Without content, an agent is given ids,
+  kinds, positions, counts and field keys, and `brief`, `prose` and
+  searches are refused. A prompt that works from briefs or prose tells
+  the agent it needs content.
+- `storypnt review list`, `review apply` and `review reject`, as commands
+  and as an agent's tools: applying and rejecting are for the direct
+  power, and never make an agent's prose current over yours.
 - The Run view, 4: every run, its steps, how each ended and what it
   spent, and the answer as it arrives. `r` in Draft plans a run of the
   scene, chapter or part under the cursor, `R` the rebuild of every stale

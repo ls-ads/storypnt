@@ -25,7 +25,7 @@ use std::sync::Arc;
 use crate::check::{Finding, ModelReading};
 use crate::compile::Brief;
 use crate::model::Id;
-use crate::tools::{AUTHOR, Story};
+use crate::tools::{AUTHOR, Applied, Proposal, Story};
 use crate::world::World;
 
 pub use crate::tools::{
@@ -106,51 +106,155 @@ impl StoryKey {
     }
 }
 
-/// Which stories on this machine let agents write directly: one line for
-/// each, its id and its path, in a file of storypnt's own. Only a person
-/// changes it, from the terminal view.
-#[derive(Clone, Debug)]
-pub struct Trust {
-    file: Option<PathBuf>,
+/// What an agent may be let do beyond reading what storypnt itself made
+/// of a story: each is off unless the author grants it. (AGENT-011)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Power {
+    /// Receive the story's text: names, titles, values, briefs and prose.
+    Content,
+    /// Have its changes made at once rather than wait in Review.
+    Direct,
+    /// Start a run that costs money, within a budget.
+    Spend,
 }
 
-impl Trust {
-    /// The file in storypnt's state folder.
-    pub fn here() -> Trust {
-        Trust {
-            file: crate::folders::state_dir().map(|dir| dir.join("direct")),
+impl Power {
+    pub const ALL: [Power; 3] = [Power::Content, Power::Direct, Power::Spend];
+
+    /// Its name, as `storypnt allow` and the launch flag take it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Power::Content => "content",
+            Power::Direct => "direct",
+            Power::Spend => "spend",
         }
     }
 
-    /// A file of the caller's choosing: for tests.
-    pub fn at(file: PathBuf) -> Trust {
-        Trust { file: Some(file) }
+    pub fn named(name: &str) -> Option<Power> {
+        Power::ALL.into_iter().find(|power| power.name() == name)
     }
 
-    fn lines(&self) -> Vec<String> {
-        self.file.as_deref().map(crate::folders::read_lines).unwrap_or_default()
+    /// The flag that grants it when the MCP server starts.
+    pub fn flag(self) -> String {
+        format!("--allow-{}", self.name())
+    }
+}
+
+/// The powers one agent holds, as granted when it was started.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Powers {
+    pub content: bool,
+    pub direct: bool,
+    /// The most a run it starts may cost, in millionths of a dollar.
+    pub spend: Option<i64>,
+    /// It is the person, at the command line: the author decides on
+    /// proposals there as in the Review view.
+    pub person: bool,
+}
+
+impl Powers {
+    /// The person at the command line, who is not gated. (Convention 8.8)
+    pub fn person() -> Powers {
+        Powers {
+            content: true,
+            direct: true,
+            spend: None,
+            person: true,
+        }
     }
 
-    /// Whether agents may write to this story directly. Anything that
-    /// cannot be read says no.
-    pub fn is_direct(&self, story: &StoryKey) -> bool {
-        story.line().is_some_and(|line| self.lines().contains(&line))
+    /// The model the author talks to in the Run view, which the author
+    /// started: it reads the story, and writes directly where the story
+    /// lets agents.
+    pub fn own_model() -> Powers {
+        Powers {
+            person: false,
+            ..Powers::person()
+        }
     }
 
-    /// Let agents write to this story directly, or stop them.
-    pub fn set_direct(&self, story: &StoryKey, on: bool) -> Result<(), String> {
+    pub fn has(&self, power: Power) -> bool {
+        match power {
+            Power::Content => self.content,
+            Power::Direct => self.direct,
+            Power::Spend => self.spend.is_some(),
+        }
+    }
+
+    /// The powers held, by name.
+    pub fn names(&self) -> Vec<&'static str> {
+        Power::ALL
+            .into_iter()
+            .filter(|power| self.has(*power))
+            .map(Power::name)
+            .collect()
+    }
+}
+
+/// Which stories on this machine allow each power: for each power a file
+/// of storypnt's own, one line for each story, its id and its path. A
+/// power granted when an agent is started is honoured only where this
+/// allows it too (AGENT-011); only a person changes it, at a terminal.
+/// The direct power's file is the one `:direct` has always kept.
+#[derive(Clone, Debug)]
+pub struct Trust {
+    folder: Option<PathBuf>,
+}
+
+impl Trust {
+    /// The files in storypnt's state folder, which is the user's own:
+    /// never a path a project or an environment variable names. (CLI-012)
+    pub fn here() -> Trust {
+        Trust {
+            folder: crate::folders::state_dir(),
+        }
+    }
+
+    /// Files of the caller's choosing, in `folder`: for tests.
+    pub fn at(folder: PathBuf) -> Trust {
+        Trust { folder: Some(folder) }
+    }
+
+    fn file(&self, power: Power) -> Option<PathBuf> {
+        self.folder.as_ref().map(|folder| folder.join(power.name()))
+    }
+
+    fn lines(&self, power: Power) -> Vec<String> {
+        self.file(power)
+            .as_deref()
+            .map(crate::folders::read_lines)
+            .unwrap_or_default()
+    }
+
+    /// Whether this story allows `power`. Anything that cannot be read
+    /// says no.
+    pub fn allows(&self, story: &StoryKey, power: Power) -> bool {
+        story.line().is_some_and(|line| self.lines(power).contains(&line))
+    }
+
+    /// Allow `power` for this story, or stop allowing it.
+    pub fn set_allowed(&self, story: &StoryKey, power: Power, on: bool) -> Result<(), String> {
         let file = self
-            .file
-            .as_ref()
+            .file(power)
             .ok_or("storypnt has nowhere on this machine to keep that: set HOME or LOCALAPPDATA")?;
         let line = story
             .line()
             .ok_or("that story's path has characters storypnt cannot keep")?;
-        let mut lines: Vec<String> = self.lines().into_iter().filter(|kept| *kept != line).collect();
+        let mut lines: Vec<String> = self.lines(power).into_iter().filter(|kept| *kept != line).collect();
         if on {
             lines.push(line);
         }
-        crate::folders::write_lines(file, &lines)
+        crate::folders::write_lines(&file, &lines)
+    }
+
+    /// Whether agents may write to this story directly.
+    pub fn is_direct(&self, story: &StoryKey) -> bool {
+        self.allows(story, Power::Direct)
+    }
+
+    /// Let agents write to this story directly, or stop them.
+    pub fn set_direct(&self, story: &StoryKey, on: bool) -> Result<(), String> {
+        self.set_allowed(story, Power::Direct, on)
     }
 }
 
@@ -160,14 +264,15 @@ pub struct Agent {
     name: String,
     key: StoryKey,
     trust: Trust,
+    powers: Powers,
     /// What the story is called until it has a title: its file's name.
     file_title: String,
 }
 
 impl Agent {
-    /// Open the story at `path` for an agent. It is called `agent` until it
-    /// says what it is called.
-    pub fn open(path: &Path, trust: Trust) -> Result<Agent, String> {
+    /// Open the story at `path` for an agent holding `powers`. It is
+    /// called `agent` until it says what it is called.
+    pub fn open(path: &Path, trust: Trust, powers: Powers) -> Result<Agent, String> {
         let mut story = Story::open(path)?;
         let key = StoryKey::of(&story, path)?;
         let name = agent_name("");
@@ -181,6 +286,7 @@ impl Agent {
             name,
             key,
             trust,
+            powers,
             file_title,
         })
     }
@@ -195,10 +301,46 @@ impl Agent {
         self.story.act_as(&self.name);
     }
 
-    /// Whether the author lets agents write to this story directly, as
-    /// this machine has it now.
+    /// Open the story for an agent started over MCP: each power granted
+    /// at launch must be allowed for this story on this machine too, or
+    /// the agent is not started, and both halves are named. A grant is
+    /// never quietly dropped. (AGENT-011)
+    pub fn open_granted(path: &Path, trust: Trust, powers: Powers) -> Result<Agent, String> {
+        let agent = Agent::open(path, trust, powers)?;
+        let missing: Vec<Power> = Power::ALL
+            .into_iter()
+            .filter(|power| powers.has(*power) && !agent.trust.allows(&agent.key, *power))
+            .collect();
+        if !missing.is_empty() {
+            let flags: Vec<String> = missing.iter().map(|power| power.flag()).collect();
+            let names: Vec<&str> = missing.iter().map(|power| power.name()).collect();
+            let story = crate::cli::shell_word(path);
+            return Err(format!(
+                "{} {} given, but this machine does not allow {} for this story; the author allows it, at a terminal, with: storypnt allow {story} {}",
+                flags.join(" and "),
+                if flags.len() == 1 { "is" } else { "are" },
+                names.join(" or "),
+                names.join(",")
+            ));
+        }
+        Ok(agent)
+    }
+
+    /// The powers this agent was started with.
+    pub fn powers(&self) -> Powers {
+        self.powers
+    }
+
+    /// Whether this agent may receive the story's text.
+    pub fn content(&self) -> bool {
+        self.powers.content
+    }
+
+    /// Whether this agent's changes are made at once: it was granted the
+    /// power, and the story allows it as this machine has it now, which
+    /// `:direct off` narrows. (AGENT-011)
     pub fn direct(&self) -> bool {
-        self.trust.is_direct(&self.key)
+        self.powers.direct && self.trust.is_direct(&self.key)
     }
 
     pub fn close(self) -> Result<(), String> {
@@ -275,6 +417,56 @@ impl Agent {
     /// branch it left. Said once. (D-033)
     pub fn take_branch_notice(&mut self) -> Option<usize> {
         self.story.take_branch_notice()
+    }
+
+    // ---- deciding ----
+
+    /// Every proposal, oldest first. Reading them needs no power; what an
+    /// agent is told of each is for the caller to narrow.
+    pub fn proposals(&mut self) -> Result<Vec<Proposal>, String> {
+        self.story.proposals()
+    }
+
+    /// Whether this agent may apply or reject proposals: the person may;
+    /// an agent may where it holds the direct power and the story allows
+    /// it. (AGENT-014)
+    fn may_decide(&self) -> Result<(), String> {
+        if self.powers.person || self.direct() {
+            return Ok(());
+        }
+        Err(
+            "deciding on proposals takes the direct power: the author grants it by starting this server \
+             with --allow-direct, and allowing direct for the story with storypnt allow"
+                .to_string(),
+        )
+    }
+
+    /// Apply waiting proposals. An agent never makes a version of a
+    /// scene current this way: which prose stands is the author's to
+    /// choose, whatever is granted. (AGENT-014, AGENT-006)
+    pub fn apply_proposals(&mut self, ids: &[Id]) -> Result<Applied, String> {
+        self.may_decide()?;
+        if !self.powers.person {
+            let proposals = self.story.proposals()?;
+            for id in ids {
+                let picks_prose = proposals
+                    .iter()
+                    .any(|proposal| proposal.id == *id && proposal.lines.iter().any(|line| line.version));
+                if picks_prose {
+                    return Err(format!(
+                        "proposal {} makes a version of a scene's prose current, which only the author chooses",
+                        id.as_str()
+                    ));
+                }
+            }
+        }
+        self.story.apply_proposals(ids)
+    }
+
+    /// Turn a waiting proposal down.
+    pub fn reject_proposal(&mut self, id: &Id) -> Result<(), String> {
+        self.may_decide()?;
+        self.story.reject_proposal(id)
     }
 
     /// Keep prose for a scene as a new version, marked as this agent's.

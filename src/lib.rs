@@ -73,6 +73,7 @@
 //! gives back (a `World` and the plain data in `model` and `plot`), and
 //! never reaches the store. `tests/layers.rs` fails if one reaches past.
 
+pub mod allow_cli;
 pub mod authorship;
 pub mod check;
 pub mod cli;

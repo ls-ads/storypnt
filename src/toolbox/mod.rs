@@ -13,7 +13,7 @@
 use serde_json::{Value as Json, json};
 
 use crate::model::Id;
-use crate::policy::{Agent, Proposed, asked_from_json};
+use crate::policy::{Agent, Powers, Proposed, asked_from_json};
 
 mod read;
 
@@ -46,6 +46,23 @@ pub fn for_people(text: &str) -> &str {
         }
     }
     text
+}
+
+/// What the agent is told when it connects, with which powers there are
+/// and which it holds. (AGENT-011)
+pub fn instructions(powers: &Powers) -> String {
+    let held = powers.names();
+    let held = if held.is_empty() {
+        "none".to_string()
+    } else {
+        held.join(", ")
+    };
+    format!(
+        "{INSTRUCTIONS}\n- Powers, which only the author grants, when starting this server: content (receive \
+         the story's text: names, titles, values, briefs and prose), direct (your changes are made at once \
+         rather than waiting in Review), spend (start runs that cost money). Without content you are given \
+         ids, kinds, positions, counts and field keys; brief and prose are refused. Granted here: {held}."
+    )
 }
 
 /// The most text one answer holds, so no answer floods a context window.
@@ -181,6 +198,28 @@ pub fn manifest() -> Vec<Json> {
             } },
             "annotations": asking,
         }),
+        json!({
+            "name": "review_list",
+            "description": "The proposals waiting in Review, oldest first: who asked, and each change.",
+            "inputSchema": { "type": "object", "properties": paging(50, 200) },
+            "annotations": reading,
+        }),
+        json!({
+            "name": "review_apply",
+            "description": "Apply waiting proposals, all from one proposer, as one change. Needs the direct power. Never makes a version of a scene's prose current.",
+            "inputSchema": { "type": "object", "required": ["proposals"], "properties": {
+                "proposals": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "Proposal ids, from review_list." },
+            } },
+            "annotations": asking,
+        }),
+        json!({
+            "name": "review_reject",
+            "description": "Turn a waiting proposal down; nothing in the story changes. Needs the direct power.",
+            "inputSchema": { "type": "object", "required": ["proposal"], "properties": {
+                "proposal": { "type": "string", "description": "A proposal id, from review_list." },
+            } },
+            "annotations": asking,
+        }),
     ];
     // An argument a tool does not name is refused, not ignored. (AGENT-010)
     for tool in &mut tools {
@@ -275,7 +314,15 @@ pub fn run(agent: &mut Agent, name: &str, args: &Json) -> Option<Result<Answer, 
     if let Err(error) = allowed(&tool, args) {
         return Some(Err(error));
     }
-    Some(match name {
+    if !agent.content() {
+        return Some(without_content(agent, name, args));
+    }
+    Some(answer(agent, name, args))
+}
+
+/// A tool's answer, for an agent that may receive the story's text.
+fn answer(agent: &mut Agent, name: &str, args: &Json) -> Result<Answer, String> {
+    match name {
         "outline" => outline(agent, args),
         "kinds" => kinds(agent, args),
         "list" => list(agent, args),
@@ -288,8 +335,198 @@ pub fn run(agent: &mut Agent, name: &str, args: &Json) -> Option<Result<Answer, 
         "check" => check(agent, args),
         "propose" => propose(agent, args),
         "save_prose" => save_prose(agent, args),
-        _ => return None,
-    })
+        "review_list" => review_list(agent, args),
+        "review_apply" => review_apply(agent, args),
+        "review_reject" => review_reject(agent, args),
+        _ => Err(format!("storypnt has no tool called {name}")),
+    }
+}
+
+/// The proposals waiting in Review. Each change's words are the story's,
+/// so an agent without the content power is told only what each change
+/// does and to which object. A field kept from agents keeps its value
+/// back from every agent. (AGENT-014, OUT-005)
+fn review_list(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
+    let page = Page::from(args, 50)?;
+    let person = agent.powers().person;
+    let waiting: Vec<_> = agent
+        .proposals()?
+        .into_iter()
+        .filter(|proposal| proposal.standing == crate::policy::Standing::Waiting)
+        .collect();
+    if waiting.is_empty() {
+        return Ok(Answer::plain("Nothing waits in Review.", json!({ "count": 0 })));
+    }
+    let (from, to) = page.range(waiting.len());
+    let mut lines = Vec::new();
+    let mut items = Vec::new();
+    for proposal in &waiting[from..to] {
+        let changes: Vec<Json> = proposal
+            .lines
+            .iter()
+            .map(|line| {
+                let held_back = line.kept_from_agents && !person;
+                json!({
+                    "change": line.what,
+                    "object": line.object.as_ref().map(Id::as_str),
+                    "name": line.name,
+                    "field": line.field,
+                    "before": (!held_back).then_some(&line.before),
+                    "after": line.after,
+                    "now": line.now.as_ref().filter(|_| !held_back),
+                    "version": line.version,
+                })
+            })
+            .collect();
+        lines.push(format!(
+            "{} · {} · {} ({} change{})",
+            proposal.id.as_str(),
+            proposal.who,
+            proposal.label,
+            changes.len(),
+            if changes.len() == 1 { "" } else { "s" }
+        ));
+        items.push(json!({
+            "proposal": proposal.id.as_str(),
+            "who": proposal.who,
+            "at": proposal.at,
+            "label": proposal.label,
+            "changes": changes,
+        }));
+    }
+    let text = format!(
+        "Waiting in Review, oldest first:\n{}{}",
+        lines.join("\n"),
+        page.more(waiting.len(), "proposals")
+    );
+    let mut answer = Answer::data(&text, json!({ "count": waiting.len(), "items": items }));
+    if let Some(next) = page.next(waiting.len()) {
+        answer.json["next_cursor"] = json!(next);
+    }
+    Ok(answer)
+}
+
+fn review_apply(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
+    let ids: Vec<Id> = args["proposals"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Json::as_str)
+        .map(Id::new)
+        .collect();
+    let applied = agent.apply_proposals(&ids)?;
+    let refused: Vec<Json> = applied
+        .refused
+        .iter()
+        .map(|(id, why)| json!({ "proposal": id.as_str(), "status": "failed", "why": why }))
+        .collect();
+    let text = match (applied.applied.len(), applied.refused.first()) {
+        (0, Some((_, why))) => format!("Not applied: {why}"),
+        (done, Some((_, why))) => format!("Applied {done}; {} still waiting: {why}", applied.refused.len()),
+        (done, None) => format!("Applied {done}."),
+    };
+    Ok(Answer::plain(
+        &text,
+        json!({ "changed": {
+            "applied": applied.applied.iter().map(Id::as_str).collect::<Vec<_>>(),
+            "refused": refused,
+            "change": applied.change,
+        } }),
+    ))
+}
+
+fn review_reject(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
+    let id = Id::new(required(args, "proposal")?);
+    agent.reject_proposal(&id)?;
+    Ok(Answer::plain(
+        &format!("Rejected {}.", id.as_str()),
+        json!({ "changed": { "rejected": id.as_str() } }),
+    ))
+}
+
+/// The tools that give the author's text and nothing else, refused
+/// without the content power.
+const ONLY_CONTENT: [&str; 2] = ["brief", "prose"];
+
+/// A tool's answer for an agent without the content power: what storypnt
+/// itself made of the story (ids, kinds, positions, counts, field keys)
+/// and none of the author's own words, not even names or titles, in
+/// the answer or in an error. (AGENT-012, SAFE-013)
+fn without_content(agent: &mut Agent, name: &str, args: &Json) -> Result<Answer, String> {
+    if ONLY_CONTENT.contains(&name) {
+        return Err(format!(
+            "{name} gives the story's text, which needs the content power: the author grants it by starting \
+             this server with --allow-content, and allowing content for the story with storypnt allow"
+        ));
+    }
+    if name == "list" && optional(args, "query")?.is_some() {
+        return Err("query searches the story's text, which needs the content power: list by kind instead".to_string());
+    }
+    let world = agent.world()?;
+    let mut answer = answer(agent, name, args).map_err(|error| redacted(&world, &error))?;
+    // kinds is the shape of the story, given in full. (AGENT-012)
+    if name == "kinds" {
+        return Ok(answer);
+    }
+    if let Some(Json::Array(refused)) = answer.json["changed"].get_mut("refused") {
+        for item in refused.iter_mut() {
+            if let Some(why) = item["why"].as_str() {
+                item["why"] = json!(redacted(&world, why));
+            }
+        }
+    }
+    if let Some(object) = answer.json.as_object_mut() {
+        object.remove("text");
+        object.remove("data_note");
+        if let Some(Json::Array(items)) = object.get_mut("items") {
+            for item in items.iter_mut().filter_map(Json::as_object_mut) {
+                // Why a scene is stale, or was left unwritten, is told in
+                // the story's words; stale_in and unwritten_as say it in
+                // codes.
+                item.remove("stale");
+                item.remove("unwritten");
+                if let Some(Json::String(why)) = item.get("why") {
+                    let why = redacted(&world, why);
+                    item.insert("why".to_string(), json!(why));
+                }
+                // A proposal's words name objects and give values.
+                item.remove("label");
+                if let Some(Json::Array(changes)) = item.get_mut("changes") {
+                    for change in changes.iter_mut().filter_map(Json::as_object_mut) {
+                        for key in ["name", "before", "after", "now"] {
+                            change.remove(key);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    answer.text = answer.json.to_string();
+    Ok(answer)
+}
+
+/// `text` with every name in the story put as its kind and id, for an
+/// agent that may not be told them.
+fn redacted(world: &crate::world::World, text: &str) -> String {
+    let mut named: Vec<(String, String)> = world
+        .all()
+        .iter()
+        .map(|object| {
+            let kind = world.kind_of(&object.id).map_or("object", |kind| kind.key.as_str());
+            (
+                world.name(&object.id).to_string(),
+                format!("{kind} {}", object.id.as_str()),
+            )
+        })
+        .filter(|(name, _)| name.trim().chars().count() > 1)
+        .collect();
+    // The longest first, so a name inside another is not taken out of it.
+    named.sort_by_key(|(name, _)| std::cmp::Reverse(name.len()));
+    let mut text = text.to_string();
+    for (name, instead) in named {
+        text = text.replace(&name, &instead);
+    }
+    text
 }
 
 /// Whether `args` are what the tool's schema allows: no argument it does
@@ -375,7 +612,12 @@ fn outline(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
                 "version": line.version.as_ref().map(|version| version.number),
                 "writer": line.version.as_ref().map(read::writer),
                 "stale": line.stale.first().map(|change| change.summary()),
+                // Why, as codes storypnt has rather than words of the
+                // story's: the brief's sections that changed, and how the
+                // last run of it ended. (AGENT-012)
+                "stale_in": line.stale.iter().map(|change| change.heading).collect::<Vec<_>>(),
                 "unwritten": line.unwritten.as_ref().map(|unwritten| unwritten.described()),
+                "unwritten_as": line.unwritten.as_ref().map(|unwritten| unwritten.word()),
             }))
         })
         .collect();
@@ -456,12 +698,23 @@ fn read_one(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
         }
         None => None,
     };
+    // Each field by its key, and whether it holds anything: what an agent
+    // without the content power is given of an object. (AGENT-012)
+    let fields: Vec<Json> = world.sheet(&object).map_or_else(Vec::new, |sheet| {
+        sheet
+            .rows
+            .iter()
+            .filter(|row| !row.field.hidden)
+            .map(|row| json!({ "field": row.field.key, "set": row.value.is_some() }))
+            .collect()
+    });
     Ok(Answer::data(
         &read::object(&world, &object, at.as_ref()),
         json!({
             "id": object.as_str(),
             "kind": world.kind_of(&object).map(|kind| kind.key.as_str()),
             "at": at.as_ref().map(Id::as_str),
+            "fields": fields,
         }),
     ))
 }
@@ -489,6 +742,8 @@ fn events(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
                 "event": event.as_str(),
                 "position": from + n + 1,
                 "chapter": world.reference(event, "chapter").map(|chapter| chapter.as_str().to_string()),
+                "told_in": world.pointing_at("scene", "tells", event).first().map(|scene| scene.as_str().to_string()),
+                "impacts": world.pointing_at("impact", "event", event).len(),
             })
         })
         .collect();
@@ -715,21 +970,46 @@ fn versions(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
 /// Who wrote the book or a scene. It carries no prose. (SAFE-009, AGENT-013)
 fn authorship(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
     match optional(args, "scene")? {
-        None => Ok(Answer::data(
-            &crate::authorship::report(&agent.authorship()?),
-            json!({}),
-        )),
+        None => {
+            let book = agent.authorship()?;
+            let items: Vec<Json> = book
+                .scenes
+                .iter()
+                .enumerate()
+                .map(|(n, scene)| {
+                    let mut item = scene_shares(scene);
+                    item["position"] = json!(n + 1);
+                    item
+                })
+                .collect();
+            let words: usize = book.scenes.iter().map(|scene| scene.words()).sum();
+            Ok(Answer::data(
+                &crate::authorship::report(&book),
+                json!({ "scenes": book.scenes.len(), "words": words, "items": items }),
+            ))
+        }
         Some(scene) => {
             let world = agent.world()?;
             let target = read::find(&world, scene)?;
             let scene = read::scene_of(&world, &target).unwrap_or(target);
-            let report = agent
+            let found = agent
                 .scene_authorship(&scene)?
-                .map(|found| crate::authorship::scene_report(&found))
                 .ok_or_else(|| format!("{} is not a scene in the book", world.name(&scene)))?;
-            Ok(Answer::data(&report, json!({ "scene": scene.as_str() })))
+            let mut fields = scene_shares(&found);
+            fields["scene"] = json!(scene.as_str());
+            Ok(Answer::data(&crate::authorship::scene_report(&found), fields))
         }
     }
+}
+
+/// A scene's words, by who wrote them, and how many versions it has.
+fn scene_shares(scene: &crate::authorship::Scene) -> Json {
+    let shares: Vec<Json> = scene
+        .shares
+        .iter()
+        .map(|share| json!({ "writer": share.writer.named(), "words": share.words }))
+        .collect();
+    json!({ "words": scene.words(), "versions": scene.versions.len(), "shares": shares })
 }
 
 // ---- asking for changes ----

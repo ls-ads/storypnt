@@ -45,6 +45,34 @@ documentation says where its list is.
 - One entry serves one story. For another book, add another entry under
   another name.
 
+## What you let it do
+
+Started as above, an agent holds no power: it is given what storypnt
+makes of the story (ids, kinds, positions, counts, how many words each
+scene has and who wrote them, which fields are set) and none of your text,
+names and titles included. It can still ask for changes and keep prose,
+which wait in Review. Each power you grant is a flag on the server's
+command line, and you allow it for the story on this machine too:
+
+| Flag | The agent may |
+|---|---|
+| `--allow-content` | Read your text: names, values, briefs and prose. `brief`, `prose`, a `list` search and the prompts that draft or read prose need it. |
+| `--allow-direct` | Have its changes made at once, and apply and reject what waits in Review. |
+| `--allow-spend` `--budget` DOLLARS | Start runs within the budget. No tool starts one yet, so the server refuses this flag rather than start as if it could. |
+
+```sh
+storypnt allow /path/to/book.storypnt content
+claude mcp add storypnt -- storypnt mcp /path/to/book.storypnt --allow-content
+```
+
+`storypnt allow` asks you to type the story's name before it allows
+anything; `storypnt allow STORY` alone shows what is allowed, and
+`--none` takes it all away. A power on the command line that is not
+allowed stops the server, and its message names both. Every tool and
+prompt is listed whatever is granted; a tool called without the power
+it needs is refused, naming the flag. Give an agent this server, not a shell: the
+commands are yours, and hold nothing back.
+
 The server speaks both revisions of the protocol in use: the 2025 ones,
 which begin with `initialize`, and 2026-07-28, which does not. It writes
 nothing but replies to standard output; a note for a person goes to
@@ -136,7 +164,7 @@ between, a dial as a number.
 
 ## What an agent can do
 
-- Read everything you can see in the story, but for the contact block on
+- With `--allow-content`, read everything you can see in the story, but for the contact block on
   the publishing sheet, which holds your address for a manuscript's first
   page. An agent is told the block is there, never what it holds, and a
   search does not find it.
@@ -163,7 +191,9 @@ Prose that reads exactly as the current version keeps nothing new.
 - Set a scene's current version, or a field storypnt keeps itself.
 - Add a second story or publishing sheet: a story has one of each.
 - Unlock anything, undo, trim the history, change kinds or fields, or
-  change whether agents may write directly. It has no way to ask.
+  change what it is allowed. It has no way to ask.
+- Without `--allow-direct`, apply or reject anything in Review. With it,
+  it still cannot make its own version of a scene current over yours.
 
 ## Review
 
@@ -209,7 +239,8 @@ another view undoes changes in order.
 
 ## Let agents write directly
 
-`:direct on` lets agents write to this story directly. Each change is made
+`:direct on` allows agents started with `--allow-direct` to write to this
+story directly; `storypnt allow` STORY `direct` does the same. Each change is made
 at once, as one change in the agent's name, listed in Review as applied,
 and taken back with `u`. Once taken back, it waits in Review like any
 other. `:direct off` makes agents propose again, and `:direct` alone says

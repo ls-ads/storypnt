@@ -6,6 +6,7 @@
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
+use crate::policy::{Power, Powers};
 use crate::tools::Piece;
 
 /// Printed by `--help`, and as the error for arguments storypnt cannot read.
@@ -30,7 +31,11 @@ Usage:
         [--budget-tokens N] [--no-extract] [--no-check] [--new]
                           what run would send, to which model, and at what
                           cost, without starting it
-  storypnt mcp STORY      serve the story to an agent over MCP, on stdio
+  storypnt mcp STORY [--allow-content] [--allow-direct]
+        [--allow-spend --budget DOLLARS]
+                          serve the story to an agent over MCP, on stdio
+  storypnt allow STORY [POWERS|--none]
+                          the powers this machine lets an agent hold here
   storypnt tools          the commands below, which are an agent's tools too
   storypnt outline STORY [--cursor CURSOR] [--limit N]
   storypnt kinds STORY [--kind KIND]
@@ -46,6 +51,9 @@ Usage:
   storypnt check STORY [--scene SCENE]
   storypnt propose STORY CHANGES
   storypnt save-prose STORY SCENE TEXT
+  storypnt review list STORY [--cursor CURSOR] [--limit N]
+  storypnt review apply STORY PROPOSALS...
+  storypnt review reject STORY PROPOSAL
   storypnt --json COMMAND ...
                           the answer an agent is given, for the commands above
   storypnt config [COMMAND]
@@ -57,11 +65,23 @@ A story is one file, by custom ending in .storypnt. storypnt writes each
 change to it at once, so there is nothing to save and nothing to lose by
 quitting. Inside, press ? for the keys.
 
-The commands from outline to save-prose are the tools an agent is given
-over MCP, with the same arguments and the same answers; tools lists them,
-and COMMAND --help says what each does. What propose and save-prose give is
-kept as an agent's work, in the name storypnt cli: it waits in Review as
-an agent's would.
+The commands from outline to review reject are the tools an agent is
+given over MCP, with the same arguments and the same answers; tools lists
+them, and COMMAND --help says what each does. What propose and save-prose
+give is kept as an agent's work, in the name storypnt cli: it waits in
+Review as an agent's would. review apply and review reject decide on what
+waits, as a and x do in the Review view.
+
+mcp gives an agent no power unless it is granted when the server starts,
+and allowed for the story on this machine: --allow-content lets it read
+the story's text (without it, it gets ids, kinds, positions and counts),
+--allow-direct makes its changes at once and lets it apply and reject
+proposals, and --allow-spend lets it start runs within --budget. A power
+granted but not allowed stops the server, naming both. allow shows what
+this machine allows for the story; allow STORY content,direct sets it,
+after the story's name is typed at a terminal, and --none takes every
+power away. Give an agent the MCP server, not a shell: the commands here
+are the author's and hold nothing back.
 
 check prints what it finds and changes nothing; it exits with 1 when it
 finds anything, so a script can stop on it. After that, apart, it prints
@@ -133,7 +153,10 @@ pub enum Command {
     Open(PathBuf),
     /// `mcp STORY`: serve the story to an agent on standard input and
     /// output. (AGENT-001)
-    Mcp(PathBuf),
+    Mcp { story: PathBuf, powers: Powers },
+    /// `allow STORY [POWERS]`: show the powers this machine allows agents
+    /// for the story, or set them, `--none` for none. (AGENT-011)
+    Allow { story: PathBuf, powers: Option<Vec<Power>> },
     /// One of the agent's tools, as a command: `outline`, `read`, `check`,
     /// `authorship` and the rest. (CLI-005)
     Tool(crate::tool_cli::Call),
@@ -203,6 +226,11 @@ pub fn parse(args: &[OsString]) -> Command {
         [flag] if flag == "--help" || flag == "-h" => Command::Help,
         // A command asked for its help, wherever the flag stands. config
         // reads its own, which says more.
+        [group, what, rest @ ..]
+            if is_group_command(group, what) && rest.iter().any(|arg| arg == "--help" || arg == "-h") =>
+        {
+            Command::HelpFor(format!("{} {}", group.to_string_lossy(), what.to_string_lossy()))
+        }
         [word, rest @ ..]
             if word != "config" && is_command(word) && rest.iter().any(|arg| arg == "--help" || arg == "-h") =>
         {
@@ -210,8 +238,17 @@ pub fn parse(args: &[OsString]) -> Command {
         }
         [flag] if flag == "--version" || flag == "-V" => Command::Version,
         [word, target] if word == "new" && !is_flag(target) => Command::New(new_story_path(target)),
-        [word, target] if word == "mcp" && !is_flag(target) => Command::Mcp(PathBuf::from(target)),
+        [word, rest @ ..] if word == "mcp" => {
+            parse_mcp(rest).map_or(Command::Usage, |(story, powers)| Command::Mcp { story, powers })
+        }
+        [word, rest @ ..] if word == "allow" => {
+            parse_allow(rest).map_or(Command::Usage, |(story, powers)| Command::Allow { story, powers })
+        }
         [word] if word == "tools" => Command::Tools,
+        [group, what, rest @ ..] if is_group_command(group, what) => {
+            let command = format!("{} {}", group.to_string_lossy(), what.to_string_lossy());
+            crate::tool_cli::parse(&command, rest).map_or(Command::Usage, Command::Tool)
+        }
         [word, rest @ ..] if crate::tool_cli::is_tool(&word.to_string_lossy()) => {
             crate::tool_cli::parse(&word.to_string_lossy(), rest).map_or(Command::Usage, Command::Tool)
         }
@@ -270,12 +307,20 @@ pub fn help_for(command: &str) -> String {
     help
 }
 
+/// `review list` and the like: a group's word, then one of its tools.
+fn is_group_command(group: &OsStr, what: &OsStr) -> bool {
+    crate::tool_cli::GROUPS.iter().any(|word| group == *word)
+        && crate::tool_cli::is_tool(&format!("{} {}", group.to_string_lossy(), what.to_string_lossy()))
+}
+
 /// A word that names a command, so a story by that name is opened as
 /// `./new`, as the usage says.
 fn is_command(arg: &OsStr) -> bool {
-    ["new", "mcp", "tools", "export", "dump", "load", "config", "run", "plan"]
-        .iter()
-        .any(|word| arg == *word)
+    [
+        "new", "mcp", "allow", "review", "tools", "export", "dump", "load", "config", "run", "plan",
+    ]
+    .iter()
+    .any(|word| arg == *word)
         || crate::tool_cli::is_tool(&arg.to_string_lossy())
 }
 
@@ -357,6 +402,62 @@ fn parse_run(args: &[OsString]) -> Option<Run> {
         }
     }
     story.map(|story| Run { story, ..run })
+}
+
+/// What follows `mcp`: the story, and the powers granted to the agent.
+/// Spending needs its budget, and a budget means nothing without it.
+fn parse_mcp(args: &[OsString]) -> Option<(PathBuf, Powers)> {
+    let mut story = None;
+    let mut powers = Powers::default();
+    let mut spend = false;
+    let mut budget = None;
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        let (flag, given) = flag_and_value(arg);
+        match flag.to_str().unwrap_or_default() {
+            "--allow-content" if given.is_none() && !powers.content => powers.content = true,
+            "--allow-direct" if given.is_none() && !powers.direct => powers.direct = true,
+            "--allow-spend" if given.is_none() && !spend => spend = true,
+            "--budget" if budget.is_none() => {
+                let dollars = given.or_else(|| args.next().cloned())?;
+                let cost = crate::provider::prices::read_dollars(dollars.to_str()?).filter(|cost| *cost > 0)?;
+                budget = Some(i64::try_from(cost).ok()?);
+            }
+            _ if is_flag(arg) || story.is_some() => return None,
+            _ => story = Some(PathBuf::from(arg)),
+        }
+    }
+    if spend != budget.is_some() {
+        return None;
+    }
+    powers.spend = budget;
+    Some((story?, powers))
+}
+
+/// What follows `allow`: the story, then the powers by name, with commas
+/// or spaces between, or `--none`; nothing more to show what is allowed.
+fn parse_allow(args: &[OsString]) -> Option<(PathBuf, Option<Vec<Power>>)> {
+    let (story, rest) = args.split_first()?;
+    if is_flag(story) {
+        return None;
+    }
+    let story = PathBuf::from(story);
+    if rest.is_empty() {
+        return Some((story, None));
+    }
+    if rest.len() == 1 && rest[0] == "--none" {
+        return Some((story, Some(Vec::new())));
+    }
+    let mut powers = Vec::new();
+    for word in rest {
+        for name in word.to_str()?.split(',').filter(|name| !name.is_empty()) {
+            let power = Power::named(name)?;
+            if !powers.contains(&power) {
+                powers.push(power);
+            }
+        }
+    }
+    (!powers.is_empty()).then_some((story, Some(powers)))
 }
 
 /// One path, and `--out` with another, in either order.
@@ -662,17 +763,85 @@ mod tests {
         );
     }
 
+    fn mcp(story: &str, powers: Powers) -> Command {
+        Command::Mcp {
+            story: PathBuf::from(story),
+            powers,
+        }
+    }
+
     #[test]
     fn mcp_serves_a_story_as_it_is_named() {
         assert_eq!(
             parsed(&["mcp", "mybook.storypnt"]),
-            Command::Mcp(PathBuf::from("mybook.storypnt"))
+            mcp("mybook.storypnt", Powers::default())
         );
         // No ending is added: it serves a story, it does not make one.
-        assert_eq!(parsed(&["mcp", "mybook"]), Command::Mcp(PathBuf::from("mybook")));
+        assert_eq!(parsed(&["mcp", "mybook"]), mcp("mybook", Powers::default()));
         assert_eq!(parsed(&["./mcp"]), Command::Open(PathBuf::from("./mcp")));
         assert_eq!(parsed(&["mcp"]), Command::Usage);
         assert_eq!(parsed(&["mcp", "--stdio"]), Command::Usage);
+    }
+
+    /// Powers are granted by name when the server starts, and spending
+    /// only with a budget. (AGENT-011)
+    #[test]
+    fn mcp_takes_the_powers_it_is_granted() {
+        let granted = parsed(&["mcp", "--allow-content", "tides", "--allow-direct"]);
+        let both = Powers {
+            content: true,
+            direct: true,
+            ..Powers::default()
+        };
+        assert_eq!(granted, mcp("tides", both));
+        let spending = parsed(&["mcp", "tides", "--allow-spend", "--budget", "2.50"]);
+        assert_eq!(
+            spending,
+            mcp(
+                "tides",
+                Powers {
+                    spend: Some(2_500_000),
+                    ..Powers::default()
+                }
+            )
+        );
+        for wrong in [
+            &["mcp", "tides", "--allow-spend"][..],
+            &["mcp", "tides", "--budget", "5"],
+            &["mcp", "tides", "--allow-content", "--allow-content"],
+            &["mcp", "tides", "--allow-everything"],
+            &["mcp", "tides", "--allow-content=yes"],
+        ] {
+            assert_eq!(parsed(wrong), Command::Usage, "{wrong:?}");
+        }
+    }
+
+    #[test]
+    fn allow_shows_or_sets_a_storys_powers() {
+        let story = PathBuf::from("tides");
+        assert_eq!(
+            parsed(&["allow", "tides"]),
+            Command::Allow {
+                story: story.clone(),
+                powers: None
+            }
+        );
+        assert_eq!(
+            parsed(&["allow", "tides", "content,direct", "content"]),
+            Command::Allow {
+                story: story.clone(),
+                powers: Some(vec![Power::Content, Power::Direct])
+            }
+        );
+        assert_eq!(
+            parsed(&["allow", "tides", "--none"]),
+            Command::Allow {
+                story,
+                powers: Some(Vec::new())
+            }
+        );
+        assert_eq!(parsed(&["allow", "tides", "write"]), Command::Usage);
+        assert_eq!(parsed(&["allow"]), Command::Usage);
     }
 
     #[test]

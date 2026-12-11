@@ -96,7 +96,7 @@ impl Session {
     /// What this machine remembers about letting agents write directly,
     /// kept in the test's folder so no test touches the real one.
     fn trust(folder: &Folder) -> Trust {
-        Trust::at(folder.file("state").join("direct"))
+        Trust::at(folder.file("state"))
     }
 
     /// Where this machine remembers each story's working copy, kept in the
@@ -108,7 +108,12 @@ impl Session {
     /// An agent called `name` on a connection of its own to the story, as
     /// `storypnt mcp` has.
     fn agent(&self, name: &str) -> Agent {
-        let mut agent = Agent::open(&self.path, Session::trust(&self.folder)).unwrap();
+        let mut agent = Agent::open(
+            &self.path,
+            Session::trust(&self.folder),
+            storypnt::policy::Powers::person(),
+        )
+        .unwrap();
         agent.call(name);
         agent
     }
@@ -1533,7 +1538,7 @@ fn direct_on_lets_agents_write_at_once_on_this_machine_and_off_stops_them() {
     session.keys(":direct on\n");
     assert_eq!(
         session.status(),
-        "agents now write to this story directly, on this machine: each change is made at once, listed in Review, and taken back with u"
+        "agents started with --allow-direct now write to this story directly, on this machine: each change is made at once, listed in Review, and taken back with u"
     );
 
     let mut agent = session.agent("claude-code");

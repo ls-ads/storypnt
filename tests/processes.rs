@@ -83,6 +83,7 @@ fn agent(story: &Path, state: &Path, n: usize) -> Agent {
     let mut child = Command::new(env!("CARGO_BIN_EXE_storypnt"))
         .arg("mcp")
         .arg(story)
+        .arg("--allow-direct")
         .env(STATE, state)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -138,9 +139,7 @@ fn an_author_and_three_agents_writing_one_story_at_once_lose_nothing() {
     // Agents write to this story directly, so each call of theirs changes
     // the story itself rather than waiting in Review.
     let key = StoryKey::of(&author, &path).unwrap();
-    Trust::at(state.join("storypnt").join("direct"))
-        .set_direct(&key, true)
-        .unwrap();
+    Trust::at(state.join("storypnt")).set_direct(&key, true).unwrap();
 
     let mut agents: Vec<Agent> = (0..AGENTS).map(|n| agent(&path, &state, n)).collect();
     // The author works meanwhile, from the moment the first agent has

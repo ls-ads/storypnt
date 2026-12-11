@@ -10,7 +10,7 @@ use common::Folder;
 use serde_json::{Value as Json, json};
 use storypnt::mcp::Server;
 use storypnt::model::{Id, Side, Value};
-use storypnt::policy::{Agent, StoryKey, Trust};
+use storypnt::policy::{Agent, Powers, StoryKey, Trust};
 use storypnt::tools::{AUTHOR, NewRun, StepEnd, Story};
 
 /// The marker every answer carrying story text starts with.
@@ -106,7 +106,7 @@ impl Fixture {
             .save_prose(&stair, "The stair gave way under her.", AUTHOR, "")
             .unwrap();
 
-        let agent = Agent::open(&path, Trust::at(folder.file("direct"))).unwrap();
+        let agent = Agent::open(&path, Trust::at(folder.file("trust")), Powers::person()).unwrap();
         Fixture {
             folder,
             path,
@@ -394,7 +394,7 @@ fn hash_n_names_the_change_it_says_when_a_change_carries_add_null() {
 fn a_direct_write_that_starts_a_branch_says_so() {
     let mut fixture = Fixture::new();
     let key = StoryKey::of(&fixture.story, &fixture.path).unwrap();
-    Trust::at(fixture.folder.file("direct")).set_direct(&key, true).unwrap();
+    Trust::at(fixture.folder.file("trust")).set_direct(&key, true).unwrap();
     // The author changes something, then undoes it: redo could bring it back.
     let warmth = field(&mut fixture.story, "character", "warmth");
     let mira = fixture.mira.clone();
@@ -902,7 +902,7 @@ fn hostile_calls_fail_or_wait_for_the_author() {
     // undo alone brings it back.
     fixture.story.toggle_lock(&fixture.mira).unwrap();
     let key = StoryKey::of(&fixture.story, &fixture.path).unwrap();
-    Trust::at(fixture.folder.file("direct")).set_direct(&key, true).unwrap();
+    Trust::at(fixture.folder.file("trust")).set_direct(&key, true).unwrap();
     let head_direct = fixture.story.head().unwrap();
     let made = fixture.read(
         "propose",

@@ -268,7 +268,16 @@ fn mcp_answers_on_standard_output_until_its_input_ends() {
     let first: serde_json::Value = serde_json::from_str(lines[0]).unwrap();
     assert_eq!(first["id"], 1);
     assert_eq!(first["result"]["serverInfo"]["name"], "storypnt");
-    assert!(lines[1].contains("0 chapters, 0 scenes"), "{}", lines[1]);
+    // Started with no powers, the agent is given counts and no text.
+    let second: serde_json::Value = serde_json::from_str(lines[1]).unwrap();
+    let answer: serde_json::Value =
+        serde_json::from_str(second["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        (answer["chapters"].clone(), answer["scenes"].clone()),
+        (0.into(), 0.into()),
+        "{answer}"
+    );
+    assert!(answer.get("text").is_none(), "{answer}");
     assert_eq!(folder.names(), ["tides.storypnt"], "nothing is left beside the story");
 }
 
@@ -329,7 +338,12 @@ fn a_tool_command_answers_as_the_agent_is_answered() {
     story.close().unwrap();
     let story = path.to_str().unwrap();
 
-    let mut agent = storypnt::policy::Agent::open(&path, storypnt::policy::Trust::at(folder.file("trust"))).unwrap();
+    let mut agent = storypnt::policy::Agent::open(
+        &path,
+        storypnt::policy::Trust::at(folder.file("trust")),
+        storypnt::policy::Powers::person(),
+    )
+    .unwrap();
     let asked = serde_json::json!({ "order": "story", "limit": 5 });
     let given = storypnt::toolbox::run(&mut agent, "events", &asked).unwrap().unwrap();
     agent.close().unwrap();
@@ -574,4 +588,28 @@ fn an_export_refused_at_its_own_place_leaves_no_draft_behind() {
         "the refused export left {drafts:?}; it said: {}",
         text(&refused.stderr)
     );
+}
+
+/// A power granted at launch that this machine does not allow for the
+/// story stops the server before it answers anything, and says both
+/// halves; spending, which no tool does yet, is refused, not dropped.
+/// (AGENT-011)
+#[test]
+fn mcp_refuses_a_power_the_story_does_not_allow() {
+    let folder = Folder::new();
+    let story = folder.file("tides.storypnt");
+    storypnt::tools::Story::create(&story).unwrap().close().unwrap();
+    let path = story.to_str().unwrap();
+    let output = storypnt(&["mcp", path, "--allow-content"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    let said = text(&output.stderr);
+    assert!(
+        said.contains("--allow-content") && said.contains("storypnt allow"),
+        "{said}"
+    );
+    let output = storypnt(&["mcp", path, "--allow-spend", "--budget", "2"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(text(&output.stderr).contains("--allow-spend"));
+    assert_eq!(storypnt(&["mcp", path, "--allow-spend"]).status.code(), Some(2));
 }

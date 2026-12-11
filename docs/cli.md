@@ -19,7 +19,8 @@ storypnt load TEXT [--out STORY]
 storypnt run STORY [WHAT] [--model NAME] [--budget DOLLARS] [--budget-tokens N]
              [--no-extract] [--no-check] [--yes] [--new]
 storypnt plan STORY [WHAT] [the flags of run but --yes]
-storypnt mcp STORY
+storypnt mcp STORY [--allow-content] [--allow-direct] [--allow-spend --budget DOLLARS]
+storypnt allow STORY [POWERS | --none]
 storypnt tools
 storypnt outline STORY [--cursor CURSOR] [--limit N]
 storypnt kinds STORY [--kind KIND]
@@ -31,6 +32,9 @@ storypnt prose STORY [--chapter CHAPTER] [--cursor CURSOR] [--limit N] [--scene 
 storypnt versions STORY SCENE
 storypnt propose STORY CHANGES
 storypnt save-prose STORY SCENE TEXT
+storypnt review list STORY [--cursor CURSOR] [--limit N]
+storypnt review apply STORY PROPOSALS...
+storypnt review reject STORY PROPOSAL
 storypnt --json TOOL STORY [ARGUMENTS]
 storypnt config [COMMAND] [ARGUMENTS]
 storypnt --help
@@ -69,7 +73,7 @@ calls the model.
 | `storypnt new` STORY | Make a new, empty story file. |
 | `storypnt check` STORY | Check the plan and the drafts against the story, and print what it finds. |
 | `storypnt authorship` STORY | Print who wrote the book, or one scene: you, a model or an agent. |
-| `storypnt tools` | List the commands that are an agent's tools too, from `outline` to `save-prose`. |
+| `storypnt tools` | List the commands that are an agent's tools too, from `outline` to `review reject`. |
 | `storypnt export` STORY | Write the book as Markdown, chapters, text, HTML, an ebook or a manuscript. |
 | `storypnt dump` STORY | Write the whole story as one text file, for git. |
 | `storypnt load` TEXT | Make a new story file from what `storypnt dump` wrote. |
@@ -255,11 +259,37 @@ storypnt plan tides.storypnt stale --budget 5
 ## storypnt mcp
 
 `storypnt mcp` STORY serves the story to an AI agent over the Model Context
-Protocol, on standard input and output. An agent reads the story and
-proposes changes, which wait in Review for you to apply, unless you let
-agents write to this story directly with `:direct` on in the terminal view.
-An agent never replaces prose you wrote: its version waits beside yours.
+Protocol, on standard input and output. An agent proposes changes, which
+wait in Review for you to apply. It holds no power unless you grant it
+when the server starts and allow it for the story on this machine:
+
+| Flag | The agent may |
+|---|---|
+| `--allow-content` | Read the story's text: names, titles, values, briefs and prose. Without it, it gets ids, kinds, positions, counts and field keys, and `brief` and `prose` are refused. |
+| `--allow-direct` | Have its changes made at once, and apply and reject proposals. |
+| `--allow-spend` `--budget` DOLLARS | Start runs within the budget. No tool starts one yet, so the server refuses this flag rather than start as if it could. |
+
+A power granted but not allowed stops the server, and the message names
+both halves. An agent never replaces prose you wrote, whatever it holds:
+its version waits beside yours. Give an agent the MCP server, not a
+shell: the commands are yours and hold nothing back.
 [agents.md](agents.md) says how to connect one.
+
+## storypnt allow
+
+`storypnt allow` STORY shows the powers this machine lets an agent hold
+for the story. `storypnt allow` STORY POWERS sets them: `content`,
+`direct` and `spend`, separated by commas or spaces, replacing what was
+allowed. Before it allows a power, storypnt has you type the story's
+name at a terminal; `--none` takes every power away and asks nothing. The
+allowances live in storypnt's own folder, never in the story, so a story
+someone sends you allows nothing. `:direct` in the terminal view sets the
+same allowance for `direct`.
+
+```sh
+storypnt allow tides.storypnt content,direct
+storypnt mcp tides.storypnt --allow-content
+```
 
 ## The agent's tools as commands
 
@@ -282,6 +312,9 @@ for `_`.
 | `storypnt versions` STORY SCENE | A scene's prose versions, with their writers and words. |
 | `storypnt propose` STORY CHANGES | Ask for changes, as JSON: `'[{"add": "character", "name": "Oren"}]'`. |
 | `storypnt save-prose` STORY SCENE TEXT | Keep prose for a scene as a new version; TEXT as `-` reads standard input. |
+| `storypnt review list` STORY | The proposals waiting in Review, with who asked and each change. |
+| `storypnt review apply` STORY PROPOSALS... | Apply waiting proposals, all from one proposer, as one change. |
+| `storypnt review reject` STORY PROPOSAL | Turn a waiting proposal down. |
 
 With `--json`, anywhere on the line, a command prints the answer exactly
 as an agent is sent it: one JSON object on one line, and nothing else.

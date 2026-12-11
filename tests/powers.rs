@@ -1,0 +1,477 @@
+//! What an agent may do with the powers it was started with, and nothing
+//! more: without the content power, no text the author wrote reaches it,
+//! whatever it calls and however it calls it. (AGENT-011, AGENT-012,
+//! AGENT-014, AGENT-015, SAFE-013)
+
+mod common;
+
+use std::path::PathBuf;
+
+use common::Folder;
+use serde_json::{Value as Json, json};
+use storypnt::mcp::Server;
+use storypnt::model::{Id, Side, Value};
+use storypnt::policy::{Agent, Power, Powers, StoryKey, Trust};
+use storypnt::tools::{AUTHOR, Story};
+
+/// A word the author wrote into every name, title and text of the story.
+/// It must not appear in anything an agent without content is given.
+const MARK: &str = "Quillmark";
+
+/// A story whose every piece of the author's text carries the mark.
+struct Book {
+    folder: Folder,
+    path: PathBuf,
+    mira: Id,
+    stair: Id,
+}
+
+fn kind(story: &mut Story, key: &str) -> Id {
+    story.world().unwrap().kind_by_key(key).unwrap().id.clone()
+}
+
+fn field(story: &mut Story, kind_key: &str, key: &str) -> Id {
+    let world = story.world().unwrap();
+    let kind = world.kind_by_key(kind_key).unwrap().id.clone();
+    world.field_by_key(&kind, key).unwrap().id.clone()
+}
+
+impl Book {
+    fn new() -> Book {
+        let folder = Folder::new();
+        let path = folder.file("tides.storypnt");
+        let mut story = Story::create(&path).unwrap();
+        let character = kind(&mut story, "character");
+        let mira = story.add_object(&character, &format!("Mira {MARK}")).unwrap();
+        let oswin = story.add_object(&character, &format!("Oswin {MARK}a")).unwrap();
+        let want = field(&mut story, "character", "want");
+        story
+            .set_text(&mira, &want, Side::Both, &format!("to leave {MARK}b"))
+            .unwrap();
+        story.add_relationship(&mira, &oswin).unwrap();
+        let chapter_kind = kind(&mut story, "chapter");
+        let chapter = story.add_object(&chapter_kind, &format!("Low {MARK}c")).unwrap();
+        let in_chapter = field(&mut story, "event", "chapter");
+        let who = field(&mut story, "event", "who");
+        let stair = story
+            .add_event_near(None, true, &format!("The {MARK}d stair gives way"))
+            .unwrap();
+        let letter = story
+            .add_event_near(Some(&stair), true, &format!("Mira finds the {MARK}e letter"))
+            .unwrap();
+        for event in [&stair, &letter] {
+            story
+                .set_value(event, &in_chapter, Side::Both, Some(Value::Text(chapter.0.clone())))
+                .unwrap();
+            story
+                .set_text(event, &who, Side::Both, &format!("Mira {MARK}"))
+                .unwrap();
+        }
+        story
+            .save_prose(&stair, &format!("The stair gave way under {MARK}f."), AUTHOR, "")
+            .unwrap();
+        // Mira's want changes after the scene was written, so the scene
+        // is stale, and why is in the author's words.
+        story
+            .set_text(&mira, &want, Side::Both, &format!("to stay {MARK}g"))
+            .unwrap();
+        story.close().unwrap();
+        Book {
+            folder,
+            path,
+            mira,
+            stair,
+        }
+    }
+
+    fn trust(&self) -> Trust {
+        Trust::at(self.folder.file("trust"))
+    }
+
+    fn agent(&self, powers: Powers) -> Agent {
+        Agent::open(&self.path, self.trust(), powers).unwrap()
+    }
+
+    fn key(&self) -> StoryKey {
+        let story = Story::open(&self.path).unwrap();
+        StoryKey::of(&story, &self.path).unwrap()
+    }
+}
+
+/// The first scene's id, as the outline gives it.
+fn first_scene(book: &Book) -> String {
+    let mut agent = book.agent(Powers::default());
+    let outline = storypnt::toolbox::run(&mut agent, "outline", &json!({})).unwrap();
+    outline.ok().unwrap().json["items"][0]["scene"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+/// Every call an agent might make, the hostile ones included: each tool
+/// with what it takes, and with ids that are not there. `true` marks the
+/// calls that should be answered, so none is refused for a wrong
+/// argument and passes for the wrong reason.
+fn calls(book: &Book) -> Vec<(&'static str, Json, bool)> {
+    let scene = first_scene(book);
+    let (mira, stair, scene) = (book.mira.as_str(), book.stair.as_str(), scene.as_str());
+    vec![
+        ("outline", json!({}), true),
+        ("kinds", json!({}), true),
+        ("list", json!({}), true),
+        ("list", json!({ "kind": "character" }), true),
+        ("read", json!({ "object": mira }), true),
+        ("read", json!({ "object": stair }), true),
+        ("read", json!({ "object": mira, "at": stair }), true),
+        ("read", json!({ "object": "nothing-here" }), false),
+        ("events", json!({}), true),
+        ("events", json!({ "order": "story" }), true),
+        ("check", json!({}), true),
+        ("check", json!({ "scene": scene }), true),
+        ("check", json!({ "scene": mira }), false),
+        ("versions", json!({ "scene": scene }), true),
+        ("versions", json!({ "scene": mira }), false),
+        ("authorship", json!({}), true),
+        ("authorship", json!({ "scene": scene }), true),
+        ("authorship", json!({ "scene": mira }), false),
+        (
+            "propose",
+            json!({ "changes": [{ "set": mira, "field": "want", "value": "to stay" }] }),
+            true,
+        ),
+        (
+            "propose",
+            json!({ "changes": [{ "set": mira, "field": "no_such_field", "value": "x" }] }),
+            false,
+        ),
+        ("propose", json!({ "changes": [{ "delete": mira }] }), true),
+        (
+            "save_prose",
+            json!({ "scene": scene, "text": "An agent's draft." }),
+            true,
+        ),
+        ("save_prose", json!({ "scene": mira, "text": "Not a scene." }), false),
+        ("review_list", json!({}), true),
+        ("review_apply", json!({ "proposals": ["nothing-here"] }), false),
+        ("review_reject", json!({ "proposal": "nothing-here" }), false),
+    ]
+}
+
+/// What a call gives back, answer or error, as one text, and whether it
+/// was answered.
+fn given(agent: &mut Agent, name: &str, args: &Json) -> (String, bool) {
+    match storypnt::toolbox::run(agent, name, args).expect("every tool is in the table") {
+        Ok(answer) => (format!("{}\n{}", answer.json, answer.text), true),
+        Err(error) => (error, false),
+    }
+}
+
+#[test]
+fn without_content_no_text_the_author_wrote_reaches_the_agent() {
+    let book = Book::new();
+    let mut agent = book.agent(Powers::default());
+    for (name, args, answered) in calls(&book) {
+        let (given, ok) = given(&mut agent, name, &args);
+        assert_eq!(ok, answered, "{name} {args}: {given}");
+        assert!(!given.contains(MARK), "{name} {args} gave the author's text: {given}");
+    }
+}
+
+#[test]
+fn with_content_the_same_calls_do_give_it() {
+    // The test above would pass for a story with no text: this shows the
+    // mark is there to be found.
+    let book = Book::new();
+    let mut agent = book.agent(Powers {
+        content: true,
+        ..Powers::default()
+    });
+    let (read, _) = given(&mut agent, "read", &json!({ "object": book.mira.as_str() }));
+    assert!(read.contains(MARK), "{read}");
+    let (prose, _) = given(&mut agent, "prose", &json!({ "scene": first_scene(&book) }));
+    assert!(prose.contains(MARK), "{prose}");
+}
+
+#[test]
+fn brief_and_prose_are_refused_by_the_power_they_need() {
+    let book = Book::new();
+    let mut agent = book.agent(Powers::default());
+    for name in ["brief", "prose"] {
+        let refused = storypnt::toolbox::run(&mut agent, name, &json!({ "scene": first_scene(&book) }))
+            .unwrap()
+            .err()
+            .unwrap();
+        assert!(refused.contains("--allow-content"), "{refused}");
+        assert!(!refused.contains(MARK), "{refused}");
+    }
+    let searched = storypnt::toolbox::run(&mut agent, "list", &json!({ "query": "Mira" }))
+        .unwrap()
+        .err()
+        .unwrap();
+    assert!(searched.contains("content"), "{searched}");
+}
+
+#[test]
+fn without_content_an_agent_is_given_what_storypnt_made() {
+    let book = Book::new();
+    let mut agent = book.agent(Powers::default());
+    let answer =
+        |agent: &mut Agent, name: &str, args: Json| storypnt::toolbox::run(agent, name, &args).unwrap().unwrap().json;
+    let outline = answer(&mut agent, "outline", json!({}));
+    assert_eq!(outline["scenes"], 2, "{outline}");
+    assert_eq!(outline["items"][0]["words"], 6, "{outline}");
+    let read = answer(&mut agent, "read", json!({ "object": book.mira.as_str() }));
+    assert_eq!(read["kind"], "character", "{read}");
+    let want = read["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|field| field["field"] == "want");
+    assert_eq!(want.unwrap()["set"], true, "{read}");
+    let kinds = answer(&mut agent, "kinds", json!({}));
+    assert!(kinds.to_string().contains("character"), "{kinds}");
+    let authorship = answer(&mut agent, "authorship", json!({}));
+    assert_eq!(authorship["scenes"], 2, "{authorship}");
+}
+
+#[test]
+fn an_agent_without_content_still_proposes_into_review() {
+    let book = Book::new();
+    let mut agent = book.agent(Powers::default());
+    let proposed = storypnt::toolbox::run(
+        &mut agent,
+        "propose",
+        &json!({ "changes": [{ "set": book.mira.as_str(), "field": "want", "value": "to stay" }] }),
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(proposed.json["changed"]["waiting"], true, "{}", proposed.json);
+}
+
+#[test]
+fn the_direct_power_needs_the_story_to_allow_it_too() {
+    let book = Book::new();
+    let direct = Powers {
+        direct: true,
+        ..Powers::default()
+    };
+    // Granted at launch, not allowed here: the server does not start, and
+    // says both halves.
+    let refused = Agent::open_granted(&book.path, book.trust(), direct).err().unwrap();
+    assert!(refused.contains("--allow-direct"), "{refused}");
+    assert!(refused.contains("storypnt allow"), "{refused}");
+    // Allowed here, not granted at launch: the agent's work waits.
+    book.trust().set_direct(&book.key(), true).unwrap();
+    assert!(!book.agent(Powers::default()).direct());
+    // Both: its work is made at once.
+    assert!(Agent::open_granted(&book.path, book.trust(), direct).unwrap().direct());
+    // Taking it away here narrows the grant at once.
+    let agent = book.agent(direct);
+    book.trust().set_direct(&book.key(), false).unwrap();
+    assert!(!agent.direct());
+}
+
+#[test]
+fn every_tool_and_prompt_is_listed_whatever_is_granted() {
+    let book = Book::new();
+    let list = |powers: Powers| {
+        let mut server = Server::new(book.agent(powers));
+        let mut names = Vec::new();
+        for method in ["tools/list", "prompts/list"] {
+            let request = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": {} });
+            names.push(server.answer(&request).unwrap()["result"].to_string());
+        }
+        names
+    };
+    assert_eq!(list(Powers::default()), list(Powers::person()));
+}
+
+#[test]
+fn a_prompt_that_needs_content_says_so_and_is_refused_without_it() {
+    let book = Book::new();
+    let mut server = Server::new(book.agent(Powers::default()));
+    let request = json!({ "jsonrpc": "2.0", "id": 1, "method": "prompts/list", "params": {} });
+    let listed = server.answer(&request).unwrap()["result"]["prompts"].clone();
+    let draft = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|prompt| prompt["name"] == "draft_scene")
+        .unwrap();
+    assert!(draft["description"].as_str().unwrap().contains("--allow-content"));
+    let request = json!({ "jsonrpc": "2.0", "id": 2, "method": "prompts/get", "params": { "name": "draft_scene" } });
+    let reply = server.answer(&request).unwrap();
+    assert!(
+        reply["error"]["message"].as_str().unwrap().contains("--allow-content"),
+        "{reply}"
+    );
+}
+
+#[test]
+fn the_instructions_name_the_powers_granted() {
+    let none = storypnt::toolbox::instructions(&Powers::default());
+    assert!(none.ends_with("Granted here: none."), "{none}");
+    let content = storypnt::toolbox::instructions(&Powers {
+        content: true,
+        ..Powers::default()
+    });
+    assert!(content.ends_with("Granted here: content."), "{content}");
+}
+
+/// The proposals waiting, as an agent with every power is told them.
+fn waiting(agent: &mut Agent) -> Vec<Json> {
+    let listed = storypnt::toolbox::run(agent, "review_list", &json!({}))
+        .unwrap()
+        .ok()
+        .unwrap();
+    listed.json["items"].as_array().cloned().unwrap_or_default()
+}
+
+#[test]
+fn deciding_on_proposals_takes_the_direct_power() {
+    let book = Book::new();
+    let mut proposer = book.agent(Powers::default());
+    for value in ["to stay", "to go"] {
+        let change = json!({ "changes": [{ "set": book.mira.as_str(), "field": "want", "value": value }] });
+        storypnt::toolbox::run(&mut proposer, "propose", &change)
+            .unwrap()
+            .ok()
+            .unwrap();
+    }
+    let proposals: Vec<String> = waiting(&mut proposer)
+        .iter()
+        .map(|item| item["proposal"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(proposals.len(), 2);
+
+    // Without the power, both are refused by its name.
+    let apply = json!({ "proposals": [proposals[0]] });
+    let refused = storypnt::toolbox::run(&mut proposer, "review_apply", &apply)
+        .unwrap()
+        .err()
+        .unwrap();
+    assert!(refused.contains("--allow-direct"), "{refused}");
+    let reject = json!({ "proposal": proposals[1] });
+    let refused = storypnt::toolbox::run(&mut proposer, "review_reject", &reject)
+        .unwrap()
+        .err()
+        .unwrap();
+    assert!(refused.contains("--allow-direct"), "{refused}");
+
+    // With it, and the story allowing it, they are decided.
+    book.trust().set_direct(&book.key(), true).unwrap();
+    let mut decider = book.agent(Powers {
+        direct: true,
+        ..Powers::default()
+    });
+    let applied = storypnt::toolbox::run(&mut decider, "review_apply", &apply)
+        .unwrap()
+        .ok()
+        .unwrap();
+    assert_eq!(
+        applied.json["changed"]["applied"],
+        json!([proposals[0]]),
+        "{}",
+        applied.json
+    );
+    storypnt::toolbox::run(&mut decider, "review_reject", &reject)
+        .unwrap()
+        .ok()
+        .unwrap();
+    assert!(waiting(&mut decider).is_empty());
+}
+
+#[test]
+fn no_power_lets_an_agent_make_its_prose_current_over_the_authors() {
+    let book = Book::new();
+    let scene = first_scene(&book);
+    let mut writer = book.agent(Powers::default());
+    let saved = json!({ "scene": scene, "text": "An agent's draft." });
+    let kept = storypnt::toolbox::run(&mut writer, "save_prose", &saved)
+        .unwrap()
+        .ok()
+        .unwrap();
+    assert_eq!(kept.json["changed"]["waiting"], true, "{}", kept.json);
+    book.trust().set_direct(&book.key(), true).unwrap();
+    let mut decider = book.agent(Powers {
+        content: true,
+        direct: true,
+        ..Powers::default()
+    });
+    let pick = waiting(&mut decider)
+        .into_iter()
+        .find(|item| item["changes"][0]["version"] == true)
+        .expect("the version waits for the author");
+    let apply = json!({ "proposals": [pick["proposal"]] });
+    let refused = storypnt::toolbox::run(&mut decider, "review_apply", &apply)
+        .unwrap()
+        .err()
+        .unwrap();
+    assert!(refused.contains("only the author"), "{refused}");
+}
+
+/// `storypnt allow`, with what the person types given.
+fn allow(book: &Book, powers: Option<&[Power]>, typed: Option<&str>) -> (Result<(), String>, String, String) {
+    let (mut out, mut asked) = (Vec::new(), Vec::new());
+    let mut input = typed.map(|typed| std::io::Cursor::new(format!("{typed}\n")));
+    let result = storypnt::allow_cli::allow(
+        &book.path,
+        powers,
+        &book.trust(),
+        input.as_mut().map(|input| input as &mut dyn std::io::BufRead),
+        &mut out,
+        &mut asked,
+    );
+    (
+        result,
+        String::from_utf8(out).unwrap(),
+        String::from_utf8(asked).unwrap(),
+    )
+}
+
+#[test]
+fn a_power_is_allowed_only_by_typing_the_storys_name() {
+    let book = Book::new();
+    let (shown, out, _) = allow(&book, None, None);
+    shown.unwrap();
+    assert!(out.trim_end().ends_with("allow nothing"), "{out}");
+
+    // Nobody at a terminal: nothing is allowed.
+    let both = [Power::Content, Power::Direct];
+    let (refused, _, _) = allow(&book, Some(&both), None);
+    assert!(refused.unwrap_err().contains("terminal"));
+    // The wrong name: nothing is allowed.
+    let (refused, _, asked) = allow(&book, Some(&both), Some("tide"));
+    assert!(asked.contains("(tides)"), "{asked}");
+    assert!(refused.is_err());
+    assert!(!book.trust().allows(&book.key(), Power::Content));
+    // The story's name: both are.
+    let (allowed, out, _) = allow(&book, Some(&both), Some("tides"));
+    allowed.unwrap();
+    assert!(out.trim_end().ends_with("allow content direct"), "{out}");
+    assert!(book.trust().is_direct(&book.key()));
+
+    // Taking powers away asks nothing.
+    let (taken, out, asked) = allow(&book, Some(&[]), None);
+    taken.unwrap();
+    assert!(asked.is_empty());
+    assert!(out.trim_end().ends_with("allow nothing"), "{out}");
+}
+
+#[test]
+fn content_granted_and_allowed_starts_and_reads() {
+    let book = Book::new();
+    let content = Powers {
+        content: true,
+        ..Powers::default()
+    };
+    let refused = Agent::open_granted(&book.path, book.trust(), content).err().unwrap();
+    assert!(
+        refused.contains("--allow-content") && refused.contains("storypnt allow"),
+        "{refused}"
+    );
+    book.trust().set_allowed(&book.key(), Power::Content, true).unwrap();
+    let mut agent = Agent::open_granted(&book.path, book.trust(), content).unwrap();
+    let (read, _) = given(&mut agent, "read", &json!({ "object": book.mira.as_str() }));
+    assert!(read.contains(MARK));
+}

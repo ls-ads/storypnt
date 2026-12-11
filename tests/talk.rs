@@ -67,7 +67,7 @@ impl Setting {
             run,
             model: self.model.clone(),
             // Kept in the test's folder, so no test reads this machine's own.
-            trust: Trust::at(self.folder.file("state").join("direct")),
+            trust: Trust::at(self.folder.file("state")),
             words: words.to_string(),
             stop: Stop::new(),
         }

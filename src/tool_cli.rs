@@ -13,7 +13,7 @@ use std::path::PathBuf;
 
 use serde_json::{Map, Value as Json};
 
-use crate::policy::{Agent, Trust};
+use crate::policy::{Agent, Powers, Trust};
 use crate::toolbox;
 
 /// A tool asked for on the command line.
@@ -28,9 +28,17 @@ pub struct Call {
     pub json: bool,
 }
 
-/// The command for a tool: its name with `-` for `_`.
+/// Tools in a group, named `GROUP_WHAT`, are the command `GROUP WHAT`:
+/// `review_list` is `storypnt review list`. (CLI-011)
+pub const GROUPS: [&str; 1] = ["review"];
+
+/// The command for a tool: its name with `-` for `_`, or a space after
+/// its group.
 pub fn command_of(tool: &str) -> String {
-    tool.replace('_', "-")
+    match tool.split_once('_') {
+        Some((group, what)) if GROUPS.contains(&group) => format!("{group} {}", what.replace('_', "-")),
+        _ => tool.replace('_', "-"),
+    }
 }
 
 /// The tool a command names, if it names one.
@@ -38,7 +46,11 @@ fn tool_of(command: &str) -> Option<Json> {
     if command.contains('_') {
         return None;
     }
-    let name = command.replace('-', "_");
+    let name = match command.split_once(' ') {
+        Some((group, what)) if GROUPS.contains(&group) => format!("{group}_{}", what.replace('-', "_")),
+        Some(_) => return None,
+        None => command.replace('-', "_"),
+    };
     toolbox::manifest()
         .into_iter()
         .find(|tool| tool["name"] == name.as_str())
@@ -89,6 +101,9 @@ pub fn usage_line(command: &str) -> Option<String> {
     for name in &required {
         line.push(' ');
         line.push_str(&name.to_uppercase());
+        if is_list(&properties[name]) {
+            line.push_str("...");
+        }
     }
     for (name, property) in &properties {
         if required.contains(name) {
@@ -128,6 +143,8 @@ pub fn parse(command: &str, args: &[OsString]) -> Option<Call> {
     let mut story: Option<PathBuf> = None;
     let mut given = Map::new();
     let mut positional = required.iter();
+    // A list of words takes every word after it.
+    let mut list: Option<String> = None;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         if story.is_none() && !arg.to_string_lossy().starts_with('-') {
@@ -162,7 +179,19 @@ pub fn parse(command: &str, args: &[OsString]) -> Option<Call> {
             }
             // "-" is a value (standard input), never a flag.
             None if text.starts_with('-') && text != "-" => return None,
-            None => (positional.next()?.clone(), text.to_string()),
+            None => {
+                if let Some(name) = &list {
+                    given[name].as_array_mut()?.push(Json::String(text.to_string()));
+                    continue;
+                }
+                let name = positional.next()?.clone();
+                if is_list(&properties[&name]) {
+                    given.insert(name.clone(), Json::Array(vec![Json::String(text.to_string())]));
+                    list = Some(name);
+                    continue;
+                }
+                (name, text.to_string())
+            }
         };
         let typed = typed(&value, &properties[&name])?;
         if given.insert(name, typed).is_some() {
@@ -178,6 +207,12 @@ pub fn parse(command: &str, args: &[OsString]) -> Option<Call> {
         args: Json::Object(given),
         json: false,
     })
+}
+
+/// Whether an argument is a list of words, given as the rest of the
+/// command line rather than as JSON.
+fn is_list(property: &Json) -> bool {
+    property["type"] == "array" && property["items"]["type"] == "string"
 }
 
 /// A value as typed, made what the tool's table says it is.
@@ -213,7 +248,7 @@ pub fn run(call: &Call, input: &mut dyn std::io::Read, out: &mut dyn std::io::Wr
             .map_err(|error| format!("cannot read standard input: {error}"))?;
         args["text"] = Json::String(text);
     }
-    let mut agent = Agent::open(&call.story, Trust::here())?;
+    let mut agent = Agent::open(&call.story, Trust::here(), Powers::person())?;
     agent.call("storypnt cli");
     let outcome =
         toolbox::run(&mut agent, &call.tool, &args).ok_or_else(|| format!("there is no tool {}", call.tool))?;

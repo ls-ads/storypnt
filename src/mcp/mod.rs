@@ -21,7 +21,7 @@ use std::path::Path;
 
 use serde_json::{Value as Json, json};
 
-use crate::policy::{Agent, Trust};
+use crate::policy::{Agent, Powers, Trust};
 use crate::toolbox as tools;
 
 /// The 2025 revisions, newest first: a client asking for one of these gets
@@ -48,9 +48,16 @@ const NO_SUCH_METHOD: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
 const UNSUPPORTED_VERSION: i64 = -32022;
 
-/// Serve the story at `path` until standard input ends.
-pub fn run(path: &Path) -> Result<(), String> {
-    let agent = Agent::open(path, Trust::here())?;
+/// Serve the story at `path`, to an agent holding `powers`, until standard
+/// input ends. Each power must be allowed for the story on this machine
+/// as well, or nothing is served. (AGENT-011)
+pub fn run(path: &Path, powers: Powers) -> Result<(), String> {
+    if powers.spend.is_some() {
+        // A grant is never dropped without a word: no tool spends yet, so
+        // the server says so rather than start as if it could.
+        return Err("--allow-spend cannot apply: storypnt's agent tools do not start runs yet".to_string());
+    }
+    let agent = Agent::open_granted(path, Trust::here(), powers)?;
     let mut server = Server::new(agent);
     let stdin = io::stdin();
     let stdout = io::stdout();
@@ -160,7 +167,7 @@ impl Server {
                         "protocolVersion": version,
                         "capabilities": capabilities(),
                         "serverInfo": server_info(),
-                        "instructions": tools::INSTRUCTIONS,
+                        "instructions": tools::instructions(&self.agent.powers()),
                     }),
                 )
             }
@@ -179,7 +186,7 @@ impl Server {
             "server/discover" => Ok(json!({
                 "supportedVersions": MODERN_VERSIONS,
                 "capabilities": capabilities(),
-                "instructions": tools::INSTRUCTIONS,
+                "instructions": tools::instructions(&self.agent.powers()),
                 "ttlMs": LIST_TTL_MS,
                 "cacheScope": "public",
             })),
@@ -231,7 +238,7 @@ impl Server {
                     .and_then(Json::as_str)
                     .ok_or((INVALID_PARAMS, "say which prompt: name".to_string()))?;
                 let arguments = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
-                prompts::get(name, &arguments).map_err(|message| (INVALID_PARAMS, message))
+                prompts::get(name, &arguments, self.agent.content()).map_err(|message| (INVALID_PARAMS, message))
             }
             _ => Err((NO_SUCH_METHOD, format!("storypnt does not answer {method}"))),
         }

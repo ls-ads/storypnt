@@ -22,7 +22,7 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use common::Folder;
-use storypnt::policy::{Agent, Asked, Trust};
+use storypnt::policy::{Agent, Asked, Powers, Trust};
 
 /// How long anything is given to appear. Generous, because a tmux reading
 /// keys from a terminal holds a lone Escape for up to half a second, to see
@@ -364,7 +364,7 @@ fn an_agents_change_shows_while_the_author_types_nothing() {
     tmux.wait_for("idle · story");
 
     // The agent is told to propose: this test's own file says nothing else.
-    let mut agent = Agent::open(&story, Trust::at(folder.file("direct"))).unwrap();
+    let mut agent = Agent::open(&story, Trust::at(folder.file("trust")), Powers::person()).unwrap();
     agent.call("claude-code");
     let asked = Asked::Add {
         kind: "character".to_string(),

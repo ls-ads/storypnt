@@ -212,7 +212,17 @@ Code:
 claude mcp add storypnt -- storypnt mcp /path/to/mybook.storypnt
 ```
 
-The agent can read everything you can: the outline, any object with its
+Started that way it holds no power: it sees ids, counts and shapes but
+none of your text, and what it asks for waits in Review. To let it read
+the story, allow it once on this machine and grant it when the server
+starts:
+
+```sh
+storypnt allow /path/to/mybook.storypnt content
+claude mcp add storypnt -- storypnt mcp /path/to/mybook.storypnt --allow-content
+```
+
+With `--allow-content` the agent can read everything you can: the outline, any object with its
 values at any point in the story, who knows what, and each scene's brief,
 which is what a writer is told for that scene, worked out from the story.
 Ask it to draft a chapter, and it reads each brief and saves its prose as a
@@ -222,7 +232,7 @@ current version until you choose its. Any change it asks for in the world is hel
 in Review, and changes nothing until you apply it. An object you lock (`L`)
 is left alone.
 
-`:direct on` lets agents write to a story directly, on this machine only:
+`:direct on` lets agents started with `--allow-direct` write to a story directly, on this machine only:
 each change is made at once, listed in Review all the same, and taken back
 with `u`. It is kept outside the story, so a copy of the file anywhere else
 still waits for review. `:direct off` stops it.

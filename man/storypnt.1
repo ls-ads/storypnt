@@ -69,6 +69,14 @@ storypnt \- a story-writing harness for the terminal
 .br
 .B storypnt mcp
 .I story
+.RB [ \-\-allow\-content ]
+.RB [ \-\-allow\-direct ]
+.RB [ \-\-allow\-spend
+.BI \-\-budget " dollars" ]
+.br
+.B storypnt allow
+.I story
+.RI [ powers | \fB\-\-none\fR]
 .br
 .B storypnt config
 .RI [ command ]
@@ -267,11 +275,41 @@ and stop: no model is asked to write anything and nothing is spent.
 .BI "storypnt mcp" " story"
 Serve the story to an AI agent over the Model Context Protocol, on
 standard input and output.
-An agent reads the story and proposes changes, which wait in Review for
-you to apply, unless you let agents write to this story directly with
-.B :direct on
-in the terminal view.
-An agent never replaces prose you wrote: its version waits beside yours.
+An agent proposes changes, which wait in Review for you to apply.
+It holds no power unless it is granted when the server starts and allowed
+for the story on this machine with
+.BR "storypnt allow" ;
+a power granted but not allowed stops the server, naming both.
+.B \-\-allow\-content
+lets it read the story's text; without it, it gets ids, kinds, positions
+and counts, and no name, value or prose.
+.B \-\-allow\-direct
+makes its changes at once and lets it apply and reject proposals.
+.B \-\-allow\-spend
+with
+.BI \-\-budget " dollars"
+is for runs it starts, within that budget; no tool starts one yet, so the
+server refuses it rather than start as if it could.
+An agent never replaces prose you wrote, whatever it holds: its version
+waits beside yours.
+Give an agent the MCP server, not a shell: the commands are yours and hold
+nothing back.
+.TP
+.BI "storypnt allow" " story " "\fR[\fPpowers\fR]\fP"
+Show the powers this machine lets an agent hold for the story, or set
+them:
+.IR powers
+are
+.BR content ,
+.B direct
+and
+.BR spend ,
+separated by commas or spaces, and replace what was allowed.
+Before it allows a power, storypnt has you type the story's name at a
+terminal;
+.B \-\-none
+takes every power away and asks nothing.
+The allowances are kept in storypnt's own folder, never in the story.
 .TP
 .B storypnt tools
 List the commands that are an agent's tools too.
@@ -345,6 +383,20 @@ Keep prose for a scene as a new version;
 given as
 .B \-
 is read from standard input.
+.TP
+.BI "storypnt review list" " story"
+The proposals waiting in Review, oldest first, with who asked and each
+change.
+.TP
+.BI "storypnt review apply" " story proposals..."
+Apply waiting proposals, all from one proposer, as one change, as
+.B a
+does in the Review view.
+.TP
+.BI "storypnt review reject" " story proposal"
+Turn a waiting proposal down, as
+.B x
+does.
 .RE
 .TP
 .BI "storypnt \-\-json" " command story"
