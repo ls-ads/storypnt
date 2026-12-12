@@ -50,6 +50,7 @@ use crate::tools::{DefinitionTarget, Receipt, Story};
 use crate::workcopy::{Places, WorkingCopy};
 use crate::world::{World, thousands};
 
+pub use files::{ExportWork, Exporting};
 pub use run::Work;
 pub use talk::TalkWork;
 use world::{Focus, WorldView};
@@ -108,6 +109,8 @@ pub enum Request {
     Talk(Box<TalkWork>),
     /// Clear the screen and draw it all again: `Ctrl-l`. (NAV-008)
     Redraw,
+    /// Write the book on a thread of its own: `:export`. (PERF-002)
+    Export(ExportWork),
 }
 
 /// Text to open in the author's editor, and what to do with what comes back.
@@ -295,6 +298,8 @@ pub struct App {
     working_copy: Option<WorkingCopy>,
     /// Where another program's requests arrive: `storypnt send`. (EDIT-008)
     inbox: Option<crate::send::Inbox>,
+    /// Raised by Ctrl-c while the book is being written by `:export`.
+    exporting: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     /// Where this machine remembers the working copy's folder, the story as
     /// it knows it, and the folder `:files` uses when given none.
     places: Option<(Places, StoryKey, PathBuf)>,
@@ -358,6 +363,7 @@ impl App {
             trust: None,
             working_copy: None,
             inbox: None,
+            exporting: None,
             places: None,
             story_path: None,
             story,
@@ -795,6 +801,9 @@ impl App {
 
         match (key.code, chord) {
             (KeyCode::Char('q'), Chord::Plain) => self.ask_to_quit(),
+            (KeyCode::Char('c'), Chord::Ctrl) if self.exporting.is_some() && self.run.live.is_none() => {
+                self.stop_export()
+            }
             (KeyCode::Char('c'), Chord::Ctrl) => self.stop_run(),
             (KeyCode::Char('l'), Chord::Ctrl) => self.redraw(),
             (KeyCode::Char('?'), Chord::Plain) => self.show_help(),

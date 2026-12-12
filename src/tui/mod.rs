@@ -46,7 +46,7 @@ use std::time::{Duration, Instant};
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{self, Event};
 
-pub use app::{App, EditRequest, Request, TalkWork, View, Work};
+pub use app::{App, EditRequest, ExportWork, Exporting, Request, TalkWork, View, Work};
 use editor::Outcome;
 
 use crate::harness::talk::{Ended, Heard};
@@ -83,6 +83,8 @@ enum Message {
     /// A turn's thread has ended: what has been said in the talk now, and
     /// how the turn ended, or why it could not go on.
     TalkOver(i64, Vec<Said>, Result<Ended, String>),
+    /// The export's thread has ended: what it wrote, or why not.
+    ExportOver(Result<Exporting, String>),
     /// A run's thread failed on a fault in storypnt itself. The loop fails
     /// with it, as it would on a fault of its own.
     RunFault(Box<dyn Any + Send>),
@@ -168,6 +170,7 @@ fn main_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<(), String
 
     let outcome = take_turns(terminal, app, &inbox, &sender, &go);
     let_run_end(app, &inbox);
+    let_export_end(app, &inbox);
     outcome
 }
 
@@ -219,6 +222,7 @@ fn take_turns(
             Message::RunOver(run, outcome) => app.run_over(run, outcome),
             Message::Talk(heard) => app.on_heard(heard),
             Message::TalkOver(run, said, ended) => app.talk_over(run, said, ended),
+            Message::ExportOver(outcome) => app.export_over(outcome),
             Message::RunFault(fault) => panic::resume_unwind(fault),
         }
         // Requests from `storypnt send` are looked for at every turn, so
@@ -240,6 +244,22 @@ fn let_run_end(app: &mut App, inbox: &Receiver<Message>) {
             Ok(Message::RunOver(ended, _) | Message::TalkOver(ended, ..)) if ended == run => return,
             Ok(_) => {}
             Err(_) => return,
+        }
+    }
+}
+
+/// When storypnt closes while the book is being written, stop it as
+/// Ctrl-c would and wait a moment for it to say so, so that no draft is
+/// left recorded for a book never written.
+fn let_export_end(app: &mut App, inbox: &Receiver<Message>) {
+    if !app.stop_export_on_quit() {
+        return;
+    }
+    let until = Instant::now() + RUN_ENDS_WITHIN;
+    while let Some(left) = until.checked_duration_since(Instant::now()) {
+        match inbox.recv_timeout(left) {
+            Ok(Message::ExportOver(_)) | Err(_) => return,
+            Ok(_) => {}
         }
     }
 }
@@ -286,6 +306,7 @@ fn serve(
             let mut out = std::io::stdout();
             let _ = out.write_all(clip::osc52(&text).as_bytes()).and_then(|()| out.flush());
         }
+        Request::Export(work) => set_to_export(app, work, inbox),
         Request::Redraw => terminal
             .clear()
             .map_err(|error| format!("cannot draw to the terminal: {error}"))?,
@@ -336,6 +357,22 @@ fn set_to_work(app: &mut App, work: Work, inbox: &Sender<Message>) {
     });
     if let Err(error) = spawned {
         app.run_over(run, Err(format!("it could not be set to work: {error}")));
+    }
+}
+
+/// Write the book on a thread of its own, so the view goes on answering
+/// keys while a long one is set out. (PERF-002)
+fn set_to_export(app: &mut App, work: ExportWork, inbox: &Sender<Message>) {
+    let inbox = inbox.clone();
+    let spawned = thread::Builder::new().name("export".to_string()).spawn(move || {
+        let worked = panic::catch_unwind(AssertUnwindSafe(|| work.work()));
+        let _ = match worked {
+            Ok(outcome) => inbox.send(Message::ExportOver(outcome)),
+            Err(fault) => inbox.send(Message::RunFault(fault)),
+        };
+    });
+    if let Err(error) = spawned {
+        app.export_over(Err(format!("the book could not be written: {error}")));
     }
 }
 

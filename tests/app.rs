@@ -173,7 +173,20 @@ impl Session {
             Some(Request::Work(work)) => panic!("asked to set run {} to work, not to edit", work.run),
             Some(Request::Talk(work)) => panic!("asked to set talk {} to work, not to edit", work.turn.run),
             Some(Request::Redraw) => panic!("asked to redraw, not to edit"),
+            Some(Request::Export(_)) => panic!("asked to write the book, not to edit"),
             None => panic!("nothing was handed to the editor"),
+        }
+    }
+
+    /// `:export`'s book written as the loop's thread would, and the view
+    /// told how it ended.
+    fn export_done(&mut self) {
+        match self.app.take_request() {
+            Some(Request::Export(work)) => {
+                let outcome = work.work();
+                self.app.export_over(outcome);
+            }
+            _ => panic!("asked for no export"),
         }
     }
 
@@ -191,6 +204,7 @@ impl Session {
             Some(Request::Work(work)) => panic!("asked to set run {} to work, not to copy", work.run),
             Some(Request::Talk(work)) => panic!("asked to set talk {} to work, not to copy", work.turn.run),
             Some(Request::Redraw) => panic!("asked to redraw, not to copy"),
+            Some(Request::Export(_)) => panic!("asked to write the book, not to copy"),
             None => None,
         }
     }
@@ -1489,6 +1503,8 @@ fn export_writes_the_book_beside_the_story_and_says_which_draft() {
     let html = session.folder.file("tides-draft-1.html");
 
     session.keys(":export html\n");
+    assert_eq!(session.status(), "writing the book · Ctrl-c stops it");
+    session.export_done();
     assert_eq!(
         session.status(),
         format!("made draft 1 and wrote it as HTML to {}", html.display())
@@ -1513,6 +1529,7 @@ fn export_writes_the_book_beside_the_story_and_says_which_draft() {
     );
     std::fs::create_dir(session.folder.file("shelf")).unwrap();
     session.keys(":export shelf/book.txt\n");
+    session.export_done();
     assert_eq!(
         session.status(),
         format!(
@@ -4707,4 +4724,43 @@ fn beats_adds_a_templates_events_and_u_takes_them_back() {
     assert!(session.lists("The meeting"));
     session.keys("u");
     assert!(!session.lists("The meeting"));
+}
+
+/// The book is written away from the loop: the view answers keys while it
+/// is set out, a second export waits for the first, and Ctrl-c before it
+/// is written leaves no file and no draft. (PERF-002)
+#[test]
+fn export_works_aside_and_ctrl_c_stops_it_before_anything_is_written() {
+    let folder = Folder::new();
+    let path = folder.file("tides.storypnt");
+    let mut story = Story::create(&path).unwrap();
+    let event = story.add_event_near(None, true, "The stair gives way").unwrap();
+    story.save_prose(&event, "The stair gave way.", AUTHOR, "").unwrap();
+    let mut session = Session::start(story, "tides", path, (240, 24), folder);
+
+    session.keys(":export html\n");
+    session.keys("j");
+    session.keys(":export html\n");
+    assert_eq!(session.status(), "the book is being written already: Ctrl-c stops it");
+    session.ctrl('c');
+    assert_eq!(session.status(), "stopping: the book will not be written");
+    assert!(!session.app.quit);
+    session.export_done();
+    assert_eq!(
+        session.status(),
+        "stopped: the book was not written, and no draft was made"
+    );
+    assert!(!session.folder.file("tides-draft-1.html").exists());
+    session.keys(":drafts\n");
+    assert!(!session.shows("exported as HTML"));
+    session.keys("\x1b");
+
+    // Once it has ended, another may begin.
+    session.keys(":export html\n");
+    session.export_done();
+    assert!(
+        session.folder.file("tides-draft-1.html").exists(),
+        "{}",
+        session.status()
+    );
 }

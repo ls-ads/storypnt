@@ -285,7 +285,7 @@ A colon opens a line at the bottom for a command. `Enter` runs it, and
 | `:authorship scene` [NAME] | Who wrote the scene under the cursor in Draft, or the scene called NAME. |
 | `:files` [FOLDER] | Keep the manuscript as a folder of Markdown files, one a scene, in step with the story both ways. Without a folder, the one it was kept in before, or `tides-manuscript` beside `tides.storypnt`. |
 | `:files off` | Stop keeping the files in step. The files stay. |
-| `:export` [FORMAT] [FILE] | Write the book, as `storypnt export` does: Markdown, unless a format or the file's ending says otherwise. |
+| `:export` [FORMAT] [FILE] | Write the book, as `storypnt export` does: Markdown, unless a format or the file's ending says otherwise. The view goes on answering while a long book is set out, and `Ctrl-c` stops it before anything is written. |
 | `:run` [WHAT] | Plan a model run: `book` (the default), `stale`, `premise`, or `chapter`, `part` or `scene` and a name. The name may be in quotes. |
 | `:talk` [MODEL] [$BUDGET] | Offer to talk the story over with a model: the one named, or the usual one, stopping at the budget named, or at $2. |
 | `:direct` on, or off | Let agents write to this story directly, on this machine only, or make them propose again. |

@@ -459,6 +459,9 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- `:export` writes the book on a thread of its own: the view goes on
+  answering while a long book is set out, and `Ctrl-c` stops it before
+  any file is written or any draft kept.
 - A prose version and a run each keep the model the endpoint names, the
   profile in `providers.ini`, and who asked, apart; `list_versions` shows
   them.

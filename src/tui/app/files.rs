@@ -5,9 +5,13 @@
 
 use std::path::{Path, PathBuf};
 
-use super::App;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use super::{App, Request};
 use crate::export::{FORMATS, Format};
 use crate::policy::StoryKey;
+use crate::tools::Story;
 use crate::tools::{export_place, ready_to_write, write_export};
 use crate::workcopy::{Looked, Places, WorkingCopy};
 
@@ -165,25 +169,101 @@ impl App {
         if let Err(error) = ready_to_write(named.as_deref(), format) {
             return self.message = Some((error, true));
         }
-        let title = self.title.clone();
-        let exported = match self.story.export(format, &title, Some(&path)) {
-            Ok(exported) => exported,
-            Err(error) => return self.message = Some((error, true)),
-        };
-        let place = export_place(&path, named.as_deref(), &exported);
-        match write_export(&place, &exported) {
-            Ok(_) => {
-                if exported.new_draft {
+        if self.exporting.is_some() {
+            return self.say("the book is being written already: Ctrl-c stops it");
+        }
+        // A long book takes a while to set out and write, so it is done on
+        // a thread of its own and the view goes on answering. (PERF-002)
+        let stop = Arc::new(AtomicBool::new(false));
+        self.exporting = Some(Arc::clone(&stop));
+        self.requests.push_back(Request::Export(ExportWork {
+            path,
+            named,
+            format,
+            title: self.title.clone(),
+            stop,
+        }));
+        self.say("writing the book · Ctrl-c stops it");
+    }
+
+    /// The export's thread has ended: what it wrote, or why it did not.
+    pub fn export_over(&mut self, outcome: Result<Exporting, String>) {
+        self.exporting = None;
+        match outcome {
+            Ok(Exporting::Written { told, new_draft }) => {
+                if new_draft {
                     self.refresh();
                 }
-                self.say(exported.told(&place).join(" · "));
+                self.say(told);
             }
-            Err(error) => {
-                // The book was never written, so it is no draft.
-                let taken_back = self.story.take_back_draft(&exported);
-                self.message = Some((taken_back.err().unwrap_or(error), true));
-            }
+            Ok(Exporting::Stopped) => self.say("stopped: the book was not written, and no draft was made"),
+            Err(error) => self.message = Some((error, true)),
         }
+    }
+
+    /// Quitting while the book is being written: stop it, and say whether
+    /// there was one to wait for.
+    pub fn stop_export_on_quit(&mut self) -> bool {
+        match &self.exporting {
+            Some(stop) => {
+                stop.store(true, Ordering::SeqCst);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Ctrl-c while the book is being written: it is not written.
+    pub(super) fn stop_export(&mut self) {
+        if let Some(stop) = &self.exporting {
+            stop.store(true, Ordering::SeqCst);
+            self.say("stopping: the book will not be written");
+        }
+    }
+}
+
+/// An export to do away from the loop: everything it needs, and the flag
+/// Ctrl-c raises. (PERF-002)
+pub struct ExportWork {
+    pub path: PathBuf,
+    named: Option<PathBuf>,
+    format: Format,
+    title: String,
+    stop: Arc<AtomicBool>,
+}
+
+/// How an export ended.
+pub enum Exporting {
+    Written { told: String, new_draft: bool },
+    Stopped,
+}
+
+impl ExportWork {
+    /// Set the book out and write it, through a connection to the story
+    /// of its own, as a run has. Stopped before the file is written, the
+    /// draft it made is taken back: a book never written is no draft.
+    pub fn work(&self) -> Result<Exporting, String> {
+        let mut story = Story::open(&self.path)?;
+        let exported = story.export(self.format, &self.title, Some(&self.path))?;
+        let stopped = self.stop.load(Ordering::SeqCst);
+        let place = export_place(&self.path, self.named.as_deref(), &exported);
+        let written = match stopped {
+            true => Ok(Vec::new()),
+            false => write_export(&place, &exported),
+        };
+        let outcome = match written {
+            Ok(_) if stopped => {
+                story.take_back_draft(&exported)?;
+                Ok(Exporting::Stopped)
+            }
+            Ok(_) => Ok(Exporting::Written {
+                told: exported.told(&place).join(" · "),
+                new_draft: exported.new_draft,
+            }),
+            Err(error) => Err(story.take_back_draft(&exported).err().unwrap_or(error)),
+        };
+        story.close()?;
+        outcome
     }
 }
 
