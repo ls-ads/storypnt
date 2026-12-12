@@ -1401,3 +1401,261 @@ fn run_needs_spend_and_plan_without_content_gives_no_titles() {
     assert!(status.get("data_note").is_none(), "{status}");
     assert_eq!(status["scenes"], 2, "{status}");
 }
+
+/// Over MCP, a priced model whose estimate is more than `--budget` grants
+/// is turned away with no request made; and work in caller mode calls no
+/// model and takes nothing of the budget: after two tasks prepared for the
+/// caller, a budget with room for one draft on a profile still has it.
+/// (SAFE-015)
+#[test]
+fn a_priced_task_past_the_budget_is_refused_and_caller_mode_spends_nothing() {
+    let standin = Standin::start(vec![answer(&["The stair held."], "stop")]);
+    let book = bench(&standin);
+    let config = book.folder.path().join("storypnt").join("providers.ini");
+    let mut ini = std::fs::read_to_string(&config).unwrap();
+    ini.push_str("price_in = 3\nprice_out = 15\n");
+    std::fs::write(&config, ini).unwrap();
+    let scene = book.letter.as_str().to_string();
+    let draft = json!({ "scene": scene, "model": "local" });
+
+    let refused = over_mcp_spending(&book, &["--budget", "0.000001"], "draft_scene", draft.clone());
+    assert_eq!(refused["result"]["isError"], true, "{refused}");
+    assert!(refused.to_string().contains("--budget"), "{refused}");
+    assert!(
+        standin.requests().iter().all(|seen| seen.method != "POST"),
+        "a draft was sent"
+    );
+
+    // The estimate in tokens, from a refusal, then room for one draft.
+    let refused = over_mcp_spending(
+        &book,
+        &["--budget", "1", "--budget-tokens", "1"],
+        "draft_scene",
+        draft.clone(),
+    );
+    let said = refused.to_string();
+    let estimate: u64 = said
+        .split("estimated at ")
+        .nth(1)
+        .and_then(|rest| rest.split(' ').next())
+        .and_then(|number| number.parse().ok())
+        .unwrap_or_else(|| panic!("{said}"));
+    let room = estimate.to_string();
+    let caller = json!({ "scene": scene, "model": "caller" });
+    let replies = over_one_connection_with(
+        &book,
+        &[Power::Spend, Power::Content],
+        &[
+            "--allow-spend",
+            "--allow-content",
+            "--budget",
+            "1",
+            "--budget-tokens",
+            &room,
+        ],
+        &[
+            ("draft_scene", caller.clone()),
+            (
+                "check_scene",
+                json!({ "scene": book.stair.as_str(), "model": "caller" }),
+            ),
+            ("draft_scene", draft),
+        ],
+    );
+    for prepared in &replies[..2] {
+        let answer: Json = serde_json::from_str(prepared["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(answer["status"], "prepared", "{answer}");
+    }
+    let last: Json = serde_json::from_str(replies[2]["result"]["content"][0]["text"].as_str().unwrap())
+        .unwrap_or_else(|_| panic!("{}", replies[2]));
+    assert_eq!(last["status"], "recorded", "{last}");
+    let posts = standin.requests().iter().filter(|seen| seen.method == "POST").count();
+    assert_eq!(posts, 1, "only the profile's draft was sent");
+}
+
+/// What is prepared holds the story's own text, so taking an answer back
+/// needs the content power as preparing one does: without it,
+/// `submit_task` is refused and nothing is kept. (SAFE-016)
+#[test]
+fn a_task_is_not_taken_back_without_the_content_power() {
+    let book = Book::new();
+    let scene = book.letter.as_str();
+    let prepared = call(
+        &mut book.agent(true),
+        "draft_scene",
+        json!({ "scene": scene, "model": "caller" }),
+    )
+    .unwrap();
+    let revision = prepared["revision"].as_str().unwrap().to_string();
+    let mut without = book.agent(false);
+    let refused = call(
+        &mut without,
+        "submit_task",
+        json!({ "scene": scene, "task": "draft_scene", "revision": revision, "model": "qwen3",
+                "result": { "text": "The letter was under the third step." } }),
+    );
+    assert_eq!(
+        refused.unwrap_err(),
+        "submit_task needs --allow-content, which the person grants when starting storypnt mcp and allows for this \
+         story with storypnt config set"
+    );
+    let mut story = Story::open(&book.path).unwrap();
+    assert!(story.prose(&book.letter).unwrap().is_none(), "a version was kept");
+    assert!(story.proposals().unwrap().is_empty(), "a proposal was kept");
+}
+
+/// No tool tells an agent how the machine is set up: with every power
+/// granted, every tool is called, with no arguments and with a scene, and
+/// no answer, good or bad, holds another entry's address, a key's
+/// variable, the file of keys named for it, or where providers.ini is.
+/// (SAFE-017)
+#[test]
+fn no_tool_gives_away_the_machines_set_up() {
+    let standin = Standin::start(vec![answer(&["The stair held."], "stop")]);
+    let book = bench(&standin);
+    let config = book.folder.path().join("storypnt");
+    let env_file = book.folder.file("sweep-keys.env");
+    std::fs::write(&env_file, "STORYPNT_SWEEP_KEY_VARIABLE=sk-sweep-not-real\n").unwrap();
+    let mut ini = std::fs::read_to_string(config.join("providers.ini")).unwrap();
+    ini.push_str(&format!(
+        "\n[elsewhere]\napi = compatible\nmodel = sweep-model\nurl = https://sweep-vendor.invalid/v1\n\
+         key_env = STORYPNT_SWEEP_KEY_VARIABLE\nenv_file = {}\nprice_in = 1\nprice_out = 2\n",
+        env_file.display()
+    ));
+    std::fs::write(config.join("providers.ini"), ini).unwrap();
+
+    let names: Vec<String> = toolbox::manifest()
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap().to_string())
+        .collect();
+    assert!(names.len() > 20, "{names:?}");
+    // Each tool bare, then each with what it needs to answer, and the
+    // other profile asked for by name, so its failure is seen too.
+    let (letter, stair) = (book.letter.as_str(), book.stair.as_str());
+    let mut calls: Vec<(&str, Json)> = names.iter().map(|name| (name.as_str(), json!({}))).collect();
+    let answering = [
+        ("show", json!({ "object": stair })),
+        ("brief", json!({ "scene": letter })),
+        ("prose", json!({ "scene": stair })),
+        ("list_versions", json!({ "scene": stair })),
+        (
+            "add_proposal",
+            json!({ "changes": [{ "add": "place", "name": "The quay" }] }),
+        ),
+        (
+            "save_prose",
+            json!({ "scene": letter, "text": "The letter was under the step." }),
+        ),
+        ("plan", json!({ "what": "book", "model": "local" })),
+        ("plan", json!({ "what": "book", "model": "elsewhere" })),
+        ("export", json!({ "format": "text" })),
+        ("show_task", json!({ "task": "draft_scene" })),
+        ("world_from_premise", json!({ "model": "caller" })),
+        ("draft_scene", json!({ "scene": letter, "model": "caller" })),
+        ("extract", json!({ "scene": stair, "model": "caller" })),
+        ("check_scene", json!({ "scene": stair, "model": "caller" })),
+        ("find_inconsistencies", json!({ "model": "caller" })),
+        (
+            "run",
+            json!({ "what": "scene", "object": stair, "model": "local", "no_check": true, "no_extract": true, "new": true }),
+        ),
+    ];
+    let first_answering = calls.len();
+    calls.extend(answering.iter().cloned());
+    calls.push(("draft_scene", json!({ "scene": letter, "model": "elsewhere" })));
+    let replies = over_one_connection_with(
+        &book,
+        &[Power::Spend, Power::Content, Power::Direct],
+        &[
+            "--allow-spend",
+            "--allow-content",
+            "--allow-direct",
+            "--budget",
+            "1",
+            "--budget-tokens",
+            "100000",
+        ],
+        &calls,
+    );
+    let setup = [
+        "sweep-vendor.invalid",
+        "STORYPNT_SWEEP_KEY_VARIABLE",
+        "sk-sweep-not-real",
+        "sweep-keys.env",
+        "providers.ini",
+        &config.display().to_string(),
+    ];
+    let mut told = Vec::new();
+    for ((name, arguments), reply) in calls.iter().zip(&replies) {
+        let said = reply.to_string();
+        for secret in setup {
+            if said.contains(secret) || said.contains(&secret.replace('\\', "\\\\")) {
+                told.push(format!("{name} {arguments} told {secret}"));
+            }
+        }
+    }
+    assert!(told.is_empty(), "{told:#?}");
+    // Not a sweep of refusals: most tools answered, and the other profile
+    // is known to the agent, by its name alone.
+    // Not a sweep of refusals: each call given what it needs answered.
+    for ((name, arguments), reply) in calls.iter().zip(&replies).skip(first_answering).take(answering.len()) {
+        assert!(reply["result"]["isError"] != true, "{name} {arguments}: {reply}");
+    }
+    assert!(
+        replies.iter().any(|reply| reply.to_string().contains("elsewhere")),
+        "no tool named the other profile"
+    );
+}
+
+/// A task an agent sends to a profile whose key is in a named env file:
+/// the key reaches the vendor, and no file storypnt wrote holds it.
+/// (SAFE-006)
+#[test]
+fn over_mcp_a_key_is_sent_and_never_written() {
+    const KEY: &str = "sk-over-mcp-not-real-3d9f";
+    let standin = Standin::start(vec![answer(&["The letter was under the step."], "stop")]);
+    let book = bench(&standin);
+    let keys = Folder::new();
+    let env_file = keys.file("keys.env");
+    std::fs::write(&env_file, format!("STORYPNT_MCP_FILE_KEY={KEY}\n")).unwrap();
+    let config = book.folder.path().join("storypnt").join("providers.ini");
+    let mut ini = std::fs::read_to_string(&config).unwrap();
+    ini.push_str(&format!(
+        "key_env = STORYPNT_MCP_FILE_KEY\nenv_file = {}\n",
+        env_file.display()
+    ));
+    std::fs::write(&config, ini).unwrap();
+    let reply = over_mcp_spending(
+        &book,
+        &["--budget-tokens", "100000"],
+        "draft_scene",
+        json!({ "scene": book.letter.as_str(), "model": "local" }),
+    );
+    assert!(reply["result"]["isError"] != true, "{reply}");
+    assert!(
+        standin
+            .requests()
+            .iter()
+            .any(|seen| seen.header("authorization").is_some_and(|value| value.contains(KEY))),
+        "the key was never sent"
+    );
+    let mut folders = vec![book.folder.path().to_path_buf()];
+    let mut searched = 0;
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+                continue;
+            }
+            searched += 1;
+            let bytes = std::fs::read(&path).unwrap();
+            assert!(
+                !bytes.windows(KEY.len()).any(|window| window == KEY.as_bytes()),
+                "the key is in {}",
+                path.display()
+            );
+        }
+    }
+    assert!(searched >= 3, "searched {searched} files");
+}

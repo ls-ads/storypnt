@@ -1163,34 +1163,82 @@ fn no_key_or_password_a_run_used_is_anywhere_in_the_story_file() {
         "the key was never sent"
     );
     assert!(bench.prose(0).is_some());
-    // Every file under the folder: the story and anything storypnt keeps
-    // in its own folders beside providers.ini.
+    let found = files_holding(bench.folder.path(), &[KEY, PASSWORD], &["providers.ini"]);
+    assert_eq!(found, Vec::<String>::new());
+    let story = std::fs::read(&bench.story).unwrap();
+    assert!(story.len() > 4096, "the story file was not read");
+}
+
+/// Each of `secrets` found in a file anywhere under `folder`, but for the
+/// files named in `except`, which the author wrote. The story must be
+/// among those searched.
+fn files_holding(folder: &std::path::Path, secrets: &[&str], except: &[&str]) -> Vec<String> {
     let mut files = Vec::new();
-    let mut folders = vec![bench.folder.path().to_path_buf()];
+    let mut folders = vec![folder.to_path_buf()];
     while let Some(folder) = folders.pop() {
         for entry in std::fs::read_dir(&folder).unwrap() {
             let path = entry.unwrap().path();
             if path.is_dir() {
                 folders.push(path);
-            } else if path.file_name().is_some_and(|name| name != "providers.ini") {
+            } else if path
+                .file_name()
+                .is_some_and(|name| !except.iter().any(|kept| name == *kept))
+            {
                 files.push(path);
             }
         }
     }
-    assert!(files.contains(&bench.story), "{files:?}");
+    assert!(
+        files
+            .iter()
+            .any(|path| path.extension().is_some_and(|ending| ending == "storypnt")),
+        "{files:?}"
+    );
     let mut found = Vec::new();
     for path in files {
         let bytes = std::fs::read(&path).unwrap();
-        for secret in [KEY, PASSWORD] {
-            let holds = bytes.windows(secret.len()).any(|window| window == secret.as_bytes());
-            if holds {
+        for secret in secrets {
+            if bytes.windows(secret.len()).any(|window| window == secret.as_bytes()) {
                 found.push(format!("{secret} in {}", path.display()));
             }
         }
     }
-    assert_eq!(found, Vec::<String>::new());
-    let story = std::fs::read(&bench.story).unwrap();
-    assert!(story.len() > 4096, "the story file was not read");
+    found
+}
+
+/// A key a command prints, and a key from an env file the author named,
+/// are sent and then nowhere on disk: not in the story, not in anything
+/// storypnt keeps beside its settings. (SAFE-006, SAFE-018)
+#[test]
+fn a_key_from_a_command_or_a_named_env_file_is_never_written() {
+    const BY_COMMAND: &str = "sk-by-command-not-real-41c7";
+    const BY_FILE: &str = "sk-by-file-not-real-88e2";
+    for (key, how) in [(BY_COMMAND, "command"), (BY_FILE, "file")] {
+        let standin = Standin::start(vec![written("the quay")]);
+        let folder = Folder::new();
+        let held = folder.file("held.txt");
+        let settings = match how {
+            "command" => {
+                std::fs::write(&held, format!("{key}\n")).unwrap();
+                let reader = if cfg!(windows) { "type" } else { "cat" };
+                format!("key_command = {reader} \"{}\"\n", held.display())
+            }
+            _ => {
+                std::fs::write(&held, format!("STORYPNT_NAMED_FILE_KEY={key}\n")).unwrap();
+                format!("key_env = STORYPNT_NAMED_FILE_KEY\nenv_file = {}\n", held.display())
+            }
+        };
+        let bench = Bench::new(&["The storm"], &standin, &settings);
+        ok(&bench.draft(&["--yes"]));
+        let sent = standin.requests();
+        assert!(
+            sent.iter()
+                .any(|seen| seen.header("authorization").is_some_and(|value| value.contains(key))),
+            "the key by {how} was never sent"
+        );
+        let found = files_holding(bench.folder.path(), &[key], &["providers.ini"]);
+        assert_eq!(found, Vec::<String>::new(), "by {how}");
+    }
 }
 
 /// A `.env` nobody named is never read: with the key's variable unset, a
@@ -1222,6 +1270,34 @@ fn an_env_file_nobody_named_is_never_read() {
     assert!(!said.contains("sk-dotenv-not-real"), "{said}");
     assert!(standin.requests().is_empty(), "the vendor was sent something");
     assert!(bench.prose(0).is_none());
+}
+
+/// A key command runs with the person's own environment: a command that
+/// prints a variable set where storypnt was started gives that key, and
+/// the vendor receives it. (SAFE-019)
+#[test]
+fn a_key_command_has_the_persons_environment() {
+    let standin = Standin::start(vec![written("the quay")]);
+    let printed = if cfg!(windows) {
+        "echo %STORYPNT_PERSONS_OWN%"
+    } else {
+        "printf '%s' \"$STORYPNT_PERSONS_OWN\""
+    };
+    let bench = Bench::new(&["The storm"], &standin, &format!("key_command = {printed}\n"));
+    let mut args = vec!["--yes"];
+    args.extend(ALONE);
+    let out = bench
+        .command(&args)
+        .env("STORYPNT_PERSONS_OWN", "sk-from-the-persons-environment")
+        .output()
+        .unwrap();
+    ok(&out);
+    assert!(
+        standin.requests().iter().any(|seen| seen
+            .header("authorization")
+            .is_some_and(|value| value.contains("sk-from-the-persons-environment"))),
+        "the key command did not see the person's environment"
+    );
 }
 
 /// A model whose vendor says its price, as OpenRouter does, is planned and

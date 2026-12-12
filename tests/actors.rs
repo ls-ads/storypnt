@@ -119,3 +119,87 @@ fn text_read_from_a_file_needs_no_pipe() {
         .collect();
     assert!(tool_cli::parse("save-prose", &args).is_none());
 }
+
+/// The real program, not a call made as one: with its standard input a
+/// pipe, it records the command as a script, whose prose waits in Review
+/// behind the author's. (SAFE-020)
+#[test]
+fn the_program_itself_takes_a_pipe_for_a_script() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let folder = Folder::new();
+    let path = story_with_the_authors_prose(&folder);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_storypnt"))
+        .args(["save-prose", path.to_str().unwrap(), "The stair gives way", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"It held, and Pell climbed on.")
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{said}{}", String::from_utf8_lossy(&out.stderr));
+    assert!(said.contains("waits in Review"), "{said}");
+    let mut story = Story::open(&path).unwrap();
+    let versions = story.versions().unwrap();
+    assert_eq!(versions.last().unwrap().actor, SCRIPTED);
+    assert_eq!(story.proposals().unwrap()[0].who, SCRIPTED);
+}
+
+/// A task's result, like prose, comes from a named file as well as from
+/// standard input, so the person at a terminal needs no pipe and stays
+/// the author. (SAFE-020)
+#[test]
+fn a_tasks_result_comes_from_a_named_file_too() {
+    let folder = Folder::new();
+    let path = folder.file("tides.storypnt");
+    let mut made = Story::create(&path).unwrap();
+    made.add_event_near(None, true, "The stair gives way").unwrap();
+    made.close().unwrap();
+    let story = path.to_str().unwrap();
+    let args: Vec<OsString> = [story, "The stair gives way", "--model", "caller"]
+        .iter()
+        .map(OsString::from)
+        .collect();
+    let call = Call {
+        at_terminal: true,
+        json: true,
+        ..tool_cli::parse("scene draft", &args).expect("the command reads")
+    };
+    let mut out = Vec::new();
+    tool_cli::run(&call, &mut std::io::empty(), &mut out).unwrap();
+    let prepared: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(prepared["status"], "prepared", "{prepared}");
+    let revision = prepared["revision"].as_str().unwrap();
+    let scene = prepared["scene_id"].as_str().unwrap();
+    let file = folder.file("result.json");
+    std::fs::write(&file, r#"{"text": "The stair gave way at dawn."}"#).unwrap();
+    let kept = run(
+        "task submit",
+        &[
+            story,
+            "draft_scene",
+            revision,
+            "--model",
+            "qwen3",
+            "--scene",
+            scene,
+            "--from",
+            file.to_str().unwrap(),
+        ],
+        true,
+    )
+    .unwrap();
+    assert!(kept.contains("recorded") || kept.contains("version"), "{kept}");
+    let opened = Story::open(&path).unwrap();
+    let version = opened.versions().unwrap().pop().unwrap();
+    assert_eq!(version.actor, AT_TERMINAL);
+    let text = opened.version_text(&version.id).unwrap();
+    assert_eq!(text.as_deref(), Some("The stair gave way at dawn."));
+}
