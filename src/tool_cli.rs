@@ -130,6 +130,12 @@ pub fn usage_line(command: &str) -> Option<String> {
         false => format!("storypnt {command} STORY"),
     };
     let task = toolbox::is_task(tool["name"].as_str().unwrap_or_default());
+    // A scene task's scene comes after the story, and left out makes it a
+    // batch over the book's scenes.
+    let batch = task && properties.contains_key("scene");
+    if batch {
+        line.push_str(" [SCENE]");
+    }
     for name in &required {
         line.push(' ');
         // A task's model may be left to the default one here.
@@ -146,7 +152,7 @@ pub fn usage_line(command: &str) -> Option<String> {
         }
     }
     for (name, property) in &properties {
-        if required.contains(name) {
+        if required.contains(name) || (batch && name == "scene") {
             continue;
         }
         let flag = format!("--{}", name.replace('_', "-"));
@@ -198,7 +204,13 @@ pub fn parse(command: &str, args: &[OsString]) -> Option<Call> {
         .filter(|arg| !(task && (*arg == "--yes" || *arg == "-y")))
         .collect();
     let mut given = Map::new();
-    let mut positional = required.iter().filter(|name| !FLAGGED.contains(&name.as_str()));
+    // A scene task's scene is positional, though it may be left out.
+    let scene = [String::from("scene")];
+    let optional_scene = task && properties.contains_key("scene") && !required.contains(&scene[0]);
+    let mut positional = required
+        .iter()
+        .filter(|name| !FLAGGED.contains(&name.as_str()))
+        .chain(scene.iter().filter(|_| optional_scene));
     // A list of words takes every word after it.
     let mut list: Option<String> = None;
     let mut rest = args.iter();
@@ -369,11 +381,19 @@ fn confirm(call: &Call, input: &mut dyn std::io::Read) -> Result<(), String> {
     let mut models = crate::config::load()?;
     crate::harness::ask_vendors(&mut models);
     let mut story = crate::tools::Story::open(&call.story)?;
-    let target = match call.args["scene"].as_str() {
-        Some(scene) => Some(crate::toolbox::find(&*story.world()?, scene)?),
-        None => None,
+    let plan = match call.args["scene"].as_str() {
+        Some(scene) => {
+            let target = crate::toolbox::find(&*story.world()?, scene)?;
+            crate::harness::tasks::plan_task(&mut story, task, Some(&target), &models, model)?
+        }
+        None if task.of_a_scene() => {
+            let items = crate::harness::tasks::items(&mut story, task)?;
+            let (scenes, _) = crate::toolbox::batch_page(&call.args, items)?;
+            let (plan, _) = crate::harness::tasks::plan_batch(&mut story, task, &scenes, &models, model)?;
+            plan.ok_or_else(|| format!("{} has no scene to take here as the story stands", task.name()))?
+        }
+        None => crate::harness::tasks::plan_task(&mut story, task, None, &models, model)?,
     };
-    let plan = crate::harness::tasks::plan_task(&mut story, task, target.as_ref(), &models, model)?;
     story.close()?;
     let mut ask = std::io::stderr();
     crate::run_cli::show(&plan, &models, &mut ask)?;

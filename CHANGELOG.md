@@ -432,6 +432,10 @@ This project follows [Semantic Versioning](https://semver.org/).
   scene. What it finds shows with `check` and `:checks`, beside the
   checks' own findings, under the scene it is in. `storypnt run STORY
   inconsistencies` plans the same reading.
+- `scene draft`, `extract` and `scene check` without a scene run over the
+  book's scenes, ten at a time, each with its own status; `--limit` and
+  `--cursor` page them, and `--pending` takes only the scenes that still
+  need the task. The same holds over MCP with `scene` left out.
 
 ### Changed
 

@@ -331,6 +331,8 @@ pub fn is_task(name: &str) -> bool {
     tasks::is_task(name)
 }
 
+pub use tasks::batch_page;
+
 /// The thing a name or id stands for in the story, as the tools find it.
 pub fn find(world: &World, given: &str) -> Result<crate::model::Id, String> {
     read::find(world, given)

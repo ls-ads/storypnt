@@ -454,3 +454,92 @@ fn on_the_command_line_a_model_reads_the_book_for_contradictions_after_a_yes() {
         text(&checked.stdout)
     );
 }
+
+#[test]
+fn a_scene_task_with_no_scene_runs_over_the_books_scenes_a_page_at_a_time() {
+    let book = Book::new();
+    let mut agent = book.agent(true);
+
+    // Every scene, a page at a time, each with its own status.
+    let first = call(&mut agent, "draft_scene", json!({ "model": "caller", "limit": 1 })).unwrap();
+    assert_eq!(first["status"], "prepared");
+    assert_eq!(first["count"], 2);
+    assert_eq!(first["items"].as_array().unwrap().len(), 1);
+    assert_eq!(first["next_cursor"], "1");
+    // What every scene shares of the prompt comes once, at the top.
+    assert!(first["prompt"].as_str().unwrap().contains("HOW TO WRITE IT"));
+    assert!(first["items"][0].get("prompt").is_none());
+    let second = call(
+        &mut agent,
+        "draft_scene",
+        json!({ "model": "caller", "limit": 1, "cursor": "1" }),
+    )
+    .unwrap();
+    assert_eq!(second["next_cursor"], json!(null));
+
+    // Only what still needs drafting: the letter, which has no prose.
+    let pending = call(&mut agent, "draft_scene", json!({ "model": "caller", "pending": true })).unwrap();
+    let items = pending["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{pending}");
+    let letter = items[0]["scene_id"].as_str().unwrap().to_string();
+    let revision = items[0]["revision"].as_str().unwrap().to_string();
+    let kept = call(
+        &mut agent,
+        "submit_task",
+        json!({ "scene": letter, "task": "draft_scene", "revision": revision, "model": "qwen3",
+                "result": { "text": "Mira found the letter." } }),
+    )
+    .unwrap();
+    assert_eq!(kept["status"], "recorded");
+    let none = call(&mut agent, "draft_scene", json!({ "model": "caller", "pending": true })).unwrap();
+    assert_eq!(none["count"], 0, "{none}");
+
+    // A reading of a scene with no prose is refused in its own item, and
+    // the rest are prepared.
+    let mut story = Story::open(&book.path).unwrap();
+    let third = story
+        .add_event_near(Some(&book.letter), true, "The lamp is lit")
+        .unwrap();
+    drop(story);
+    let checks = call(&mut agent, "check_scene", json!({ "model": "caller" })).unwrap();
+    let statuses: Vec<&str> = checks["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["status"].as_str().unwrap())
+        .collect();
+    assert_eq!(statuses, ["prepared", "prepared", "refused"], "{checks}");
+    let _ = third;
+}
+
+#[test]
+fn on_the_command_line_a_batch_goes_to_a_model_after_a_yes() {
+    let standin = Standin::start(vec![answer(&["The letter was under the step."], "stop")]);
+    let book = bench(&standin);
+    let path = book.path.to_str().unwrap();
+    let done = storypnt(
+        &book,
+        &[
+            "--json",
+            "scene",
+            "draft",
+            path,
+            "--pending",
+            "--model",
+            "local",
+            "--yes",
+        ],
+    )
+    .output()
+    .unwrap();
+    assert!(done.status.success(), "{}", text(&done.stderr));
+    let answer: Json = serde_json::from_str(text(&done.stdout).trim()).unwrap();
+    assert_eq!(answer["status"], "recorded", "{answer}");
+    let items = answer["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{answer}");
+    assert_eq!(items[0]["status"], "recorded", "{answer}");
+    assert!(items[0]["version_id"].is_string());
+    let mut story = Story::open(&book.path).unwrap();
+    let (_, prose) = story.prose(&book.letter).unwrap().unwrap();
+    assert_eq!(prose, "The letter was under the step.");
+}

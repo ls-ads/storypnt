@@ -5,7 +5,7 @@
 
 use serde_json::{Value as Json, json};
 
-use super::{Answer, optional, read, required};
+use super::{Answer, Page, optional, read, required};
 use crate::harness::tasks::{self, CALLER, Prepared, Task};
 use crate::model::Id;
 use crate::policy::Agent;
@@ -22,6 +22,11 @@ pub fn manifest() -> Vec<Json> {
     let working =
         json!({ "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true });
     let scene = json!({ "type": "string", "description": "The scene, or the event it tells: name or id." });
+    let scene_or_batch = json!({ "type": "string", "description": "The scene, or the event it tells: name or id. Left out, the task runs over the book's scenes, a page at a time." });
+    let pending = json!({ "type": "boolean", "description": "In a batch, only the scenes that still need the task." });
+    let limit =
+        json!({ "type": "integer", "minimum": 1, "description": "In a batch, how many scenes; 10 when left out." });
+    let cursor = json!({ "type": "string", "description": "In a batch, next_cursor from the page before." });
     let model = json!({ "type": "string", "description": "One of the author's models, from storypnt config, or caller for your own." });
     let mut tools = vec![
         json!({
@@ -41,10 +46,12 @@ pub fn manifest() -> Vec<Json> {
     ];
     for task in tasks::TASKS {
         let mut properties = json!({ "model": model });
-        let mut needed = vec!["model"];
+        let needed = vec!["model"];
         if task.of_a_scene() {
-            properties["scene"] = scene.clone();
-            needed.insert(0, "scene");
+            properties["scene"] = scene_or_batch.clone();
+            properties["pending"] = pending.clone();
+            properties["limit"] = limit.clone();
+            properties["cursor"] = cursor.clone();
         }
         tools.push(json!({
             "name": task.name(),
@@ -113,6 +120,9 @@ pub fn needs_content(name: &str, args: &Json) -> bool {
 pub fn start(agent: &mut Agent, name: &str, args: &Json) -> Result<Answer, String> {
     let task = Task::named(name).ok_or_else(|| Task::unknown(name))?;
     let model = required(args, "model")?;
+    if task.of_a_scene() && optional(args, "scene")?.is_none() {
+        return batch(agent, task, args, model);
+    }
     if model != CALLER {
         return on_a_profile(agent, task, args, model);
     }
@@ -153,15 +163,206 @@ pub fn start(agent: &mut Agent, name: &str, args: &Json) -> Result<Answer, Strin
     Ok(Answer::new(Some(read::BRIEF), &text, fields))
 }
 
+/// Scenes in one batch at most, and when no limit is given.
+const MOST: usize = 50;
+const BATCH: usize = 10;
+
+/// A scene task over the book's scenes, a page at a time: each scene's
+/// result inline with its own status. For the caller, what every scene
+/// shares of the prompt comes once, at the top. (13.9)
+fn batch(agent: &mut Agent, task: Task, args: &Json, model: &str) -> Result<Answer, String> {
+    let name = task.name();
+    let page = batch_size(args)?;
+    let wanted = wanted(args, agent.task_items(task)?);
+    let (from, to) = page.range(wanted.len());
+    let scenes = &wanted[from..to];
+    let mut fields = match model {
+        CALLER => prepared_batch(agent, task, scenes)?,
+        _ => {
+            on_a_profile_gate(agent, name)?;
+            recorded_batch(agent, task, scenes, model)?
+        }
+    };
+    fields["task"] = json!(name);
+    fields["count"] = json!(wanted.len());
+    fields["next_cursor"] = json!(page.next(wanted.len()));
+    let items = fields["items"].as_array().cloned().unwrap_or_default();
+    let done = items
+        .iter()
+        .filter(|item| item["status"] == "prepared" || item["status"] == "recorded")
+        .count();
+    let mut text = match model {
+        CALLER => format!(
+            "{name} prepared for {done} of {} scenes here. Send your model the prompt, then each scene's context; \
+             give back each answer with submit_task, its scene and revision.",
+            items.len()
+        ),
+        _ => format!("{name} on {model}: {done} of {} scenes recorded.", items.len()),
+    };
+    text.push_str(&page.more(wanted.len(), "scenes"));
+    match model {
+        CALLER => Ok(Answer::new(
+            Some(read::BRIEF),
+            &format!(
+                "{text}\n\n{}",
+                serde_json::to_string_pretty(&fields).unwrap_or_default()
+            ),
+            fields,
+        )),
+        _ => Ok(Answer::plain(&text, fields)),
+    }
+}
+
+fn batch_size(args: &Json) -> Result<Page, String> {
+    let mut page = Page::from(args, BATCH)?;
+    if page.limit == 0 {
+        return Err("limit is at least 1".to_string());
+    }
+    page.limit = page.limit.min(MOST);
+    Ok(page)
+}
+
+/// The scenes a batch is over: every one, or with `pending` only those
+/// that still need the task.
+fn wanted(args: &Json, items: Vec<tasks::Item>) -> Vec<Id> {
+    let pending = args["pending"].as_bool().unwrap_or(false);
+    items
+        .into_iter()
+        .filter(|item| item.pending || !pending)
+        .map(|item| item.scene)
+        .collect()
+}
+
+/// The scenes of a batch's page, and how many it is a page of.
+pub fn batch_page(args: &Json, items: Vec<tasks::Item>) -> Result<(Vec<Id>, usize), String> {
+    let page = batch_size(args)?;
+    let wanted = wanted(args, items);
+    let (from, to) = page.range(wanted.len());
+    Ok((wanted[from..to].to_vec(), wanted.len()))
+}
+
+/// Each scene prepared for the caller's model.
+fn prepared_batch(agent: &mut Agent, task: Task, scenes: &[Id]) -> Result<Json, String> {
+    let world = agent.world()?;
+    let mut items = Vec::new();
+    let mut prompts: Vec<String> = Vec::new();
+    for scene in scenes {
+        let prepared = match agent.brief(scene)? {
+            Some(brief) => {
+                let current = agent.prose(scene)?;
+                let prose = current.as_ref().map(|(version, text)| (version.number, text.as_str()));
+                tasks::prepare_scene(task, &world, &brief, prose)
+            }
+            None => Err(format!("{} is not a scene in the book", world.name(scene))),
+        };
+        items.push(match prepared {
+            Ok(Prepared {
+                revision,
+                prompt,
+                context,
+            }) => {
+                prompts.push(prompt.clone());
+                json!({ "scene_id": scene.as_str(), "status": "prepared", "revision": revision, "prompt": prompt, "context": context })
+            }
+            Err(why) => json!({ "scene_id": scene.as_str(), "status": "refused", "note": why }),
+        });
+    }
+    let mut fields = json!({ "status": "prepared", "output_schema": task.output_schema() });
+    // The prompt every scene shares comes once.
+    if let Some(first) = prompts.first()
+        && prompts.iter().all(|prompt| prompt == first)
+    {
+        fields["prompt"] = json!(first);
+        for item in &mut items {
+            if let Some(object) = item.as_object_mut() {
+                object.remove("prompt");
+            }
+        }
+    }
+    fields["items"] = json!(items);
+    Ok(fields)
+}
+
+/// The scenes sent to one of the author's profiles as one run.
+fn recorded_batch(agent: &mut Agent, task: Task, scenes: &[Id], model: &str) -> Result<Json, String> {
+    let powers = agent.powers();
+    let mut models = crate::config::load()?;
+    crate::harness::ask_vendors(&mut models);
+    let (plan, refused) = agent.plan_batch(task, scenes, &models, model)?;
+    let mut ran = None;
+    if let Some(mut plan) = plan {
+        if !plan.problems.is_empty() {
+            return Err(format!("{} cannot start: {}", task.name(), plan.problems.join("; ")));
+        }
+        held_to_budget(task.name(), &mut plan, powers.spend)?;
+        ran = Some(agent.run_task(&plan, &models)?);
+    }
+    let content = agent.content();
+    let mut items = Vec::new();
+    for scene in scenes {
+        if let Some((_, why)) = refused.iter().find(|(id, _)| id == scene) {
+            items.push(json!({ "scene_id": scene.as_str(), "status": "refused", "note": if content { why.as_str() } else { "" } }));
+            continue;
+        }
+        let step = ran
+            .as_ref()
+            .and_then(|(_, steps)| steps.iter().find(|step| step.scene == scene.as_str()));
+        let status = match step.map(|step| step.state.as_str()) {
+            Some("done") => "recorded",
+            Some(other) => other,
+            None => "skipped",
+        };
+        let mut item = json!({ "scene_id": scene.as_str(), "status": status, "version_id": step.and_then(|step| step.version.clone()) });
+        if content {
+            item["note"] = json!(step.map(|step| step.note.clone()).unwrap_or_default());
+        }
+        items.push(item);
+    }
+    let (run, tokens, cost) = ran
+        .as_ref()
+        .map_or((None, 0, 0), |(ran, _)| (Some(ran.run), ran.tokens, ran.cost));
+    Ok(json!({ "status": "recorded", "run_id": run, "tokens": tokens, "cost": cost, "items": items }))
+}
+
+/// Refused without the spend power, unless the person is at the command
+/// line.
+fn on_a_profile_gate(agent: &Agent, name: &str) -> Result<(), String> {
+    let powers = agent.powers();
+    if !powers.person && powers.spend.is_none() {
+        return Err(crate::policy::needs(name, crate::policy::Power::Spend));
+    }
+    Ok(())
+}
+
+/// A planned run held to the spend power's budget: refused when it is
+/// estimated at more, and stopped at it whatever it was estimated at.
+fn held_to_budget(name: &str, plan: &mut crate::harness::Plan, budget: Option<i64>) -> Result<(), String> {
+    let Some(budget) = budget else {
+        return Ok(());
+    };
+    let budget = budget.max(0) as u64;
+    if let Some(cost) = plan.cost()
+        && cost > budget
+    {
+        return Err(format!(
+            "{name} is estimated at {}, more than the {} granted with --budget",
+            crate::provider::prices::money(cost),
+            crate::provider::prices::money(budget)
+        ));
+    }
+    if plan.limit_cost == 0 || plan.limit_cost > budget {
+        plan.limit_cost = budget;
+    }
+    Ok(())
+}
+
 /// A task sent to one of the author's profiles: planned as `storypnt run`
 /// plans, held to the spend power's budget, worked through, and recorded.
 /// The person at the command line has said yes already. (13.4, SAFE-015)
 fn on_a_profile(agent: &mut Agent, task: Task, args: &Json, model: &str) -> Result<Answer, String> {
     let name = task.name();
     let powers = agent.powers();
-    if !powers.person && powers.spend.is_none() {
-        return Err(crate::policy::needs(name, crate::policy::Power::Spend));
-    }
+    on_a_profile_gate(agent, name)?;
     let scene = match task.of_a_scene() {
         true => Some(scene_of(agent, required(args, "scene")?)?),
         false => None,
@@ -172,22 +373,7 @@ fn on_a_profile(agent: &mut Agent, task: Task, args: &Json, model: &str) -> Resu
     if !plan.problems.is_empty() {
         return Err(format!("{name} cannot start: {}", plan.problems.join("; ")));
     }
-    if let Some(budget) = powers.spend {
-        let budget = budget.max(0) as u64;
-        if let Some(cost) = plan.cost()
-            && cost > budget
-        {
-            return Err(format!(
-                "{name} is estimated at {}, more than the {} granted with --budget",
-                crate::provider::prices::money(cost),
-                crate::provider::prices::money(budget)
-            ));
-        }
-        // The run stops at the budget, whatever it was estimated at.
-        if plan.limit_cost == 0 || plan.limit_cost > budget {
-            plan.limit_cost = budget;
-        }
-    }
+    held_to_budget(name, &mut plan, powers.spend)?;
     let (ran, steps) = agent.run_task(&plan, &models)?;
     let step = steps.first();
     let version = step.and_then(|step| step.version.clone());

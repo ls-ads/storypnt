@@ -43,6 +43,12 @@ impl Story {
         })
     }
 
+    /// Whether a model has read the version `version` for `job`, `check`
+    /// or `extract`, and the run kept it.
+    pub fn read_already(&self, job: &str, version: &str) -> Result<bool, String> {
+        Ok(self.store.reading_of(job, version)?.is_some())
+    }
+
     /// Each scene's current prose, in the order the book tells them, for
     /// the scenes that have any. (CHECK-012)
     pub fn written(&mut self) -> Result<Vec<(Id, String)>, String> {
@@ -50,7 +56,7 @@ impl Story {
         let book = compile::Book::new(&world);
         let mut written = Vec::new();
         for slot in book.scenes() {
-            if let Some(scene) = &slot.scene
+            if let Some(scene) = slot.id()
                 && let Some((_, prose)) = self.prose(scene)?
             {
                 written.push((scene.clone(), prose));

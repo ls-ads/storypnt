@@ -38,9 +38,9 @@ storypnt review reject STORY PROPOSAL
 storypnt task list
 storypnt task show TASK
 storypnt world-from-premise STORY [--model MODEL]
-storypnt scene draft STORY SCENE [--model MODEL]
-storypnt extract STORY SCENE [--model MODEL]
-storypnt scene check STORY SCENE [--model MODEL]
+storypnt scene draft STORY [SCENE] [--model MODEL] [--cursor CURSOR] [--limit N] [--pending]
+storypnt extract STORY [SCENE] [--model MODEL] [--cursor CURSOR] [--limit N] [--pending]
+storypnt scene check STORY [SCENE] [--model MODEL] [--cursor CURSOR] [--limit N] [--pending]
 storypnt find-inconsistencies STORY [--model MODEL]
 storypnt task submit STORY TASK REVISION --model MODEL RESULT [--scene SCENE]
 storypnt --json TOOL STORY [ARGUMENTS]
@@ -351,7 +351,12 @@ The task commands are the work `storypnt run` gives a model, one task at
 a time. With `--model` NAME, a model you set up with `storypnt config`,
 storypnt shows what it would send, to which model and at what cost, and
 waits for your yes, as `run` does; `--yes` starts it without asking.
-Without `--model`, it goes to the model `run` would choose. With
+Without `--model`, it goes to the model `run` would choose. Without
+SCENE, a scene task runs over the book's scenes ten at a time (`--limit`
+says how many, `--cursor` goes on from the last page), and `--pending`
+takes only the scenes that still need it: a draft where there is no prose
+or it is stale, a reading where the current prose has not been read so.
+Each scene's result comes with its own status. With
 `--model caller`, storypnt calls no model: it prints what to send your
 own, with a revision, and `task submit` takes the answer back, only while
 the story still holds what it was made from. Either way the work is kept

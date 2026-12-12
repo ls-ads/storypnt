@@ -65,7 +65,7 @@ pub fn found(world: &World, answer: &Json) -> Result<Vec<(Id, String)>, String> 
     for item in items {
         let text = |key: &str| item.get(key).and_then(Json::as_str).map(quoted).unwrap_or_default();
         let scene = Id::new(item.get("scene").and_then(Json::as_str).unwrap_or_default().trim());
-        if !world.is_kind(&scene, "scene") {
+        if !world.is_kind(&scene, "scene") && !world.is_kind(&scene, "event") {
             continue;
         }
         let line = format!("- against the book: \"{}\": {}", text("words"), text("against"));

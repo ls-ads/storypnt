@@ -328,8 +328,8 @@ mod tests {
     use super::*;
     use crate::model::Side;
 
-    /// What rules cannot see is asked of the reading model: knowledge used
-    /// before it is had, a voice, and a meaning the records do not give.
+    /// What rules cannot see is asked of the reading model: someone acting
+    /// on what they have not learned, a voice, a meaning the records lack.
     /// (CHECK-012)
     #[test]
     fn a_check_asks_for_what_the_rules_cannot_see() {

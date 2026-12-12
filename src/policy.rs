@@ -631,6 +631,26 @@ impl Agent {
         crate::harness::tasks::plan_task(&mut self.story, task, target, models, model)
     }
 
+    /// The scenes a batch of `task` may take, with whether each needs it.
+    pub fn task_items(
+        &mut self,
+        task: crate::harness::tasks::Task,
+    ) -> Result<Vec<crate::harness::tasks::Item>, String> {
+        crate::harness::tasks::items(&mut self.story, task)
+    }
+
+    /// One run for `task` over the scenes `targets`, and the scenes it
+    /// could not take, with why.
+    pub fn plan_batch(
+        &mut self,
+        task: crate::harness::tasks::Task,
+        targets: &[Id],
+        models: &[crate::config::Configured],
+        model: &str,
+    ) -> Result<crate::harness::tasks::Batch, String> {
+        crate::harness::tasks::plan_batch(&mut self.story, task, targets, models, model)
+    }
+
     /// Start a task's planned run and work it through to its end, as this
     /// agent. Gives back how it ended and its steps.
     pub fn run_task(

@@ -418,11 +418,11 @@ A task's instructions and the JSON Schema its answer must meet.
 .TP
 .BI "storypnt world\-from\-premise" " story " "\-\-model caller"
 .TQ
-.BI "storypnt scene draft" " story scene " "\-\-model caller"
+.BI "storypnt scene draft" " story " "\fR[\fIscene\fR]\fB \-\-model caller"
 .TQ
-.BI "storypnt extract" " story scene " "\-\-model caller"
+.BI "storypnt extract" " story " "\fR[\fIscene\fR]\fB \-\-model caller"
 .TQ
-.BI "storypnt scene check" " story scene " "\-\-model caller"
+.BI "storypnt scene check" " story " "\fR[\fIscene\fR]\fB \-\-model caller"
 .TQ
 .BI "storypnt find\-inconsistencies" " story " "\-\-model caller"
 Prepare a task for your own model: what to send it, the shape of its
@@ -434,6 +434,15 @@ in place of
 storypnt shows the plan, waits for your yes or
 .BR \-\-yes ,
 and sends it.
+.IP
+Without a scene, a scene task runs over the book's scenes, ten at a time:
+.B \-\-limit
+says how many,
+.B \-\-cursor
+goes on from the page before, and
+.B \-\-pending
+takes only the scenes that still need it. Each scene comes back with
+its own status.
 .TP
 .BI "storypnt task submit" " story task revision " "\-\-model " "model result"
 Give back what your model made for a prepared task, as JSON, or

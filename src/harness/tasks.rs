@@ -272,6 +272,67 @@ pub fn plan_task(
     Ok(plan)
 }
 
+/// One scene a batch may take, and whether it still needs the task: a
+/// draft where it has no prose or its prose is stale, a reading where its
+/// current prose has not been read so. (13.9)
+pub struct Item {
+    pub scene: Id,
+    pub pending: bool,
+}
+
+/// Every scene of the book a scene task may take, in the order the book
+/// tells them.
+pub fn items(story: &mut Story, task: Task) -> Result<Vec<Item>, String> {
+    let mut items = Vec::new();
+    for line in story.scene_lines()? {
+        // The scene, or the event a scene with no object of its own tells.
+        let Some(scene) = line.slot.id().cloned() else {
+            continue;
+        };
+        let pending = match (task, &line.version) {
+            (Task::DraftScene, None) => true,
+            (Task::DraftScene, Some(_)) => !line.stale.is_empty(),
+            (_, None) => false,
+            (Task::Extract, Some(version)) => !story.read_already("extract", version.id.as_str())?,
+            (_, Some(version)) => !story.read_already("check", version.id.as_str())?,
+        };
+        items.push(Item { scene, pending });
+    }
+    Ok(items)
+}
+
+/// A batch's one run, if any scene could be planned, and the scenes
+/// that could not, with why.
+pub type Batch = (Option<Plan>, Vec<(Id, String)>);
+
+/// One run for a task over several scenes: each scene planned as
+/// `plan_task` plans it alone, then the steps put together and estimated
+/// again as one run. A scene that cannot be planned is given back with
+/// why, and the rest go on. (13.9)
+pub fn plan_batch(
+    story: &mut Story,
+    task: Task,
+    targets: &[Id],
+    models: &[Configured],
+    model: &str,
+) -> Result<Batch, String> {
+    let mut merged: Option<Plan> = None;
+    let mut refused = Vec::new();
+    for target in targets {
+        match plan_task(story, task, Some(target), models, model) {
+            Ok(plan) => match &mut merged {
+                Some(all) => all.steps.extend(plan.steps),
+                None => merged = Some(plan),
+            },
+            Err(why) => refused.push((target.clone(), why)),
+        }
+    }
+    if let Some(plan) = &mut merged {
+        plan.estimate_again(story, models)?;
+    }
+    Ok((merged, refused))
+}
+
 /// How a task's run ended: its own step's state and note, and what the
 /// run spent in tokens and millionths of a dollar.
 #[derive(Debug, Default)]
