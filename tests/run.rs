@@ -1193,6 +1193,37 @@ fn no_key_or_password_a_run_used_is_anywhere_in_the_story_file() {
     assert!(story.len() > 4096, "the story file was not read");
 }
 
+/// A `.env` nobody named is never read: with the key's variable unset, a
+/// run fails saying so, though a `.env` in the working folder and beside
+/// the story holds the variable, and the vendor is sent nothing.
+/// (SAFE-018)
+#[test]
+fn an_env_file_nobody_named_is_never_read() {
+    let standin = Standin::start(vec![written("the quay")]);
+    let settings = "key_env = STORYPNT_DOTENV_TEST_KEY\n";
+    let bench = Bench::new(&["The storm"], &standin, settings);
+    let dotenv = "STORYPNT_DOTENV_TEST_KEY=sk-dotenv-not-real\n";
+    std::fs::write(bench.folder.file(".env"), dotenv).unwrap();
+    std::fs::write(bench.folder.path().join("storypnt").join(".env"), dotenv).unwrap();
+    let mut args = vec!["--yes"];
+    args.extend(ALONE);
+    let out = bench
+        .command(&args)
+        .current_dir(bench.folder.path())
+        .env_remove("STORYPNT_DOTENV_TEST_KEY")
+        .output()
+        .unwrap();
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(said.contains("STORYPNT_DOTENV_TEST_KEY"), "{said}");
+    assert!(!said.contains("sk-dotenv-not-real"), "{said}");
+    assert!(standin.requests().is_empty(), "the vendor was sent something");
+    assert!(bench.prose(0).is_none());
+}
+
 /// A model whose vendor says its price, as OpenRouter does, is planned and
 /// held to a limit at that price, the one `storypnt config check` shows.
 /// (MODEL-004, SAFE-003, SAFE-004)

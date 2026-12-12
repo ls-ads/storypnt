@@ -632,11 +632,34 @@ impl Program {
             }
             std::thread::sleep(TICK);
         }
+        #[cfg(unix)]
         stop_all(&mut self.child);
-        // A stopped program's files are let go a moment after it ends.
-        let removing = Instant::now();
-        while std::fs::remove_dir_all(&self.folder).is_err() && self.folder.exists() && removing.elapsed() < LEAVING {
-            std::thread::sleep(TICK);
+        #[cfg(windows)]
+        if !at_once {
+            stop_all(&mut self.child);
+        }
+        // A stopped program's files are let go a moment after it ends. A
+        // stop does not wait for that: the folder goes on a thread of its
+        // own, so the run is told at once that the program is gone.
+        // (SAFE-005)
+        let folder = self.folder.clone();
+        let remove = move || {
+            let removing = Instant::now();
+            while std::fs::remove_dir_all(&folder).is_err() && folder.exists() && removing.elapsed() < LEAVING {
+                std::thread::sleep(TICK);
+            }
+        };
+        if at_once {
+            if std::thread::Builder::new()
+                .name("removing a folder".to_string())
+                .spawn(remove)
+                .is_err()
+            {
+                // No thread to spare: remove it here, late rather than never.
+                let _ = std::fs::remove_dir_all(&self.folder);
+            }
+        } else {
+            remove();
         }
     }
 }

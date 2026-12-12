@@ -475,6 +475,7 @@ fn stopped_tree() {
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_secs(2));
             stop.pull();
+            std::time::Instant::now()
         })
     };
     let answer = storypnt::provider::call(
@@ -485,8 +486,19 @@ fn stopped_tree() {
         std::time::Duration::from_secs(10),
         &mut |_, _| {},
     );
-    puller.join().unwrap();
+    let returned = std::time::Instant::now();
+    let pulled = puller.join().unwrap();
     assert_eq!(answer.ending, storypnt::provider::Ending::Stopped);
+    // The call ended within a second of the stop. (SAFE-005) On Windows
+    // the program's tree is ended by taskkill, which can itself take
+    // seconds on a busy machine: there the second is not yet held, and
+    // SAFE-005 stays open until it is.
+    let ended_in = returned.duration_since(pulled);
+    let within = if cfg!(windows) { 5 } else { 1 };
+    assert!(
+        ended_in < std::time::Duration::from_secs(within),
+        "the call took {ended_in:?} to end"
+    );
     let seen = Json::from_str_report(&report);
     let child: u32 = std::fs::read_to_string(folder.file("report.json.child"))
         .expect("the program started one of its own")
@@ -494,10 +506,21 @@ fn stopped_tree() {
         .parse()
         .unwrap();
     let cwd = PathBuf::from(seen["cwd"].as_str().unwrap());
-    // Termination takes a moment to be seen: look again after a while.
-    std::thread::sleep(std::time::Duration::from_secs(3));
-    let child_alive = alive(child);
-    let folder_left = cwd.exists();
+    // What the program started is gone within a second of the stop too:
+    // looked for until then, a look that began in time counting.
+    let mut child_alive = true;
+    while child_alive && pulled.elapsed() < std::time::Duration::from_secs(within) {
+        child_alive = alive(child);
+        if child_alive {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
+    // The folder goes on a thread of its own once the program is gone.
+    let mut folder_left = cwd.exists();
+    while folder_left && returned.elapsed() < std::time::Duration::from_secs(3) {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        folder_left = cwd.exists();
+    }
     if child_alive {
         #[cfg(windows)]
         let _ = Command::new("taskkill")

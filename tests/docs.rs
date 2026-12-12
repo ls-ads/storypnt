@@ -491,3 +491,144 @@ fn the_public_basics_are_in_place() {
     assert_eq!(parts.len(), 3, "{version}");
     assert!(parts.iter().all(|part| part.parse::<u64>().is_ok()), "{version}");
 }
+
+/// The page's own SQL, run against a story as another program would run
+/// it with any SQLite library: every example runs, and what each gives is
+/// what the page says it gives. The ids the page writes are put in place
+/// of the story's own. (FILE-007)
+#[test]
+fn the_format_pages_queries_read_a_story() {
+    let page = read(&repo().join("docs/file-format.md"));
+    let queries: Vec<String> = page
+        .split("```sql\n")
+        .skip(1)
+        .map(|block| block.split("```").next().unwrap().to_string())
+        .collect();
+    assert_eq!(
+        queries.len(),
+        5,
+        "the page's examples changed: say here what each gives"
+    );
+
+    let folder = Folder::new();
+    let path = folder.file("tides.storypnt");
+    let mut story = Story::create(&path).unwrap();
+    let world = story.world().unwrap();
+    let character = world.kind_by_key("character").unwrap().id.clone();
+    let ada = story.add_object(&character, "Ada Vex").unwrap();
+    let event = story.add_event_near(None, true, "The stair gives way").unwrap();
+    story
+        .save_prose(&event, "The stair gave way under her.", storypnt::tools::AUTHOR, "")
+        .unwrap();
+    story.close().unwrap();
+
+    let db = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let scene: String = db
+        .query_row("SELECT scene_id FROM version", [], |row| row.get(0))
+        .unwrap();
+    let rows = |query: &str| -> Vec<Vec<String>> {
+        let query = query
+            .replace("d03854cc6ea5c0dd", ada.as_str())
+            .replace("7ce603cd31de5076", &scene);
+        let mut statement = db.prepare(&query).unwrap_or_else(|error| panic!("{error}:\n{query}"));
+        let width = statement.column_count();
+        statement
+            .query_map([], |row| {
+                (0..width)
+                    .map(|at| {
+                        row.get_ref(at).map(|value| match value {
+                            rusqlite::types::ValueRef::Null => String::new(),
+                            rusqlite::types::ValueRef::Integer(n) => n.to_string(),
+                            rusqlite::types::ValueRef::Real(n) => n.to_string(),
+                            rusqlite::types::ValueRef::Text(text) => String::from_utf8_lossy(text).into_owned(),
+                            rusqlite::types::ValueRef::Blob(_) => "(blob)".to_string(),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+
+    // The characters, by name.
+    assert_eq!(
+        rows(&queries[0]),
+        vec![vec![ada.as_str().to_string(), "Ada Vex".to_string()]]
+    );
+    // One object's values, by field.
+    let values = rows(&queries[1]);
+    assert!(
+        values.iter().any(|row| row[0] == "name" && row[2] == "Ada Vex"),
+        "{values:?}"
+    );
+    // The scenes, with their current versions.
+    let scenes = rows(&queries[2]);
+    assert_eq!(scenes.len(), 1, "{scenes:?}");
+    assert_eq!(scenes[0][0], scene);
+    assert_eq!(scenes[0][1], "The stair gives way");
+    assert_eq!(scenes[0][2], "1");
+    assert_eq!(scenes[0][5], "6");
+    // A scene's text.
+    assert_eq!(
+        rows(&queries[3]),
+        vec![vec!["The stair gave way under her.".to_string()]]
+    );
+    // A scene's versions, with when each was made.
+    let versions = rows(&queries[4]);
+    assert_eq!(versions.len(), 1, "{versions:?}");
+    assert!(versions[0][3].starts_with("20"), "{versions:?}");
+}
+
+/// The trust model is published, and says both halves: what storypnt
+/// promises, and what it cannot promise, which names a vendor's handling
+/// of the text sent to it, a vendor's rules on content, and whether a
+/// model's draft is anyone's in law. The README points to it. Each
+/// promise and each limit is a paragraph of its own, so an emptied one
+/// fails here. (SAFE-010)
+#[test]
+fn the_trust_model_says_what_is_promised_and_what_cannot_be() {
+    let page = read(&repo().join("docs/trust.md"));
+    let section = |heading: &str| -> String {
+        let start = page
+            .find(&format!("\n## {heading}\n"))
+            .unwrap_or_else(|| panic!("docs/trust.md has no section \"{heading}\""));
+        let rest = &page[start + heading.len() + 5..];
+        rest[..rest.find("\n## ").unwrap_or(rest.len())].to_string()
+    };
+    let promises = section("The promises");
+    for promise in [
+        "Your work is not lost.",
+        "Your words stay yours.",
+        "Nothing is sent without your say.",
+    ] {
+        let at = promises
+            .find(promise)
+            .unwrap_or_else(|| panic!("no promise \"{promise}\""));
+        let paragraph = promises[at..].split("\n\n").next().unwrap();
+        assert!(
+            paragraph.split_whitespace().count() > 20,
+            "\"{promise}\" says almost nothing"
+        );
+    }
+    let cannot = section("What storypnt cannot promise");
+    for limit in [
+        "What a vendor does with your text.",
+        "What a vendor will write.",
+        "That a model's draft is original, or yours in law.",
+    ] {
+        let at = cannot.find(limit).unwrap_or_else(|| panic!("no limit \"{limit}\""));
+        let item = cannot[at..].split("\n- ").next().unwrap();
+        assert!(item.split_whitespace().count() > 25, "\"{limit}\" says almost nothing");
+    }
+    assert!(
+        cannot.contains("trains on it"),
+        "the page no longer says a vendor may train on text"
+    );
+    assert!(cannot.contains("copyright"), "the page no longer speaks of copyright");
+    let readme = read(&repo().join("README.md"));
+    assert!(
+        readme.contains("](docs/trust.md)"),
+        "the README does not point to the trust model"
+    );
+}
