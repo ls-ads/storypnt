@@ -71,6 +71,8 @@
 //! - `values` — what each type of field can hold, and reading what a person
 //!   typed. Pure.
 //! - `history` — the tree of changes: undo, redo and every branch.
+//! - `saving` — whether a write is going on, and for how long, so a view
+//!   can say it is saving when one is slow.
 //! - `model` — the shapes a story is made of: kinds, fields, values.
 //! - `store` — the story file, a SQLite database. The only module that
 //!   speaks SQL.
@@ -122,6 +124,7 @@ pub mod policy;
 pub mod prose;
 pub mod provider;
 pub mod run_cli;
+pub mod saving;
 pub mod send;
 pub mod shape;
 pub mod status_cli;

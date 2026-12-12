@@ -135,10 +135,36 @@ fn show(app: &mut App) -> Result<(), String> {
         give_back_screen(info);
     }));
 
+    // A write is made on this thread, so a slow one is said by a watcher
+    // of its own. (PERF-002)
+    let stop_watching = crate::saving::watch(app.saving(), crate::saving::BOUND, say_saving);
     let outcome = main_loop(&mut terminal, app);
+    stop_watching.store(true, std::sync::atomic::Ordering::SeqCst);
     mark_pastes(false);
     let restored = ratatui::try_restore().map_err(|error| format!("cannot give the terminal back: {error}"));
     outcome.and(restored)
+}
+
+/// Say on the bottom line that the story is being saved. The view's own
+/// thread is inside the write, so nothing else draws meanwhile; once it is
+/// out, the view draws itself whole again over this. (PERF-002)
+fn say_saving() {
+    use ratatui::crossterm::cursor::{MoveTo, RestorePosition, SavePosition};
+    use ratatui::crossterm::style::{Attribute, Print, SetAttribute};
+    use ratatui::crossterm::{execute, terminal};
+
+    let Ok((_, rows)) = terminal::size() else { return };
+    let mut out = std::io::stdout();
+    // If it cannot be written, the write still finishes; only the word is lost.
+    let _ = execute!(
+        out,
+        SavePosition,
+        MoveTo(0, rows.saturating_sub(1)),
+        SetAttribute(Attribute::Reverse),
+        Print(" saving… "),
+        SetAttribute(Attribute::Reset),
+        RestorePosition
+    );
 }
 
 /// Ask the terminal to mark where a paste starts and ends, so that pasted
@@ -190,6 +216,13 @@ fn take_turns(
 ) -> Result<(), String> {
     let mut draw = true;
     while !app.quit {
+        // Saving was said over the screen: draw all of it again.
+        if app.saving().take_said() {
+            terminal
+                .clear()
+                .map_err(|error| format!("cannot draw to the terminal: {error}"))?;
+            draw = true;
+        }
         if draw {
             terminal
                 .draw(|frame| app.draw(frame))

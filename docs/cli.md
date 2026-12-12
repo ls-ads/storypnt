@@ -569,7 +569,9 @@ sessions, and `g-` and `g+` move back and forth through each state the
 story has passed through, across the branches of its history. `ma` marks what is under the cursor
 and `'a` goes back to it. `Ctrl-c` stops a model run at once, and nothing
 of the answer it was writing is kept. `Ctrl-l` reads the story again and
-redraws the screen. `q` quits; every change is already saved.
+redraws the screen. `q` quits; every change is already saved. Each
+change is on the disk before the screen shows it; if the disk takes longer
+than a quarter of a second, the bottom line says `saving…` until it is done.
 
 In Draft, `e` opens the scene in your editor, and saving it makes a new
 version. `r` drafts the scene, chapter or part with a model, and `R`

@@ -232,6 +232,10 @@ fn a_story_of_2000_objects_and_500000_words_stays_quick() {
         "a change written, flush included: fastest {:.2?}, middle {:.2?}, 9 in 10 within {:.2?}, slowest {:.2?}",
         writes[0], writes[20], writes[36], writes[39]
     );
+    // The write stays on the view's thread so that a change is on the disk
+    // before it is shown (D-025): it must fit in one frame. One slower now
+    // and then, as a disk is, is what the saving notice is for. (PERF-002)
+    within("a change written, 9 in 10", writes[36], Duration::from_millis(16));
 
     // PERF-008: one scene's brief, the book's order worked out first as it
     // is for each brief shown; then every brief of the book, each given the

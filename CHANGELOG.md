@@ -459,6 +459,9 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- When the disk is slow to take a change (over a quarter of a second),
+  the screen's bottom line says `saving…` until it has, instead of
+  seeming stuck. CI now runs the timing tests in a release build.
 - Without the content power, `list_proposals` says which proposals are
   the agent's own (`you`) and which are `someone else`'s, not the name
   another agent or a model chose, which could carry the story's words.

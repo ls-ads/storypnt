@@ -294,6 +294,9 @@ struct Prompt {
 
 pub struct App {
     story: Story,
+    /// Each write to the story, marked as it goes, for the screen to say
+    /// it is saving when one is slow. (PERF-002)
+    saving: Arc<crate::saving::Saving>,
     /// The story as last read.
     world: Arc<World>,
     /// The story's name, shown at the top right.
@@ -378,12 +381,20 @@ pub struct App {
 }
 
 impl App {
+    /// The marks of each write to the story, for a watcher. (PERF-002)
+    pub fn saving(&self) -> Arc<crate::saving::Saving> {
+        self.saving.clone()
+    }
+
     pub fn new(mut story: Story, title: String, theme: Theme) -> Result<App, String> {
         let world = story.world()?;
         let notice = story.take_notice();
+        let saving = Arc::new(crate::saving::Saving::default());
+        story.watch_saving(saving.clone());
         // Plot and Draft start empty and are worked out when first shown.
         let nothing = Arc::new(World::default());
         let mut app = App {
+            saving,
             world_view: WorldView::new(),
             plot: PlotPane::new(nothing.clone()),
             draft: DraftPane::new(nothing, Vec::new()),

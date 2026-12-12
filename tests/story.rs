@@ -771,3 +771,40 @@ fn a_dial_step_is_made_on_the_value_the_file_holds_not_an_older_one() {
     let world = story.world().unwrap();
     assert_eq!(world.value(&mira, &warmth, Side::Both), Some(&Value::Number(9)));
 }
+
+/// A write held up (here by another program holding the story's write
+/// lock) is marked while it waits, so a view can say it is saving; a
+/// quick one is not said. (PERF-002)
+#[test]
+fn a_slow_write_is_marked_for_the_view_to_say_it_is_saving() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    let folder = Folder::new();
+    let path = folder.file("s.storypnt");
+    let mut story = Story::create(&path).unwrap();
+    let saving = Arc::new(storypnt::saving::Saving::default());
+    story.watch_saving(saving.clone());
+    let said = Arc::new(AtomicUsize::new(0));
+    let counted = said.clone();
+    let stop = storypnt::saving::watch(saving.clone(), Duration::from_millis(150), move || {
+        counted.fetch_add(1, Ordering::SeqCst);
+    });
+    let character = story.world().unwrap().kind_by_key("character").unwrap().id.clone();
+    story.add_object(&character, "Quick").unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(said.load(Ordering::SeqCst), 0);
+
+    let holder = Connection::open(&path).unwrap();
+    holder.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let held = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(400));
+        holder.execute_batch("COMMIT").unwrap();
+    });
+    story.add_object(&character, "Slow").unwrap();
+    held.join().unwrap();
+    assert_eq!(said.load(Ordering::SeqCst), 1);
+    assert!(saving.take_said());
+    stop.store(true, Ordering::SeqCst);
+}

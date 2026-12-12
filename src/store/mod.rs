@@ -34,6 +34,9 @@ pub struct Store {
     /// Said once, after opening: the file was upgraded, and where the copy
     /// of it as it was is kept.
     notice: Option<String>,
+    /// Marked at each write's start and end, for a view to say it is
+    /// saving when one is slow. (PERF-002)
+    saving: Option<std::sync::Arc<crate::saving::Saving>>,
 }
 
 /// The name a new story's own object is given: the file's name, less
@@ -99,6 +102,7 @@ impl Store {
         let mut store = Store {
             conn: Self::connect(path)?,
             notice: None,
+            saving: None,
         };
         // The tables go in before write-ahead logging is switched on, so the
         // finished file is complete on disk by itself from its first moment.
@@ -161,7 +165,11 @@ impl Store {
             ));
         }
 
-        let mut store = Store { conn, notice: None };
+        let mut store = Store {
+            conn,
+            notice: None,
+            saving: None,
+        };
         if format < schema::FORMAT {
             store.upgrade(path, format)?;
         }
@@ -244,7 +252,23 @@ impl Store {
     }
 
     /// Run `work` as one transaction: all of it is saved, or none of it.
+    /// Mark each write from now on in `saving`. (PERF-002)
+    pub fn watch_saving(&mut self, saving: std::sync::Arc<crate::saving::Saving>) {
+        self.saving = Some(saving);
+    }
+
     pub fn transaction<T>(&mut self, work: impl FnOnce(&Store) -> Result<T, String>) -> Result<T, String> {
+        if let Some(saving) = &self.saving {
+            saving.begin();
+        }
+        let done = self.transaction_unmarked(work);
+        if let Some(saving) = &self.saving {
+            saving.end();
+        }
+        done
+    }
+
+    fn transaction_unmarked<T>(&mut self, work: impl FnOnce(&Store) -> Result<T, String>) -> Result<T, String> {
         // IMMEDIATE takes the write lock at the start, so two processes that
         // both want to write queue up instead of failing halfway.
         self.conn.execute_batch("BEGIN IMMEDIATE").map_err(failed)?;

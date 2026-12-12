@@ -129,6 +129,12 @@ impl Story {
         self.decider = Some(AUTHOR.to_string());
     }
 
+    /// Mark each write from now on in `saving`, for a view to say it is
+    /// saving when one is slow. (PERF-002)
+    pub fn watch_saving(&mut self, saving: std::sync::Arc<crate::saving::Saving>) {
+        self.store.watch_saving(saving);
+    }
+
     pub fn act_as(&mut self, who: &str) {
         self.who = who.to_string();
     }
