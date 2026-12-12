@@ -711,3 +711,35 @@ fn import_brings_a_manuscript_in_as_chapters_and_scenes() {
     let empty = storypnt_in(folder.path(), &["import", "tides.storypnt", "empty.txt"]);
     assert_eq!(empty.status.code(), Some(1));
 }
+
+/// A Word document, compressed as Word writes one, comes in by its
+/// heading styles, its title left out and its italics kept. (OUT-008)
+#[test]
+fn import_reads_a_word_document_by_its_headings() {
+    let folder = Folder::new();
+    let path = folder.file("tides.storypnt");
+    storypnt::tools::Story::create(&path).unwrap().close().unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/low-tide.docx");
+    std::fs::copy(fixture, folder.file("low-tide.docx")).unwrap();
+    let output = storypnt_in(folder.path(), &["import", "tides.storypnt", "low-tide.docx"]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert!(
+        text(&output.stdout).starts_with("brought in 2 parts, 2 chapters and 3 scenes"),
+        "{}",
+        text(&output.stdout)
+    );
+    let prose = storypnt_in(folder.path(), &["prose", "tides.storypnt", "--chapter", "Low Water"]);
+    let prose = text(&prose.stdout);
+    assert!(prose.contains("fell into the *harbour*."), "{prose}");
+    assert!(prose.contains("Morning came grey over the & mud."), "{prose}");
+    assert!(!prose.contains("Low Tide"), "{prose}");
+
+    std::fs::write(folder.file("broken.docx"), "not a zip").unwrap();
+    let broken = storypnt_in(folder.path(), &["import", "tides.storypnt", "broken.docx"]);
+    assert_eq!(broken.status.code(), Some(1));
+    assert!(
+        text(&broken.stderr).contains("cannot read broken.docx"),
+        "{}",
+        text(&broken.stderr)
+    );
+}

@@ -147,6 +147,58 @@ pub fn read_stored(archive: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
     Some(files)
 }
 
+/// The files in any zip archive, read through the directory at its end:
+/// each stored or compressed with DEFLATE, the two ways nearly every
+/// archive is written, and each checked against its checksum. `most`
+/// bounds each file once read. (OUT-008)
+pub fn read(archive: &[u8], most: usize) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let u16_at = |at: usize| -> Option<usize> {
+        Some(usize::from(u16::from_le_bytes(
+            archive.get(at..at + 2)?.try_into().ok()?,
+        )))
+    };
+    let u32_at = |at: usize| -> Option<u32> { Some(u32::from_le_bytes(archive.get(at..at + 4)?.try_into().ok()?)) };
+    let broken = || "it is not a zip archive, or it is cut short".to_string();
+    // The end record is the last thing, followed by a comment of at most
+    // 64 KB, so it is looked for backwards.
+    let lowest = archive.len().saturating_sub(22 + 0xFFFF);
+    let end = (lowest..archive.len().saturating_sub(21))
+        .rev()
+        .find(|&at| u32_at(at) == Some(0x0605_4b50))
+        .ok_or_else(broken)?;
+    let count = u16_at(end + 10).ok_or_else(broken)?;
+    let mut at = u32_at(end + 16).ok_or_else(broken)? as usize;
+    let mut files = Vec::with_capacity(count);
+    for _ in 0..count {
+        if u32_at(at) != Some(0x0201_4b50) {
+            return Err(broken());
+        }
+        let field = |offset: usize| u16_at(at + offset).ok_or_else(broken);
+        let method = field(10)?;
+        let crc = u32_at(at + 16).ok_or_else(broken)?;
+        let packed = u32_at(at + 20).ok_or_else(broken)? as usize;
+        let (name_len, extra_len, comment_len) = (field(28)?, field(30)?, field(32)?);
+        let local = u32_at(at + 42).ok_or_else(broken)? as usize;
+        let name = archive.get(at + 46..at + 46 + name_len).ok_or_else(broken)?;
+        let name = String::from_utf8_lossy(name).into_owned();
+        at += 46 + name_len + extra_len + comment_len;
+
+        // The file's own header has its own name and extra lengths.
+        let data_at = local + 30 + u16_at(local + 26).ok_or_else(broken)? + u16_at(local + 28).ok_or_else(broken)?;
+        let data = archive.get(data_at..data_at + packed).ok_or_else(broken)?;
+        let bytes = match method {
+            0 => data.to_vec(),
+            8 => crate::inflate::inflate(data, most).map_err(|error| format!("{name} cannot be read: {error}"))?,
+            _ => return Err(format!("{name} is compressed in a way storypnt cannot read")),
+        };
+        if crc32(&bytes) != crc {
+            return Err(format!("{name} does not match its checksum"));
+        }
+        files.push((name, bytes));
+    }
+    Ok(files)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -178,6 +230,16 @@ mod tests {
         let end = &archive[archive.len() - 22..];
         assert_eq!(&end[..4], &0x0605_4b50u32.to_le_bytes());
         assert_eq!(u16::from_le_bytes([end[10], end[11]]), 3);
+    }
+
+    #[test]
+    fn any_archive_reads_back_through_its_directory() {
+        let files: [(&str, &[u8]); 2] = [("a.txt", b"low water"), ("b/c.xml", b"<c/>")];
+        let archive = stored(&files, 1_796_479_389);
+        let read = read(&archive, 1000).unwrap();
+        assert_eq!(read[1], ("b/c.xml".to_string(), b"<c/>".to_vec()));
+        assert!(super::read(&archive[..archive.len() - 30], 1000).is_err());
+        assert!(super::read(b"not a zip", 1000).is_err());
     }
 
     #[test]

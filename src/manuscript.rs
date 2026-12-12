@@ -7,8 +7,11 @@
 //! chapters, and any deeper one breaks a scene. Plain text is read by its
 //! lines: a short line that starts `Chapter` or `Part` heads one. In both,
 //! a line of `***`, `* * *`, `---`, `___` or `#` alone breaks a scene.
-//! Reading is pure; `bring_in` writes what was read into a story.
+//! A DOCX is read as Markdown would be, its heading styles standing for
+//! the heading levels. Reading is pure; `bring_in` writes what was read
+//! into a story.
 
+use crate::export::xml;
 use crate::model::{Id, Side, Value};
 use crate::tools::{AUTHOR, Story};
 
@@ -95,6 +98,122 @@ pub fn read(text: &str, markdown: bool) -> Manuscript {
     }
     book.parts.retain(|part| !part.chapters.is_empty());
     book
+}
+
+/// The text of a DOCX as Markdown: each heading as `#`s by its outline
+/// level, each other paragraph as a line with a blank line after, and
+/// italic runs between asterisks.
+pub fn docx_markdown(archive: &[u8]) -> Result<String, String> {
+    // A novel's document is a few megabytes; more is not a manuscript.
+    const MOST: usize = 64 << 20;
+    let files = crate::zip::read(archive, MOST)?;
+    let file = |name: &str| {
+        files
+            .iter()
+            .find(|(found, _)| found == name)
+            .map(|(_, bytes)| String::from_utf8_lossy(bytes).into_owned())
+    };
+    let document = file("word/document.xml").ok_or("it is not a Word document: it has no word/document.xml")?;
+    let document = xml::parse(&document).map_err(|error| format!("its text cannot be read: {error}"))?;
+    let levels = file("word/styles.xml")
+        .and_then(|styles| xml::parse(&styles).ok())
+        .map(|styles| heading_styles(&styles))
+        .unwrap_or_default();
+    let mut out = String::new();
+    for paragraph in document.find("w:p") {
+        let style = paragraph
+            .find("w:pStyle")
+            .first()
+            .and_then(|style| style.attribute("w:val"))
+            .map(str::to_string);
+        let own_level = paragraph
+            .find("w:outlineLvl")
+            .first()
+            .and_then(|level| level.attribute("w:val")?.parse::<usize>().ok());
+        // The title page and the closing line are not the story's text:
+        // Word's styles for them, and storypnt's own export's.
+        if style
+            .as_deref()
+            .is_some_and(|style| ["Title", "Subtitle", "Byline", "Contact", "End"].contains(&style))
+        {
+            continue;
+        }
+        let level = own_level.or_else(|| style.as_ref().and_then(|style| level_of(style, &levels)));
+        let text = paragraph_text(paragraph, level.is_none());
+        let text = text.trim();
+        match level {
+            Some(level) if level < 6 && !text.is_empty() => {
+                out.push_str(&"#".repeat(level + 1));
+                out.push(' ');
+                out.push_str(text);
+            }
+            _ => out.push_str(text),
+        }
+        out.push_str("\n\n");
+    }
+    Ok(out)
+}
+
+/// The outline level each paragraph style gives, by the style's id.
+fn heading_styles(styles: &xml::Element) -> Vec<(String, usize)> {
+    styles
+        .find("w:style")
+        .into_iter()
+        .filter_map(|style| {
+            let id = style.attribute("w:styleId")?;
+            let level = style
+                .find("w:outlineLvl")
+                .first()
+                .and_then(|level| level.attribute("w:val")?.parse().ok())
+                .or_else(|| {
+                    let name = style.find("w:name").first()?.attribute("w:val")?.to_lowercase();
+                    name.strip_prefix("heading ")?.parse::<usize>().ok()?.checked_sub(1)
+                })?;
+            Some((id.to_string(), level))
+        })
+        .collect()
+}
+
+/// A style's outline level: from the document's styles, or from Word's
+/// own names for its headings when the styles say nothing.
+fn level_of(style: &str, levels: &[(String, usize)]) -> Option<usize> {
+    if let Some((_, level)) = levels.iter().find(|(id, _)| id == style) {
+        return Some(*level);
+    }
+    style
+        .strip_prefix("Heading")
+        .and_then(|number| number.parse::<usize>().ok())
+        .and_then(|number| number.checked_sub(1))
+}
+
+/// The words of a paragraph, its italic runs marked when `marked`.
+fn paragraph_text(paragraph: &xml::Element, marked: bool) -> String {
+    let mut out = String::new();
+    for run in paragraph.find("w:r") {
+        let italic = marked
+            && run
+                .find("w:i")
+                .first()
+                .is_some_and(|italic| !matches!(italic.attribute("w:val"), Some("0" | "false" | "off")));
+        let mut words = String::new();
+        for piece in run.elements() {
+            match piece.name.as_str() {
+                "w:t" => words.push_str(&piece.text()),
+                "w:tab" => words.push(' '),
+                "w:br" | "w:cr" if piece.attribute("w:type") != Some("page") => words.push(' '),
+                _ => {}
+            }
+        }
+        if italic && !words.trim().is_empty() {
+            let (lead, rest) = words.split_at(words.len() - words.trim_start().len());
+            let trimmed = rest.trim_end();
+            let tail = &rest[trimmed.len()..];
+            out.push_str(&format!("{lead}*{trimmed}*{tail}"));
+        } else {
+            out.push_str(&words);
+        }
+    }
+    out
 }
 
 /// A Markdown heading's level and its words, if `line` is one.
@@ -341,6 +460,26 @@ mod tests {
         let book = read("Before it all.\n\n# One\n\nThen.\n", true);
         assert_eq!(book.parts[0].chapters[0].name, None);
         assert_eq!(book.parts[0].chapters[1].name.as_deref(), Some("One"));
+    }
+
+    #[test]
+    fn a_docx_reads_as_markdown_by_its_heading_styles() {
+        let document = "<w:document xmlns:w=\"w\"><w:body>\
+            <w:p><w:pPr><w:pStyle w:val=\"Title\"/></w:pPr><w:r><w:t>Low Tide</w:t></w:r></w:p>\
+            <w:p><w:pPr><w:pStyle w:val=\"Chap\"/></w:pPr><w:r><w:t>Low Water</w:t></w:r></w:p>\
+            <w:p><w:r><w:t xml:space=\"preserve\">She fell into the </w:t></w:r>\
+            <w:r><w:rPr><w:i/></w:rPr><w:t>harbour</w:t></w:r><w:r><w:t>.</w:t></w:r></w:p>\
+            <w:p><w:pPr><w:pStyle w:val=\"Heading2\"/></w:pPr><w:r><w:t>Later</w:t></w:r></w:p>\
+            </w:body></w:document>";
+        let styles = "<w:styles xmlns:w=\"w\"><w:style w:styleId=\"Chap\"><w:name w:val=\"Chapter\"/>\
+            <w:pPr><w:outlineLvl w:val=\"0\"/></w:pPr></w:style></w:styles>";
+        let files: [(&str, &[u8]); 2] = [
+            ("word/document.xml", document.as_bytes()),
+            ("word/styles.xml", styles.as_bytes()),
+        ];
+        let markdown = super::docx_markdown(&crate::zip::stored(&files, 0)).unwrap();
+        assert_eq!(markdown, "# Low Water\n\nShe fell into the *harbour*.\n\n## Later\n\n");
+        assert!(super::docx_markdown(&crate::zip::stored(&files[1..], 0)).is_err());
     }
 
     #[test]

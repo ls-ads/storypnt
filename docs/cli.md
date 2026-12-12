@@ -177,14 +177,19 @@ more.
 `storypnt import` STORY MANUSCRIPT brings a manuscript you have already
 written into the story, after whatever it tells: make the story with
 `storypnt new` first. A file ending `.md` or `.markdown` is read as
-Markdown, anything else as plain text.
+Markdown, one ending `.docx` as a Word document, anything else as plain
+text.
 
 | In | A part | A chapter | A scene break |
 |---|---|---|---|
 | Markdown | The higher of two heading levels | A heading (the next level, if there are parts) | A deeper heading, or `***`, `* * *` or `---` alone |
+| Word (`.docx`) | The higher of two heading styles | A heading style (Heading 1, or Heading 2 under parts) | A deeper heading, or `***`, `* * *` or `#` alone |
 | Plain text | A short line that starts `Part` | A short line that starts `Chapter` | `***`, `* * *` or `---` alone |
 
-Text before the first heading is a chapter of its own, numbered. Each
+Text before the first heading is a chapter of its own, numbered. A Word
+document's title, subtitle and byline are left out, and its italics come
+in between asterisks. A book storypnt exported as DOCX comes back in as
+it went out. Each
 scene becomes an event told on the page, named by its first words, in its
 chapter, with its text kept as your own prose, so a model's draft never
 takes its place. Plain text with no blank lines has a paragraph to a

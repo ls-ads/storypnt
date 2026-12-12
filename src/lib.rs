@@ -44,6 +44,11 @@
 //!   back: the format of `storypnt dump` and `storypnt load`. Pure.
 //! - `export` — the book as Markdown, plain text, HTML, an ebook or a
 //!   manuscript to submit, from a draft. Pure.
+//! - `bible` — the world as notes to read: `export --format bible`. Pure.
+//! - `manuscript` — a manuscript already written, read into parts,
+//!   chapters and scenes and brought into a story: `storypnt import`.
+//! - `inflate` — DEFLATE read back, for a zip a word processor wrote.
+//!   Pure.
 //! - `authorship` — who wrote the words of each scene and of the book,
 //!   counted from the versions kept. Pure.
 //! - `find` — one search through every name, value and scene's prose, and
@@ -65,7 +70,7 @@
 //!   speaks SQL.
 //! - `folders` — where storypnt keeps what is not in a story.
 //! - `zip`, `dates` — a zip of files stored as they are, for EPUB and
-//!   DOCX, and the calendar date of a moment. Pure.
+//!   DOCX, any zip read back, and the calendar date of a moment. Pure.
 //! - `provider` — calling a model, in the four wire formats nearly every
 //!   vendor speaks: the one module that reaches the network.
 //!
@@ -90,6 +95,7 @@ pub mod find;
 pub mod folders;
 pub mod harness;
 pub mod history;
+pub mod inflate;
 pub mod language;
 pub mod manuscript;
 pub mod mcp;

@@ -159,11 +159,21 @@ fn export_bible(path: &Path, out: Option<&Path>, piece: Option<&Piece>) -> Resul
 /// Bring a manuscript into the story as chapters and scenes. (OUT-008)
 fn import_manuscript(path: &Path, manuscript: &Path) -> Result<(), String> {
     let shown = manuscript.display();
-    let text = std::fs::read_to_string(manuscript).map_err(|error| format!("cannot read {shown}: {error}"))?;
-    let markdown = manuscript
+    let bytes = std::fs::read(manuscript).map_err(|error| format!("cannot read {shown}: {error}"))?;
+    let ending = manuscript
         .extension()
-        .is_some_and(|ending| ending.eq_ignore_ascii_case("md") || ending.eq_ignore_ascii_case("markdown"));
-    let book = storypnt::manuscript::read(&text, markdown);
+        .and_then(|ending| ending.to_str())
+        .unwrap_or_default()
+        .to_lowercase();
+    let book = match ending.as_str() {
+        "docx" => {
+            let text =
+                storypnt::manuscript::docx_markdown(&bytes).map_err(|error| format!("cannot read {shown}: {error}"))?;
+            storypnt::manuscript::read(&text, true)
+        }
+        "md" | "markdown" => storypnt::manuscript::read(&String::from_utf8_lossy(&bytes), true),
+        _ => storypnt::manuscript::read(&String::from_utf8_lossy(&bytes), false),
+    };
     if book.parts.is_empty() {
         return Err(format!("{shown} holds no text to bring in"));
     }

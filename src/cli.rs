@@ -21,8 +21,8 @@ Usage:
                           write the book as markdown, chapters, text, html,
                           epub, kindle or docx; or bible, the world as notes
   storypnt import STORY MANUSCRIPT
-                          bring a Markdown or text manuscript in as chapters
-                          and scenes
+                          bring a Markdown, Word or text manuscript in as
+                          chapters and scenes
   storypnt dump STORY [-o|--out FILE]
                           write the whole story as one text file, for git
   storypnt load TEXT [-o|--out STORY]
@@ -132,8 +132,8 @@ model is asked anything and nothing is spent.
 
 import reads a manuscript you have already written into the story, after
 what it tells: in Markdown, a heading is a chapter (with two levels, the
-higher are parts); in plain text, a short line that starts Chapter or
-Part. A line of ***, * * * or --- breaks a scene. Each scene becomes an
+higher are parts); in a Word document (.docx), a heading style; in plain
+text, a short line that starts Chapter or Part. A line of ***, * * * or --- breaks a scene. Each scene becomes an
 event told on the page, named by its first words, with its text kept as
 your prose. Make the story with new first; u takes the import back a
 step at a time.
@@ -188,7 +188,7 @@ pub enum Command {
         /// One chapter or part alone, with `--chapter` or `--part`.
         piece: Option<Piece>,
     },
-    /// `import STORY MANUSCRIPT`: bring a Markdown or text manuscript into
+    /// `import STORY MANUSCRIPT`: bring a Markdown, DOCX or text manuscript into
     /// the story as chapters and scenes. (OUT-008)
     Import { story: PathBuf, manuscript: PathBuf },
     /// `dump STORY [--out FILE]`: write the whole story as text. (FILE-009)

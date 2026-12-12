@@ -212,9 +212,10 @@ This project follows [Semantic Versioning](https://semver.org/).
   `next_cursor` for the next page, and `changed` for what a change did.
   Arguments a tool's schema does not allow are refused, not bent to fit.
   `--json` prints that answer from the command line.
-- `storypnt import STORY MANUSCRIPT` brings a Markdown or plain-text
-  manuscript in as parts, chapters and scenes, each scene's text kept as
-  the author's own prose.
+- `storypnt import STORY MANUSCRIPT` brings a Markdown, Word (`.docx`) or
+  plain-text manuscript into a story: its headings make the parts and
+  chapters, its breaks the scenes, and each scene's text is kept as the
+  author's own prose.
 - `Ctrl-l` in the terminal view reads the story again and redraws the
   whole screen.
 - `storypnt export STORY --format bible` writes the story bible: the world
