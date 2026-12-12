@@ -323,6 +323,15 @@ fn keys_reach_it_through_tmux_inside_tmux() {
     );
     let tmux = Tmux::start("nested-outer", &command);
     tmux.wait_for("nested · story");
+    add_a_character_and_step_a_dial(&tmux);
+    assert_eq!(folder.names(), ["nested.storypnt"]);
+}
+
+/// What a person does through a terminal that passes their keys on: open
+/// the characters, start a name and take it back with Escape, add one, step
+/// a dial, undo and redo, and quit.
+#[cfg(unix)]
+fn add_a_character_and_step_a_dial(tmux: &Tmux) {
     tmux.type_text("j");
     tmux.wait_for("a add a character");
 
@@ -347,7 +356,43 @@ fn keys_reach_it_through_tmux_inside_tmux() {
 
     tmux.type_text("q");
     tmux.wait_for_exit();
-    assert_eq!(folder.names(), ["nested.storypnt"]);
+}
+
+/// Over SSH, and nested across it: a tmux here runs `ssh -t` to this same
+/// machine, where a second tmux runs storypnt, as a person on a server
+/// works inside the tmux on their own machine. Keys pass through a tmux,
+/// ssh's terminal, and a tmux again. It needs an SSH server on localhost
+/// that takes this user's key without asking, which CI sets up on Linux
+/// and says so in STORYPNT_SSH_TEST; anywhere else it does nothing.
+#[cfg(unix)]
+#[test]
+#[ignore = "needs tmux and an SSH server on localhost; CI runs it on Linux"]
+fn keys_reach_it_over_ssh_through_tmux_at_both_ends() {
+    if std::env::var_os("STORYPNT_SSH_TEST").is_none() {
+        // CI on Linux sets it up; a run there without it proves nothing.
+        assert!(
+            !(cfg!(target_os = "linux") && std::env::var_os("CI").is_some()),
+            "CI on Linux should have started an SSH server for this test"
+        );
+        eprintln!("no SSH server on localhost here: STORYPNT_SSH_TEST is not set");
+        return;
+    }
+    let folder = Folder::new();
+    let story = folder.file("remote.storypnt");
+    make_story(&story);
+
+    let inner = Tmux::named("remote-inner");
+    let remote = format!(
+        "unset TMUX; exec tmux -u -L {} -f /dev/null new-session -s {} {}",
+        inner.server,
+        inner.session,
+        quoted(&storypnt_on(&story))
+    );
+    let command = format!("exec ssh -t -o BatchMode=yes localhost {}", quoted(&remote));
+    let tmux = Tmux::start("remote-outer", &command);
+    tmux.wait_for("remote · story");
+    add_a_character_and_step_a_dial(&tmux);
+    assert_eq!(folder.names(), ["remote.storypnt"]);
 }
 
 /// An agent's change, made on a connection of its own while the author
