@@ -410,7 +410,7 @@ storypnt mcp tides.storypnt --allow-content
 |---|---|
 | `--api` API | How the vendor is spoken to: `anthropic`, `openai`, `compatible` (Chat Completions, spoken by most other vendors and by local servers), `gemini`, or `agent`: a vendor's own agent program, which drafts on your subscription. |
 | `--model` ID | The vendor's name for the model, such as `claude-opus-5-5`. |
-| `--url` URL | Where the model answers. Needed for `compatible`, such as `http://localhost:11434/v1`. |
+| `--endpoint` URL | Where the model answers. Needed for `compatible`, such as `http://localhost:11434/v1`. |
 | `--command` CMD | For `agent`, the command that starts the program speaking the Agent Client Protocol, such as `codex-acp`; [models.md](models.md#subscriptions) gives others. The program starts in an empty folder of its own, every tool it asks for is refused, and it takes no key: sign in with the program itself. |
 | `--vendor` NAME | Who sells it, kept with each version it writes. Otherwise it is taken from the api or the url. |
 | `--key-env` VAR | The environment variable that holds the key, if not the vendor's usual one. |
@@ -431,7 +431,7 @@ money.
 
 ```sh
 storypnt config add opus --api anthropic --model claude-opus-5-5
-storypnt config add local --api compatible --model llama3.3 --url http://localhost:11434/v1
+storypnt config add local --api compatible --model llama3.3 --endpoint http://localhost:11434/v1
 storypnt config add codex --api agent --command codex-acp
 storypnt config check opus
 ```

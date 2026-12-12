@@ -31,7 +31,7 @@ Flags for add (--price-in=4 works as --price-in 4):
   --api API            anthropic, openai, compatible (Chat Completions), gemini,
                        or agent: a vendor's own agent program, on your subscription
   --model ID           the vendor's name for the model, such as claude-opus-5-5
-  --url URL            where it answers; needed for compatible, such as http://localhost:11434/v1
+  --endpoint URL       where it answers; needed for compatible, such as http://localhost:11434/v1
   --command CMD        for agent: what starts the program speaking the Agent
                        Client Protocol, such as codex-acp
   --vendor NAME        who sells it, kept with each version it writes (else from the api or url)
@@ -290,7 +290,8 @@ fn edit(path: &Path, out: &mut dyn Write) -> Result<(), String> {
 const FLAGS: &[(&str, &str)] = &[
     ("api", "api"),
     ("model", "model"),
-    ("url", "url"),
+    // The endpoint is kept as `url` in providers.ini. (Convention A9)
+    ("endpoint", "url"),
     ("command", "command"),
     ("vendor", "vendor"),
     ("key-env", "key_env"),
@@ -319,6 +320,9 @@ fn add(path: &Path, args: &[&str], input: &mut dyn BufRead, out: &mut dyn Write,
                 None => (flag, None),
             };
             let flag = flag.replace('_', "-");
+            if flag == "url" {
+                return Err("--url is now --endpoint, as every datapnt tool names it".to_string());
+            }
             let (_, key) = FLAGS
                 .iter()
                 .find(|(known, _)| *known == flag)

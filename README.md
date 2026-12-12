@@ -249,7 +249,7 @@ storypnt calls models too, once one is set up:
 
 ```sh
 storypnt config add opus --api anthropic --model claude-opus-5-5
-storypnt config add local --api compatible --model llama3.3 --url http://localhost:11434/v1
+storypnt config add local --api compatible --model llama3.3 --endpoint http://localhost:11434/v1
 storypnt config check opus     # asks the vendor; sends no story
 ```
 

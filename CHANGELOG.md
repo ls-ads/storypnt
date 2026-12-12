@@ -430,6 +430,9 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- `config add` and `config set` take a model's address as `--endpoint`,
+  the word every datapnt tool uses; `--url` is refused with the new name.
+  `providers.ini` still keeps it as `url`.
 - The story file is format 4. A format 1, 2 or 3 story is upgraded when
   it opens, and a copy of it as it was is kept beside it.
 - `y` says it sent the text to the terminal's clipboard, since whether the
