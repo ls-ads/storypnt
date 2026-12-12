@@ -71,7 +71,39 @@ impl Drop for Folder {
 
 /// The sandbox of this test program.
 pub fn sandbox() -> &'static Path {
-    storypnt::host::sandbox().expect("a test program has a sandbox")
+    #[cfg(debug_assertions)]
+    return storypnt::host::sandbox().expect("a test program has a sandbox");
+    // A release build of storypnt holds no sandbox, so a test built for
+    // release (tests/perf.rs) keeps one of its own, named as storypnt's.
+    #[cfg(not(debug_assertions))]
+    {
+        static SANDBOX: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+        SANDBOX.get_or_init(|| std::env::temp_dir().join(format!("storypnt-{MARKER}-host-{}", std::process::id())))
+    }
+}
+
+/// PATH and every home in the sandbox, as storypnt's debug build fences
+/// what it starts: for a test built for release, whose storypnt has no
+/// fence.
+#[cfg(not(debug_assertions))]
+fn fence_here(command: &mut Command) {
+    let programs = sandbox().join("bin");
+    let _ = std::fs::create_dir_all(&programs);
+    command.env("PATH", &programs);
+    for name in [
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+        "XDG_STATE_HOME",
+        "XDG_CACHE_HOME",
+    ] {
+        let home = sandbox().join(name.to_lowercase());
+        let _ = std::fs::create_dir_all(&home);
+        command.env(name, home);
+    }
 }
 
 /// `program`, fenced: an empty environment but for what Windows needs to
@@ -89,7 +121,10 @@ pub fn fenced(program: impl AsRef<std::ffi::OsStr>) -> Command {
     for name in ["TEMP", "TMP", "TMPDIR"] {
         command.env(name, &temp);
     }
+    #[cfg(debug_assertions)]
     storypnt::host::fence(&mut command);
+    #[cfg(not(debug_assertions))]
+    fence_here(&mut command);
     command.env("STORYPNT_TEST_OWN_FOLDER", sandbox().join("own"));
     command
 }

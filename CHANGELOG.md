@@ -519,6 +519,11 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- storypnt is released as one alpha, `v0.1.0-alpha`, rebuilt from `main`
+  each time the tests pass on it and replaced, with the same file names
+  each time. `storypnt --version` names the commit and the day of a
+  release build.
+
 - An agent's models and routing are read only from `providers.ini` in
   the person's own folder as the system reports it. A folder named at an
   agent's launch is no longer read for them, so a file there can neither

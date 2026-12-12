@@ -1859,6 +1859,8 @@ fn the_launch_folder_is_never_read_for_an_agents_models_or_routing() {
 /// `status` at a terminal tells the person where the file must be; from
 /// a script, or with nothing that may be routed, it says nothing of it.
 /// (13.12)
+/// storypnt reads the test's own folder only in a debug build.
+#[cfg(debug_assertions)]
 #[test]
 fn status_at_a_terminal_says_where_an_agents_set_up_must_be() {
     let book = Book::new();

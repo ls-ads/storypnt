@@ -461,7 +461,8 @@ fn the_page_reader_finds_tables_and_passes_over_other_rows() {
 /// What a person meets first is there: the README links the page that
 /// shows the program, and links install steps with a section for each platform, the contributing
 /// guide, the security policy and the changelog; the security policy says
-/// how to report a problem; and the version is MAJOR.MINOR.PATCH, with the
+/// how to report a problem; and the version has the form MAJOR.MINOR.PATCH, perhaps
+/// with a pre-release such as `-alpha`, with the
 /// changelog keeping to semantic versioning. (ENG-007)
 #[test]
 fn the_public_basics_are_in_place() {
@@ -498,7 +499,10 @@ fn the_public_basics_are_in_place() {
     );
     let changelog = read(&repo().join("CHANGELOG.md"));
     assert!(changelog.contains("[Semantic Versioning](https://semver.org/)"));
+    // MAJOR.MINOR.PATCH, with a pre-release after a hyphen: 0.1.0-alpha.
     let version = env!("CARGO_PKG_VERSION");
+    let (version, pre) = version.split_once('-').unwrap_or((version, ""));
+    assert!(pre.chars().all(|c| c.is_ascii_alphanumeric() || c == '.'), "{pre}");
     let parts: Vec<&str> = version.split('.').collect();
     assert_eq!(parts.len(), 3, "{version}");
     assert!(parts.iter().all(|part| part.parse::<u64>().is_ok()), "{version}");

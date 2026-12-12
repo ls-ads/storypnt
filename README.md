@@ -17,11 +17,10 @@ Part of datapnt, with [modelpnt](https://github.com/ls-ads/modelpnt), [specpnt](
 
 ## Install
 
-[Installing storypnt](docs/install.md) covers the downloads for Linux, macOS and Windows (x86-64 and arm64) and how to check them. To build from source you need Rust and a C compiler:
+storypnt is in alpha: [v0.1.0-alpha](https://github.com/ls-ads/storypnt/releases/tag/v0.1.0-alpha) is a pre-release, rebuilt from `main` on every change that passes the tests, built for x86-64 and arm64 machines running Linux, macOS or Windows. Expect breaking changes. [Installing storypnt](docs/install.md) says how to check a download and set it up. Or build it with Rust and a C compiler:
 
 ```sh
-cargo build --release --locked
-./target/release/storypnt --version
+cargo install --locked --git https://github.com/ls-ads/storypnt
 ```
 
 ## Quick start

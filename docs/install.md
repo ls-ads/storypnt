@@ -7,21 +7,26 @@ servers).
 
 ## Downloading a release
 
-Releases are on [GitHub](https://github.com/ls-ads/storypnt/releases).
-Each holds one archive per platform:
+storypnt is in alpha. It has one release on GitHub,
+[v0.1.0-alpha](https://github.com/ls-ads/storypnt/releases/tag/v0.1.0-alpha),
+a pre-release rebuilt from `main` on every change that passes the tests and
+replaced each time, so expect breaking changes. `storypnt --version` names
+the commit and the day a build is from. The file names stay the same
+across rebuilds, so a link to one keeps working:
 
 | Platform | Archive |
 |---|---|
-| Linux, x86-64 | `storypnt-VERSION-linux-x86_64.tar.gz` |
-| Linux, arm64 | `storypnt-VERSION-linux-arm64.tar.gz` |
-| macOS, Apple silicon | `storypnt-VERSION-macos-arm64.tar.gz` |
-| macOS, Intel | `storypnt-VERSION-macos-x86_64.tar.gz` |
-| Windows, x86-64 | `storypnt-VERSION-windows-x86_64.zip` |
-| Windows, arm64 | `storypnt-VERSION-windows-arm64.zip` |
+| Linux, x86-64 | `storypnt-v0.1.0-alpha-linux-x86_64.tar.gz` |
+| Linux, arm64 | `storypnt-v0.1.0-alpha-linux-arm64.tar.gz` |
+| macOS, Apple silicon | `storypnt-v0.1.0-alpha-macos-arm64.tar.gz` |
+| macOS, Intel | `storypnt-v0.1.0-alpha-macos-x86_64.tar.gz` |
+| Windows, x86-64 | `storypnt-v0.1.0-alpha-windows-x86_64.zip` |
+| Windows, arm64 | `storypnt-v0.1.0-alpha-windows-arm64.zip` |
 
-`VERSION` is the release's tag, such as `v0.1.0`. Each archive holds a
-folder of the same name, with the program, its licence, the README and
-the man page, `storypnt.1`.
+Each archive holds a folder of the same name, with the program, its
+licence, the README and the man page, `storypnt.1`. Nothing is signed yet.
+The other way to install is to build it, below, or with
+`cargo install --locked --git https://github.com/ls-ads/storypnt`.
 
 ## Checking a download
 
@@ -29,21 +34,21 @@ the man page, `storypnt.1`.
 archive. Compare the line for yours with what your system computes:
 
 ```sh
-sha256sum storypnt-v0.1.0-linux-x86_64.tar.gz       # Linux
-shasum -a 256 storypnt-v0.1.0-macos-arm64.tar.gz    # macOS
+sha256sum storypnt-v0.1.0-alpha-linux-x86_64.tar.gz       # Linux
+shasum -a 256 storypnt-v0.1.0-alpha-macos-arm64.tar.gz    # macOS
 ```
 
 ```powershell
-Get-FileHash storypnt-v0.1.0-windows-x86_64.zip     # Windows
+Get-FileHash storypnt-v0.1.0-alpha-windows-x86_64.zip     # Windows
 ```
 
 Each archive also carries a provenance attestation: a record, signed by
 GitHub, that it was built by storypnt's release workflow from the commit
-the release was tagged on. With the [GitHub CLI](https://cli.github.com)
+the release was built from. With the [GitHub CLI](https://cli.github.com)
 installed, check it with:
 
 ```sh
-gh attestation verify storypnt-v0.1.0-linux-x86_64.tar.gz --repo ls-ads/storypnt
+gh attestation verify storypnt-v0.1.0-alpha-linux-x86_64.tar.gz --repo ls-ads/storypnt
 ```
 
 ## Linux
@@ -52,8 +57,8 @@ Unpack the archive, then put the program on your `PATH` and the man page
 where `man` finds it. Without administrator rights, use your home folder:
 
 ```sh
-tar -xzf storypnt-v0.1.0-linux-x86_64.tar.gz
-cd storypnt-v0.1.0-linux-x86_64
+tar -xzf storypnt-v0.1.0-alpha-linux-x86_64.tar.gz
+cd storypnt-v0.1.0-alpha-linux-x86_64
 install -D -m 755 storypnt ~/.local/bin/storypnt
 install -D -m 644 storypnt.1 ~/.local/share/man/man1/storypnt.1
 storypnt --version
@@ -73,8 +78,8 @@ The Linux builds need glibc, which every mainstream distribution has.
 ## macOS
 
 ```sh
-tar -xzf storypnt-v0.1.0-macos-arm64.tar.gz
-cd storypnt-v0.1.0-macos-arm64
+tar -xzf storypnt-v0.1.0-alpha-macos-arm64.tar.gz
+cd storypnt-v0.1.0-alpha-macos-arm64
 sudo mkdir -p /usr/local/bin /usr/local/share/man/man1
 sudo install -m 755 storypnt /usr/local/bin/storypnt
 sudo install -m 644 storypnt.1 /usr/local/share/man/man1/storypnt.1
@@ -96,9 +101,9 @@ In PowerShell, unpack the archive into a folder of your own and put that
 folder on your `PATH`:
 
 ```powershell
-Unblock-File storypnt-v0.1.0-windows-x86_64.zip
-Expand-Archive storypnt-v0.1.0-windows-x86_64.zip -DestinationPath $env:LOCALAPPDATA\Programs
-Rename-Item $env:LOCALAPPDATA\Programs\storypnt-v0.1.0-windows-x86_64 storypnt
+Unblock-File storypnt-v0.1.0-alpha-windows-x86_64.zip
+Expand-Archive storypnt-v0.1.0-alpha-windows-x86_64.zip -DestinationPath $env:LOCALAPPDATA\Programs
+Rename-Item $env:LOCALAPPDATA\Programs\storypnt-v0.1.0-alpha-windows-x86_64 storypnt
 $folder = "$env:LOCALAPPDATA\Programs\storypnt"
 $path = [Environment]::GetEnvironmentVariable("Path", "User")
 [Environment]::SetEnvironmentVariable("Path", "$path;$folder", "User")

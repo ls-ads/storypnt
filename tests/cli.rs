@@ -40,10 +40,7 @@ fn version_prints_the_name_and_the_version() {
     for flag in ["--version", "-V"] {
         let output = storypnt(&[flag]);
         assert!(output.status.success(), "{flag} should succeed");
-        assert_eq!(
-            text(&output.stdout),
-            format!("storypnt {}\n", env!("CARGO_PKG_VERSION"))
-        );
+        assert_eq!(text(&output.stdout), format!("storypnt {}\n", storypnt::version()));
         assert!(output.stderr.is_empty(), "{flag} should print no error");
     }
 }

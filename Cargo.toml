@@ -1,6 +1,6 @@
 [package]
 name = "storypnt"
-version = "0.1.0"
+version = "0.1.0-alpha"
 edition = "2024"
 description = "A story-writing harness for the terminal. Your story as data; any model drafts it."
 license = "GPL-3.0-only"

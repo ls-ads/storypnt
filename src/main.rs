@@ -19,7 +19,7 @@ fn main() -> ExitCode {
             Ok(())
         }
         Command::Version => {
-            println!("storypnt {}", env!("CARGO_PKG_VERSION"));
+            println!("storypnt {}", storypnt::version());
             Ok(())
         }
         Command::Open(path) => open_story(&path),
@@ -82,8 +82,8 @@ fn told(command: Command) -> Result<Told, String> {
         Command::NewFrom(path, template) => new_story_from(&path, &template),
         Command::Tools => Ok(tools_list()),
         Command::Version => Ok(Told {
-            text: format!("storypnt {}", env!("CARGO_PKG_VERSION")),
-            json: json!({ "name": "storypnt", "version": env!("CARGO_PKG_VERSION") }),
+            text: format!("storypnt {}", storypnt::version()),
+            json: json!({ "name": "storypnt", "version": storypnt::version() }),
         }),
         Command::Export {
             story,

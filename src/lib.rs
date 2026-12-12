@@ -94,6 +94,17 @@
 //! gives back (a `World` and the plain data in `model` and `plot`), and
 //! never reaches the store. `tests/layers.rs` fails if one reaches past.
 
+/// What `storypnt --version` says: the version, and for a release build
+/// the commit and the day it was built from, which the release workflow
+/// gives the compiler, so two alpha builds can be told apart.
+pub fn version() -> String {
+    let version = env!("CARGO_PKG_VERSION");
+    match (option_env!("STORYPNT_BUILD_COMMIT"), option_env!("STORYPNT_BUILD_DATE")) {
+        (Some(commit), Some(date)) => format!("{version} ({commit} {date})"),
+        _ => version.to_string(),
+    }
+}
+
 pub mod allow_cli;
 pub mod authorship;
 pub mod beats;

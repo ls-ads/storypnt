@@ -181,15 +181,18 @@ fn no_child_program_is_handed_anything_in_its_environment() {
     }
 }
 
-/// `source` without the body of `fn fenced`, after checking that
-/// storypnt itself puts it on a program only in a debug build: the
-/// helpers are there in every build, for a test program built for
-/// release, but a storypnt built for release fences nothing.
+/// `source` without the body of `fn fenced`, after checking that it is
+/// built for debug alone, and that storypnt puts it on a program only
+/// there: a release build holds none of the test sandbox.
 fn fence_taken_out(source: &str) -> String {
     // A checkout on Windows may have CRLF line ends.
     let source = source.replace("\r\n", "\n");
     let source = source.as_str();
     let start = source.find("fn fenced(").expect("host.rs has its fence");
+    assert!(
+        source[..start].trim_end().ends_with("#[cfg(debug_assertions)]"),
+        "the fence is in a release build"
+    );
     for (at, _) in source.match_indices("fenced(&mut command, sandbox)") {
         let before = &source[..at];
         let gate = before.rfind("#[cfg(debug_assertions)]").expect("a gate on the fence");

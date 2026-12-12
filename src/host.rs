@@ -45,6 +45,7 @@ pub fn person_var(name: &str) -> Option<std::ffi::OsString> {
 /// For tests alone: put `command` inside this test binary's sandbox, as
 /// every program storypnt starts from one is. The tests' own helper
 /// (`tests/common`) fences storypnt itself this way.
+#[cfg(debug_assertions)]
 pub fn fence(command: &mut Command) {
     if let Some(sandbox) = sandbox() {
         fenced(command, sandbox);
@@ -52,11 +53,13 @@ pub fn fence(command: &mut Command) {
 }
 
 /// How each test program's sandbox is named, before its process id.
+#[cfg(debug_assertions)]
 const SANDBOX_NAME: &str = "storypnt-zq7-test-folder-host-";
 
 /// Remove the sandboxes of test programs that ended long ago: a sandbox
 /// is never removed by its own program, which cannot know when its last
 /// test is over. Six hours is far past any run of the tests.
+#[cfg(debug_assertions)]
 fn sweep_old_sandboxes() {
     let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else {
         return;
@@ -79,6 +82,7 @@ fn sweep_old_sandboxes() {
 /// program. Cargo names a test's program after its file, with a hash
 /// (`cli-1a2b…`, `storypnt-1a2b…` for the unit tests); the program itself
 /// is `storypnt`. Its `bin` folder is the only PATH a fenced program has.
+#[cfg(debug_assertions)]
 pub fn sandbox() -> Option<&'static std::path::Path> {
     static SANDBOX: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
     SANDBOX
@@ -125,6 +129,7 @@ pub fn shell_program() -> PathBuf {
 /// are, each pointed into the sandbox in a test. STORYPNT_HOME, which
 /// would name one folder for all of them, is taken away instead, so a
 /// test can point storypnt at a folder of its own the usual ways.
+#[cfg(debug_assertions)]
 const HOMES: [&str; 8] = [
     "HOME",
     "USERPROFILE",
@@ -138,6 +143,7 @@ const HOMES: [&str; 8] = [
 
 /// PATH and every home inside `sandbox`, each folder made so a program
 /// that writes to one writes there.
+#[cfg(debug_assertions)]
 fn fenced(command: &mut Command, sandbox: &std::path::Path) {
     let programs = sandbox.join("bin");
     let _ = std::fs::create_dir_all(&programs);
@@ -150,7 +156,7 @@ fn fenced(command: &mut Command, sandbox: &std::path::Path) {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, debug_assertions))]
 mod tests {
     use super::*;
 
