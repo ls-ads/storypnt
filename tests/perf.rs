@@ -207,15 +207,37 @@ fn within(what: &str, took: Duration, limit: Duration) {
     }
 }
 
+/// Where `the_big_story_is_made_apart` makes the story, when it is run
+/// for that.
+const MAKE_AT: &str = "STORYPNT_PERF_MAKE_AT";
+
+/// Make the big story at `MAKE_AT`, in a process of its own, so that the
+/// memory the timed test reads is what opening and showing the story
+/// takes, not what making it left behind: an allocator may keep pages it
+/// was given, as macOS's does. Run alone, it does nothing. (PERF-007)
+#[test]
+#[ignore = "run by the test below, in a process of its own"]
+fn the_big_story_is_made_apart() {
+    let Some(path) = std::env::var_os(MAKE_AT) else {
+        return;
+    };
+    let mut story = Story::create(std::path::Path::new(&path)).unwrap();
+    build(&mut story);
+    story.close().unwrap();
+}
+
 #[test]
 #[ignore = "makes a story of 500,000 words first; run with --release --ignored"]
 fn a_story_of_2000_objects_and_500000_words_stays_quick() {
     let folder = Folder::new();
     let path = folder.file("big.storypnt");
     let started = Instant::now();
-    let mut story = Story::create(&path).unwrap();
-    build(&mut story);
-    story.close().unwrap();
+    let made = Command::new(std::env::current_exe().unwrap())
+        .args(["the_big_story_is_made_apart", "--exact", "--ignored", "--quiet"])
+        .env(MAKE_AT, &path)
+        .status()
+        .unwrap();
+    assert!(made.success() && path.exists(), "the big story was not made");
     eprintln!("made the story in {:.1?}", started.elapsed());
 
     // A change written straight to the story, with nothing drawn: what the
@@ -387,7 +409,8 @@ fn a_story_of_2000_objects_and_500000_words_stays_quick() {
         Duration::from_millis(16),
     );
 
-    // PERF-007: an upper bound, as this process also made the story.
+    // PERF-007: this process only opened the story and worked on it; it
+    // was made in another.
     match resident_mb() {
         Some(mb) => {
             eprintln!("memory: {mb:.1} MB (limit 50 MB)");
