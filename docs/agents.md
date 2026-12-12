@@ -166,11 +166,18 @@ between, a dial as a number.
 
 ## Prompts
 
-| Prompt | Takes | What it sets out |
+Each prompt starts one of the model tasks for the agent's own model: it
+calls the task with `model` `caller`, answers what storypnt prepares, and
+gives the answer back with `submit_task`. Every prompt needs
+`--allow-content`, as a prepared task carries your story's text.
+
+| Prompt | Takes | The task |
 |---|---|---|
-| `build_world` | `premise`, needed | Building the world and the plan from a premise, in small proposals you review. |
-| `draft_scene` | `scene`, or nothing | Drafting a scene from its brief, and keeping it as a version. Without `scene`, the first scene not written, else the first stale one. |
-| `find_inconsistencies` | nothing | Reading the plan and the prose for contradictions, reporting them, and proposing fixes to the plan. |
+| `world_from_premise` | nothing | A starting state from the story's premise, offered in Review. |
+| `draft_scene` | `scene`, or nothing | A scene's prose. Without `scene`, every scene not written or stale. |
+| `extract` | `scene`, or nothing | What a scene's prose adds to the records, offered in Review. |
+| `check_scene` | `scene`, or nothing | A scene's prose read against its limits and the records. |
+| `find_inconsistencies` | nothing | Every written scene read together for contradictions. |
 
 ## What an agent can do
 

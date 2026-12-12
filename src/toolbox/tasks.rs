@@ -22,11 +22,10 @@ pub fn manifest() -> Vec<Json> {
     let working =
         json!({ "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true });
     let scene = json!({ "type": "string", "description": "The scene, or the event it tells: name or id." });
-    let scene_or_batch = json!({ "type": "string", "description": "The scene, or the event it tells: name or id. Left out, the task runs over the book's scenes, a page at a time." });
-    let pending = json!({ "type": "boolean", "description": "In a batch, only the scenes that still need the task." });
-    let limit =
-        json!({ "type": "integer", "minimum": 1, "description": "In a batch, how many scenes; 10 when left out." });
-    let cursor = json!({ "type": "string", "description": "In a batch, next_cursor from the page before." });
+    let scene_or_batch = json!({ "type": "string", "description": "Scene or event, name or id; left out, a batch over the book's scenes." });
+    let pending = json!({ "type": "boolean", "description": "Only scenes that still need it." });
+    let limit = json!({ "type": "integer", "minimum": 1, "description": "Page size; 10 if left out." });
+    let cursor = json!({ "type": "string", "description": "next_cursor of the page before." });
     let model = json!({ "type": "string", "description": "One of the author's models, from storypnt config, or caller for your own." });
     let mut tools = vec![
         json!({

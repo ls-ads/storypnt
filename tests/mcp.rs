@@ -920,8 +920,10 @@ fn hostile_calls_fail_or_wait_for_the_author() {
 
 // ---- prompts ----
 
+/// Each prompt starts one of the named tasks, for the agent's own model.
+/// (AGENT-019)
 #[test]
-fn prompts_set_out_the_common_jobs() {
+fn prompts_start_the_named_tasks() {
     let mut fixture = Fixture::new();
     let listed = fixture.send("prompts/list", json!({}));
     let names: Vec<&str> = listed["result"]["prompts"]
@@ -930,30 +932,23 @@ fn prompts_set_out_the_common_jobs() {
         .iter()
         .map(|prompt| prompt["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["build_world", "draft_scene", "find_inconsistencies"]);
-
-    let reply = fixture.send(
-        "prompts/get",
-        json!({ "name": "build_world", "arguments": { "premise": "A lamplighter's daughter keeps a dying town lit." } }),
-    );
-    let text = reply["result"]["messages"][0]["content"]["text"].as_str().unwrap();
-    assert!(
-        text.ends_with("A lamplighter's daughter keeps a dying town lit."),
-        "{text}"
-    );
-    assert!(text.contains("#N"), "{text}");
-    assert_eq!(
-        error_code(&fixture.send("prompts/get", json!({ "name": "build_world" }))),
-        -32602
-    );
+    let tasks: Vec<&str> = storypnt::harness::tasks::TASKS.iter().map(|task| task.name()).collect();
+    assert_eq!(names, tasks);
     let reply = fixture.send(
         "prompts/get",
         json!({ "name": "draft_scene", "arguments": { "scene": "Mira finds the letter" } }),
     );
     let text = reply["result"]["messages"][0]["content"]["text"].as_str().unwrap();
-    assert!(text.starts_with("Draft the scene Mira finds the letter"), "{text}");
+    assert!(
+        text.contains("Call draft_scene with scene \"Mira finds the letter\" and model caller"),
+        "{text}"
+    );
+    assert!(text.contains("submit_task"), "{text}");
+    let reply = fixture.send("prompts/get", json!({ "name": "check_scene" }));
+    let text = reply["result"]["messages"][0]["content"]["text"].as_str().unwrap();
+    assert!(text.contains("pending true"), "{text}");
     assert_eq!(
-        error_code(&fixture.send("prompts/get", json!({ "name": "write_my_novel" }))),
+        error_code(&fixture.send("prompts/get", json!({ "name": "build_world" }))),
         -32602
     );
 }
