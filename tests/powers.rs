@@ -291,8 +291,14 @@ fn brief_and_prose_are_refused_by_the_power_they_need() {
             .unwrap()
             .err()
             .unwrap();
-        assert!(refused.contains("--allow-content"), "{refused}");
-        assert!(!refused.contains(MARK), "{refused}");
+        // The family's one sentence. (Convention A6)
+        assert_eq!(
+            refused,
+            format!(
+                "{name} needs --allow-content, which the person grants when starting storypnt mcp and allows \
+                 for this story with storypnt config set"
+            )
+        );
     }
     let searched = storypnt::toolbox::run(&mut agent, "list", &json!({ "query": "Mira" }))
         .unwrap()

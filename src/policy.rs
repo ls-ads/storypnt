@@ -217,6 +217,16 @@ impl Powers {
     }
 }
 
+/// The family's one sentence for a tool called without a power it needs.
+/// (Convention A6)
+pub fn needs(tool: &str, power: Power) -> String {
+    format!(
+        "{tool} needs {}, which the person grants when starting storypnt mcp and allows for this story with \
+         storypnt config set",
+        power.flag()
+    )
+}
+
 /// Which stories on this machine allow each power: `allow.ini`, in the
 /// folder the operating system gives as the person's own (family
 /// convention A12), a section for each story by its id, with its path and
@@ -225,7 +235,7 @@ impl Powers {
 /// ```ini
 /// [story 3fa8c1d2e4b5a697]
 /// path = /home/ana/books/tides.storypnt
-/// allow = content, direct
+/// allow = content direct
 /// ```
 ///
 /// A power granted when an agent is started is honoured only where this
@@ -325,7 +335,7 @@ impl Trust {
             vec![
                 format!("[{}]", story.section()),
                 format!("path = {path}"),
-                format!("allow = {}", names.join(", ")),
+                format!("allow = {}", names.join(" ")),
             ]
         };
         let text = crate::config::with_section(&text, &story.section(), &lines);
@@ -545,22 +555,18 @@ impl Agent {
     /// Whether this agent may apply or reject proposals: the person may;
     /// an agent may where it holds the direct power and the story allows
     /// it. (AGENT-014)
-    pub fn may_decide(&self) -> Result<(), String> {
+    pub fn may_decide(&self, tool: &str) -> Result<(), String> {
         if self.powers.person || self.direct() {
             return Ok(());
         }
-        Err(
-            "deciding on proposals takes the direct power: the author grants it by starting this server \
-             with --allow-direct, and allowing direct for the story with storypnt config set STORY --allow direct"
-                .to_string(),
-        )
+        Err(needs(tool, Power::Direct))
     }
 
     /// Apply waiting proposals. An agent never makes a version of a
     /// scene current this way: which prose stands is the author's to
     /// choose, whatever is granted. (AGENT-014, AGENT-006)
     pub fn apply_proposals(&mut self, ids: &[Id]) -> Result<Applied, String> {
-        self.may_decide()?;
+        self.may_decide("review_apply")?;
         if !self.powers.person {
             let proposals = self.story.proposals()?;
             for id in ids {
@@ -580,7 +586,7 @@ impl Agent {
 
     /// Turn a waiting proposal down.
     pub fn reject_proposal(&mut self, id: &Id) -> Result<(), String> {
-        self.may_decide()?;
+        self.may_decide("review_reject")?;
         self.story.reject_proposal(id)
     }
 

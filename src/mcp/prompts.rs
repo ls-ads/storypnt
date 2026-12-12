@@ -34,10 +34,7 @@ const NEED_CONTENT: [&str; 2] = ["draft_scene", "find_inconsistencies"];
 /// holds the content power or not.
 pub fn get(name: &str, arguments: &Json, content: bool) -> Result<Json, String> {
     if !content && NEED_CONTENT.contains(&name) {
-        return Err(format!(
-            "{name} works from briefs and prose, which need the content power: the author grants it by \
-             starting this server with --allow-content"
-        ));
+        return Err(crate::policy::needs(name, crate::policy::Power::Content));
     }
     let given = |key: &str| {
         arguments

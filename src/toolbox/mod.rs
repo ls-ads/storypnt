@@ -459,11 +459,7 @@ const ONLY_CONTENT: [&str; 2] = ["brief", "prose"];
 /// answer gains later is withheld until it is named here.
 fn without_content(agent: &mut Agent, name: &str, args: &Json) -> Result<Answer, String> {
     if ONLY_CONTENT.contains(&name) {
-        return Err(format!(
-            "{name} gives the story's text, which needs the content power: the author grants it by starting \
-             this server with --allow-content, and allowing content for the story with storypnt config set STORY \
-             --allow content"
-        ));
+        return Err(crate::policy::needs(name, crate::policy::Power::Content));
     }
     if name == "list" && optional(args, "query")?.is_some() {
         return Err("query searches the story's text, which needs the content power: list by kind instead".to_string());
@@ -483,7 +479,7 @@ fn without_content(agent: &mut Agent, name: &str, args: &Json) -> Result<Answer,
     // A power refused is said in storypnt's own words, which quote
     // nothing of the story.
     if name == "review_apply" || name == "review_reject" {
-        agent.may_decide()?;
+        agent.may_decide(name)?;
     }
     let mut answer = answer(agent, name, &args).map_err(|error| withheld_error(&world, name, &error))?;
     answer.json = withheld(&world, None, &answer.json).unwrap_or_else(|| json!({}));
