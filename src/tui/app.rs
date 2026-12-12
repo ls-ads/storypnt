@@ -46,7 +46,7 @@ use super::theme::Theme;
 use crate::config::Configured;
 use crate::model::{Id, Kind, Side};
 use crate::policy::{StoryKey, Trust};
-use crate::tools::{DefinitionTarget, Receipt, Story};
+use crate::tools::{DefinitionTarget, Receipt, SceneLine, Story};
 use crate::workcopy::{Places, WorkingCopy};
 use crate::world::{World, thousands};
 
@@ -111,6 +111,35 @@ pub enum Request {
     Redraw,
     /// Write the book on a thread of its own: `:export`. (PERF-002)
     Export(ExportWork),
+    /// Measure every scene against its brief on a thread of its own, for
+    /// Draft's stale marks. (PERF-002)
+    Measure(Measure),
+}
+
+impl Request {
+    /// Whether it needs the keyboard and the screen, so must be served
+    /// while the reader waits: an editor, the clipboard, a redraw. The
+    /// others are set going whenever the loop is awake.
+    pub fn needs_the_terminal(&self) -> bool {
+        matches!(self, Request::Edit(_) | Request::Copy(_) | Request::Redraw)
+    }
+}
+
+/// Draft's scenes to measure against their briefs, from the story at
+/// `path`, as asked at the `n`th reload. Only the newest one asked for is
+/// shown when it comes back.
+pub struct Measure {
+    pub path: PathBuf,
+    pub n: u64,
+}
+
+impl Measure {
+    /// Through a connection to the story of its own, as a run's is. It
+    /// only reads, and is let go without the close that folds the log
+    /// back: that would look to the view like another program's change.
+    pub fn work(&self) -> Result<Vec<SceneLine>, String> {
+        Story::open(&self.path)?.scene_lines()
+    }
 }
 
 /// Text to open in the author's editor, and what to do with what comes back.
@@ -298,6 +327,9 @@ pub struct App {
     working_copy: Option<WorkingCopy>,
     /// Where another program's requests arrive: `storypnt send`. (EDIT-008)
     inbox: Option<crate::send::Inbox>,
+    /// How many times Draft has been measured against the briefs, so a
+    /// measurement overtaken by a newer one is passed by. (PERF-002)
+    measures: u64,
     /// Raised by Ctrl-c while the book is being written by `:export`.
     exporting: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     /// Where this machine remembers the working copy's folder, the story as
@@ -364,6 +396,7 @@ impl App {
             working_copy: None,
             inbox: None,
             exporting: None,
+            measures: 0,
             places: None,
             story_path: None,
             story,
@@ -422,6 +455,49 @@ impl App {
         self.requests.pop_front()
     }
 
+    /// The first request that does not need the terminal, taken from among
+    /// the others, which keep their order.
+    pub fn take_background_request(&mut self) -> Option<Request> {
+        let at = self.requests.iter().position(|request| !request.needs_the_terminal())?;
+        self.requests.remove(at)
+    }
+
+    /// The measuring asked for, if any, taken from among the requests:
+    /// for a caller that does it in place of the loop's thread.
+    pub fn take_measure(&mut self) -> Option<Measure> {
+        let at = self
+            .requests
+            .iter()
+            .position(|request| matches!(request, Request::Measure(_)))?;
+        match self.requests.remove(at) {
+            Some(Request::Measure(measure)) => Some(measure),
+            _ => None,
+        }
+    }
+
+    /// Draft's scenes measured against their briefs, as asked at the `n`th
+    /// reload: shown unless a newer measurement has been asked for since,
+    /// or Draft has fallen behind a change. (PERF-002)
+    pub fn measured(&mut self, n: u64, lines: Result<Vec<SceneLine>, String>) {
+        if n != self.measures || self.behind.contains(&View::Draft) {
+            return;
+        }
+        match lines {
+            Ok(lines) => {
+                // The same scenes as shown, but for a run's writing since,
+                // which a reload will measure again in its turn. The page
+                // is set again only if the scene on it has changed its
+                // marks, as they are written under its prose.
+                let before = self.draft.scene().map(|scene| scene.stale.clone());
+                if self.draft.take_measured(lines) && self.draft.scene().map(|scene| scene.stale.clone()) != before {
+                    self.draft.paged = None;
+                    self.load_pager();
+                }
+            }
+            Err(error) => self.message = Some((error, true)),
+        }
+    }
+
     /// The view on screen.
     pub fn view(&self) -> View {
         self.view
@@ -463,9 +539,32 @@ impl App {
             View::World => self.reload_world_view(),
             View::Plot => self.plot.load(self.world.clone()),
             View::Draft => {
-                let scenes = self.story.scene_lines()?;
+                // Shown at once with the stale marks it had, where a scene
+                // is at the same version still; measured afresh away from
+                // the loop, since a big book's briefs take a while.
+                let known = self.draft.stale_by_version();
+                let mut scenes = self.story.scene_lines_unmeasured()?;
+                for line in &mut scenes {
+                    if let Some(stale) = line.version.as_ref().and_then(|version| known.get(&version.id)) {
+                        line.stale = stale.clone();
+                    }
+                }
                 self.draft.load(self.world.clone(), scenes);
                 self.load_pager();
+                match self.story_path.clone() {
+                    Some(path) => {
+                        self.measures += 1;
+                        self.requests.retain(|request| !matches!(request, Request::Measure(_)));
+                        self.requests
+                            .push_back(Request::Measure(Measure { path, n: self.measures }));
+                    }
+                    // A story kept nowhere known is measured here.
+                    None => {
+                        let scenes = self.story.scene_lines()?;
+                        self.draft.load(self.world.clone(), scenes);
+                        self.load_pager();
+                    }
+                }
             }
             View::Run => self.load_runs()?,
             View::Review => {

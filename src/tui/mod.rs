@@ -46,14 +46,14 @@ use std::time::{Duration, Instant};
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{self, Event};
 
-pub use app::{App, EditRequest, ExportWork, Exporting, Request, TalkWork, View, Work};
+pub use app::{App, EditRequest, ExportWork, Exporting, Measure, Request, TalkWork, View, Work};
 use editor::Outcome;
 
 use crate::harness::talk::{Ended, Heard};
 use crate::harness::{self, Report};
 use crate::policy::Trust;
 use crate::provider::{self, Said};
-use crate::tools::Story;
+use crate::tools::{SceneLine, Story};
 use crate::workcopy::Places;
 
 /// How long the loop sleeps, when nothing happens, before it looks whether
@@ -83,6 +83,9 @@ enum Message {
     /// A turn's thread has ended: what has been said in the talk now, and
     /// how the turn ended, or why it could not go on.
     TalkOver(i64, Vec<Said>, Result<Ended, String>),
+    /// Draft's scenes measured against their briefs, as asked at the
+    /// `n`th reload.
+    Measured(u64, Result<Vec<SceneLine>, String>),
     /// The export's thread has ended: what it wrote, or why not.
     ExportOver(Result<Exporting, String>),
     /// A run's thread failed on a fault in storypnt itself. The loop fails
@@ -195,6 +198,7 @@ fn take_turns(
             Err(RecvTimeoutError::Timeout) => {
                 draw = app.look_for_outside_changes();
                 draw |= app.serve_sent();
+                set_going(terminal, app, sender)?;
                 continue;
             }
             Err(RecvTimeoutError::Disconnected) => return Err(INPUT_GONE.to_string()),
@@ -223,11 +227,23 @@ fn take_turns(
             Message::Talk(heard) => app.on_heard(heard),
             Message::TalkOver(run, said, ended) => app.talk_over(run, said, ended),
             Message::ExportOver(outcome) => app.export_over(outcome),
+            Message::Measured(n, lines) => app.measured(n, lines),
             Message::RunFault(fault) => panic::resume_unwind(fault),
         }
         // Requests from `storypnt send` are looked for at every turn, so
         // one is not kept waiting while the author types. (EDIT-008)
         app.serve_sent();
+        set_going(terminal, app, sender)?;
+    }
+    Ok(())
+}
+
+/// Set going the work asked for that needs no terminal, whatever woke the
+/// loop: a run's end, say, reloads Draft and asks for it to be measured
+/// with no key pressed.
+fn set_going(terminal: &mut DefaultTerminal, app: &mut App, sender: &Sender<Message>) -> Result<(), String> {
+    while let Some(request) = app.take_background_request() {
+        serve(terminal, app, request, sender)?;
     }
     Ok(())
 }
@@ -307,6 +323,7 @@ fn serve(
             let _ = out.write_all(clip::osc52(&text).as_bytes()).and_then(|()| out.flush());
         }
         Request::Export(work) => set_to_export(app, work, inbox),
+        Request::Measure(work) => set_to_measure(work, inbox),
         Request::Redraw => terminal
             .clear()
             .map_err(|error| format!("cannot draw to the terminal: {error}"))?,
@@ -374,6 +391,21 @@ fn set_to_export(app: &mut App, work: ExportWork, inbox: &Sender<Message>) {
     if let Err(error) = spawned {
         app.export_over(Err(format!("the book could not be written: {error}")));
     }
+}
+
+/// Measure Draft's scenes against their briefs on a thread of its own:
+/// on a long book every brief takes longer to work out than a keystroke
+/// may. Should the thread not start, the marks stay as they were.
+/// (PERF-002)
+fn set_to_measure(work: Measure, inbox: &Sender<Message>) {
+    let inbox = inbox.clone();
+    let _ = thread::Builder::new().name("measure".to_string()).spawn(move || {
+        let worked = panic::catch_unwind(AssertUnwindSafe(|| work.work()));
+        let _ = match worked {
+            Ok(lines) => inbox.send(Message::Measured(work.n, lines)),
+            Err(fault) => inbox.send(Message::RunFault(fault)),
+        };
+    });
 }
 
 /// Set a turn of a talk to work on a thread of its own, as a run is. What

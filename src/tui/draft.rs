@@ -12,6 +12,7 @@ use ratatui::style::{Modifier, Style};
 use super::pager::Pager;
 use super::text;
 use super::theme::Theme;
+use crate::compile::Change;
 use crate::content;
 use crate::model::Id;
 use crate::plot;
@@ -112,6 +113,36 @@ impl DraftPane {
     }
 
     /// Show the book as it now stands, keeping the cursor where it was.
+    /// What each scene shown was last found to be stale by, by its
+    /// current version: kept over a reload until it is measured again.
+    pub fn stale_by_version(&self) -> HashMap<Id, Vec<Change>> {
+        self.scenes
+            .iter()
+            .filter(|line| !line.stale.is_empty())
+            .filter_map(|line| Some((line.version.as_ref()?.id.clone(), line.stale.clone())))
+            .collect()
+    }
+
+    /// Take the stale marks of `measured`, the same scenes measured against
+    /// their briefs, leaving the cursor and the page shown where they are.
+    /// Gives back false, taking nothing, if they are not the same scenes.
+    pub fn take_measured(&mut self, measured: Vec<SceneLine>) -> bool {
+        let same = measured.len() == self.scenes.len()
+            && measured.iter().zip(&self.scenes).all(|(new, old)| {
+                new.slot == old.slot && new.version.as_ref().map(|v| &v.id) == old.version.as_ref().map(|v| &v.id)
+            });
+        if !same {
+            return false;
+        }
+        for (line, new) in self.scenes.iter_mut().zip(measured) {
+            line.stale = new.stale;
+        }
+        let cursor = self.cursor;
+        self.build();
+        self.cursor = cursor.min(self.rows.len().saturating_sub(1));
+        true
+    }
+
     pub fn load(&mut self, world: Arc<World>, scenes: Vec<SceneLine>) {
         let was = self.row().cloned();
         // A scene is found again by what it is, its scene or the event it

@@ -135,6 +135,16 @@ impl Session {
     /// One key, arriving as the terminal sends it.
     fn press(&mut self, code: KeyCode, modifiers: KeyModifiers) {
         self.app.on_input(&[Event::Key(KeyEvent::new(code, modifiers))]);
+        self.settle();
+    }
+
+    /// Draft measured against the briefs, as the loop's thread would have
+    /// done by the time the next key comes.
+    fn settle(&mut self) {
+        while let Some(measure) = self.app.take_measure() {
+            let lines = measure.work();
+            self.app.measured(measure.n, lines);
+        }
     }
 
     /// Type `text`, one key at a time. `\n` is Enter, `\t` is Tab and
@@ -142,6 +152,7 @@ impl Session {
     fn keys(&mut self, text: &str) {
         for c in text.chars() {
             self.app.on_input(&[Event::Key(key(c))]);
+            self.settle();
         }
     }
 
@@ -150,11 +161,13 @@ impl Session {
     fn burst(&mut self, text: &str) {
         let events: Vec<Event> = text.chars().map(|c| Event::Key(key(c))).collect();
         self.app.on_input(&events);
+        self.settle();
     }
 
     /// `text` pasted into a terminal that marks pastes.
     fn paste(&mut self, text: &str) {
         self.app.on_input(&[Event::Paste(text.to_string())]);
+        self.settle();
     }
 
     fn ctrl(&mut self, c: char) {
@@ -174,6 +187,7 @@ impl Session {
             Some(Request::Talk(work)) => panic!("asked to set talk {} to work, not to edit", work.turn.run),
             Some(Request::Redraw) => panic!("asked to redraw, not to edit"),
             Some(Request::Export(_)) => panic!("asked to write the book, not to edit"),
+            Some(Request::Measure(_)) => panic!("asked to measure Draft, not to edit"),
             None => panic!("nothing was handed to the editor"),
         }
     }
@@ -205,12 +219,14 @@ impl Session {
             Some(Request::Talk(work)) => panic!("asked to set talk {} to work, not to copy", work.turn.run),
             Some(Request::Redraw) => panic!("asked to redraw, not to copy"),
             Some(Request::Export(_)) => panic!("asked to write the book, not to copy"),
+            Some(Request::Measure(_)) => panic!("asked to measure Draft, not to copy"),
             None => None,
         }
     }
 
     /// Draw, and give back the screen as lines of text.
     fn screen(&mut self) -> Vec<String> {
+        self.settle();
         self.terminal.draw(|frame| self.app.draw(frame)).unwrap();
         let buffer = self.terminal.backend().buffer();
         let area = buffer.area;
@@ -4763,4 +4779,40 @@ fn export_works_aside_and_ctrl_c_stops_it_before_anything_is_written() {
         "{}",
         session.status()
     );
+}
+
+/// Draft is shown at once after a change, its stale marks kept where a
+/// scene is at the same version, and measured afresh away from the loop;
+/// a measurement overtaken by a newer change is passed by. (PERF-002)
+#[test]
+fn draft_is_measured_against_the_briefs_aside_and_only_the_newest_counts() {
+    let mut session = Session::made(|story| {
+        let world = story.world().unwrap();
+        let character = world.kind_by_key("character").unwrap().id.clone();
+        let event = world.kind_by_key("event").unwrap().id.clone();
+        let who = world.field_by_key(&event, "who").unwrap().id.clone();
+        let want = world.field_by_key(&character, "want").unwrap().id.clone();
+        let mira = story.add_object(&character, "Mira Castellan").unwrap();
+        let fall = story.add_event_near(None, true, "The stair gives way").unwrap();
+        story.set_text(&fall, &who, Side::Both, "Mira Castellan").unwrap();
+        story
+            .save_prose(&fall, "The stair gave way under her.", AUTHOR, "")
+            .unwrap();
+        story.set_text(&mira, &want, Side::Both, "to keep the light").unwrap();
+    });
+    session.keys("gtgtjj");
+    assert!(session.line("1 The stair gives way").contains("STALE"));
+
+    // Undo makes it fresh, but until it is measured the mark it had stays.
+    session.app.on_input(&[Event::Key(key('u'))]);
+    let older = session.app.take_measure().expect("Draft asks to be measured");
+    assert!(session.app.take_measure().is_none());
+    session.terminal.draw(|frame| session.app.draw(frame)).unwrap();
+    let fresh = older.work();
+    // Redo makes it stale again before that measurement comes back.
+    session.ctrl('r');
+    session.app.measured(older.n, fresh);
+    assert!(session.line("1 The stair gives way").contains("STALE"));
+    session.keys("u");
+    assert!(session.line("1 The stair gives way").contains("edited"));
 }

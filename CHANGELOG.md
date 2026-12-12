@@ -459,6 +459,9 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Draft is shown at once after a change, and which scenes are stale is
+  worked out from their briefs on a thread of its own: on a long book
+  that took a third of a second, while no key was read.
 - `:export` writes the book on a thread of its own: the view goes on
   answering while a long book is set out, and `Ctrl-c` stops it before
   any file is written or any draft kept.

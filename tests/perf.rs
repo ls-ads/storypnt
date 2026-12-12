@@ -24,6 +24,7 @@ use storypnt::model::{Id, Side, Value};
 use storypnt::tools::{AUTHOR, Story};
 use storypnt::tui::App;
 use storypnt::tui::theme::Theme;
+use storypnt::workcopy::Places;
 
 const CHAPTERS: usize = 25;
 const EVENTS_PER_CHAPTER: usize = 20;
@@ -303,7 +304,10 @@ fn a_story_of_2000_objects_and_500000_words_stays_quick() {
     // PERF-001: from opening the file to the first screen drawn.
     let started = Instant::now();
     let story = Story::open(&path).unwrap();
-    let app = App::new(story, "big".to_string(), Theme::catppuccin_mocha()).unwrap();
+    let mut app = App::new(story, "big".to_string(), Theme::catppuccin_mocha()).unwrap();
+    // Told where the story is kept, as the terminal view is: Draft is then
+    // measured against the briefs on a thread of its own. (PERF-002)
+    app.copying(Places::at(folder.file("places")), &path);
     let mut screen = Screen {
         app,
         terminal: Terminal::new(TestBackend::new(100, 30)).unwrap(),
@@ -354,12 +358,13 @@ fn a_story_of_2000_objects_and_500000_words_stays_quick() {
     );
     screen.keys("\n");
 
-    // The Draft view, with 500 scenes and their words against targets.
-    // Which are stale is worked out again from every brief, as after any
-    // change while it is shown, so this is that change's cost too.
+    // The Draft view, with 500 scenes and their words against targets, as
+    // it is drawn again after each change. Which are stale is worked out
+    // from every brief on a thread of its own, which takes about a third
+    // of a second here; the view does not wait for it. (PERF-002)
     let started = Instant::now();
     screen.keys("gt");
-    within("Draft shown", started.elapsed(), Duration::from_millis(250));
+    within("Draft shown", started.elapsed(), Duration::from_millis(50));
     within(
         "Draft: move the cursor",
         screen.worst("jk", 5),

@@ -565,6 +565,18 @@ impl Story {
     /// and, if the brief it would get now differs from the one it was
     /// written from, how. (TEXT-004)
     pub fn scene_lines(&mut self) -> Result<Vec<SceneLine>, String> {
+        self.lines_of_scenes(true)
+    }
+
+    /// The book's scenes as `scene_lines` gives them, but none measured
+    /// against its brief, so none marked stale. Working out every brief is
+    /// the slow part, which the terminal view leaves to a thread of its
+    /// own. (PERF-002)
+    pub fn scene_lines_unmeasured(&mut self) -> Result<Vec<SceneLine>, String> {
+        self.lines_of_scenes(false)
+    }
+
+    fn lines_of_scenes(&mut self, measured: bool) -> Result<Vec<SceneLine>, String> {
         let world = self.world()?;
         let mut versions: HashMap<Id, VersionRow> = self
             .store
@@ -607,7 +619,10 @@ impl Story {
             let mut stale = Vec::new();
             // A version kept before storypnt kept briefs has nothing to be
             // measured against, so it is never called stale.
-            if let Some(version) = version.as_ref().filter(|version| !version.fingerprint.is_empty()) {
+            if let Some(version) = version
+                .as_ref()
+                .filter(|version| measured && !version.fingerprint.is_empty())
+            {
                 let before = match lines.last().and_then(|line| line.version.as_ref()) {
                     Some(previous) => self.store.version_text(&previous.id)?,
                     None => None,
