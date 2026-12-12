@@ -52,7 +52,7 @@ use crate::world::{World, thousands};
 
 pub use command::{ReadWork, Shown};
 pub use files::{ExportWork, Exporting};
-pub use run::Work;
+pub use run::{AskWork, Then, Work};
 pub use talk::TalkWork;
 use world::{Focus, WorldView};
 
@@ -118,6 +118,9 @@ pub enum Request {
     /// Work out a report on the whole book on a thread of its own:
     /// `:stale`, `:authorship`. (PERF-002)
     Read(ReadWork),
+    /// Ask the vendors for their prices on a thread of its own, before
+    /// the first plan. (PERF-002, MODEL-004)
+    Ask(AskWork),
 }
 
 impl Request {
@@ -318,6 +321,11 @@ pub struct App {
     /// until the first plan asks them. A plan prices a model at its
     /// vendor's own price where the vendor gives one. (MODEL-004)
     said: Option<Vec<Configured>>,
+    /// Models a test gives whose vendors are still to be asked, as
+    /// `providers.ini`'s would be.
+    models_to_ask: Option<Vec<Configured>>,
+    /// Whether the vendors are being asked now, on a thread of their own.
+    asking: bool,
     /// Set by `q` while a run works: quit once it has stopped.
     quit_after_run: bool,
     /// Whether the input being acted on came as several keys at once, as
@@ -407,6 +415,8 @@ impl App {
             talk_box: None,
             models_given: None,
             said: None,
+            models_to_ask: None,
+            asking: false,
             quit_after_run: false,
             burst: false,
             waiting: 0,

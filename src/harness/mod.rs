@@ -49,6 +49,6 @@ pub use plan::{
     Action, Passed, Plan, Scope, Step, default_limit, plan, plan_compare, plan_resume, routed, routed_all, scope_named,
     scope_of, unfinished, unfinished_run,
 };
-pub use vendors::{ask_vendors, with_what_vendors_said};
+pub use vendors::{any_to_ask, ask_vendors, with_what_vendors_said};
 pub use words::{begun, counted, step_line, summary};
 pub use work::{Batches, Report, start, work, work_with};

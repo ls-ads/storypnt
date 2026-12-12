@@ -7,6 +7,7 @@
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
+use super::run::Then;
 use super::{App, Goal, Request, View};
 use crate::harness::talk::{self, Ended, Heard, Turn};
 use crate::policy::Trust;
@@ -69,12 +70,15 @@ impl App {
     }
 
     /// Open a talk with `named`, or the usual model, for the author's yes.
-    fn offer_talk(&mut self, named: Option<&str>, limit_cost: Option<u64>) {
+    pub(super) fn offer_talk(&mut self, named: Option<&str>, limit_cost: Option<u64>) {
         if let Some(live) = &self.run.live {
             let busy = format!("run {} is at work: Ctrl-c stops it", live.run);
             return self.say(busy);
         }
-        let offered = self.models().and_then(|models| {
+        let Some(models) = self.models(Then::Talk(named.map(str::to_string), limit_cost)) else {
+            return;
+        };
+        let offered = (|| {
             let model = talk::chosen(&models, named)?.clone();
             let offer = talk::offer(&self.story, &model, limit_cost)?;
             Ok(TalkBox {
@@ -82,7 +86,7 @@ impl App {
                 models,
                 limit_cost,
             })
-        });
+        })();
         match offered {
             Ok(talk_box) => self.talk_box = Some(talk_box),
             Err(error) => self.message = Some((error, true)),

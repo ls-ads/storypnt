@@ -37,7 +37,7 @@ use storypnt::model::{Id, Side, Value};
 use storypnt::policy::{Agent, Asked, Target, Trust};
 use storypnt::tools::{AUTHOR, DefinitionTarget, Story};
 use storypnt::tui::theme::{self, ColorDepth, Theme};
-use storypnt::tui::{App, EditRequest, Request, TalkWork, View, Work};
+use storypnt::tui::{App, EditRequest, Request, TalkWork, Then, View, Work};
 use storypnt::workcopy::Places;
 
 /// One author at one terminal with one story.
@@ -193,6 +193,7 @@ impl Session {
             Some(Request::Export(_)) => panic!("asked to write the book, not to edit"),
             Some(Request::Measure(_)) => panic!("asked to measure Draft, not to edit"),
             Some(Request::Read(_)) => panic!("asked for a report, not to edit"),
+            Some(Request::Ask(_)) => panic!("asked to ask the vendors, not to edit"),
             None => panic!("nothing was handed to the editor"),
         }
     }
@@ -226,6 +227,7 @@ impl Session {
             Some(Request::Export(_)) => panic!("asked to write the book, not to copy"),
             Some(Request::Measure(_)) => panic!("asked to measure Draft, not to copy"),
             Some(Request::Read(_)) => panic!("asked for a report, not to copy"),
+            Some(Request::Ask(_)) => panic!("asked to ask the vendors, not to copy"),
             None => None,
         }
     }
@@ -2669,6 +2671,54 @@ fn do_work(session: &mut Session, work: &Work) {
         session.app.on_report(report);
     }
     session.app.run_over(work.run, outcome);
+}
+
+/// A vendor to be asked for its price is asked on a thread of the main
+/// loop's, never while a key waits: `r` comes back at once, says the
+/// vendors are being asked, and asks them only once however often it is
+/// pressed. The plan opens when they answer. (PERF-002, MODEL-004)
+#[test]
+fn a_plan_that_waits_on_a_vendors_price_never_holds_a_key() {
+    let mut session = Session::made(|story| {
+        story.add_event_near(None, true, "The stair gives way").unwrap();
+    });
+    // A hosted model with no price set: its vendor is to be asked. The
+    // address never resolves, and nothing here asks it.
+    let ini = "[far]\napi = compatible\nmodel = novelist-9\nurl = https://vendor.invalid/v1\n";
+    session
+        .app
+        .using_models_to_ask(config::models(&config::parse(ini)).unwrap());
+    session.keys("gtgtjj");
+    assert!(session.line("1 The stair gives way").contains("1 The stair gives way"));
+    let began = Instant::now();
+    session.keys("r");
+    assert!(began.elapsed() < Duration::from_millis(250), "{:?}", began.elapsed());
+    assert!(
+        session.status().starts_with("asking the vendors for their prices"),
+        "{}",
+        session.status()
+    );
+    assert!(!session.shows("start this run?"));
+    let (models, then) = match session.app.take_request() {
+        Some(Request::Ask(work)) => (work.models, work.then),
+        _ => panic!("the vendors were not handed to the loop to ask"),
+    };
+    assert!(matches!(then, Then::Plan(..)), "{then:?}");
+    session.keys("r");
+    assert!(session.app.take_request().is_none(), "the vendors were asked twice");
+
+    // No vendor answered in time: the plan opens on what is known.
+    session.app.vendors_answered(models, then);
+    assert!(session.shows("start this run?"), "{:#?}", session.screen());
+    assert!(
+        session.shows("\"The stair gives way\" with far"),
+        "{:#?}",
+        session.screen()
+    );
+    // Asked once: the next plan does not ask again.
+    session.keys("\x1br");
+    assert!(session.shows("start this run?"));
+    assert!(session.app.take_request().is_none());
 }
 
 #[test]

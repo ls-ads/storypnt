@@ -46,7 +46,10 @@ use std::time::{Duration, Instant};
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{self, Event};
 
-pub use app::{App, EditRequest, ExportWork, Exporting, Measure, ReadWork, Request, Shown, TalkWork, View, Work};
+use crate::config::Configured;
+pub use app::{
+    App, AskWork, EditRequest, ExportWork, Exporting, Measure, ReadWork, Request, Shown, TalkWork, Then, View, Work,
+};
 use editor::Outcome;
 
 use crate::harness::talk::{Ended, Heard};
@@ -90,6 +93,9 @@ enum Message {
     ReadOver(Result<Shown, String>),
     /// The export's thread has ended: what it wrote, or why not.
     ExportOver(Result<Exporting, String>),
+    /// The vendors have said their prices, or the time for them is up:
+    /// what they said, and what waited on it.
+    Asked(Vec<Configured>, Then),
     /// A run's thread failed on a fault in storypnt itself. The loop fails
     /// with it, as it would on a fault of its own.
     RunFault(Box<dyn Any + Send>),
@@ -262,6 +268,7 @@ fn take_turns(
             Message::Talk(heard) => app.on_heard(heard),
             Message::TalkOver(run, said, ended) => app.talk_over(run, said, ended),
             Message::ExportOver(outcome) => app.export_over(outcome),
+            Message::Asked(said, then) => app.vendors_answered(said, then),
             Message::Measured(n, lines) => app.measured(n, lines),
             Message::ReadOver(shown) => app.read_over(shown),
             Message::RunFault(fault) => panic::resume_unwind(fault),
@@ -361,6 +368,7 @@ fn serve(
         Request::Export(work) => set_to_export(app, work, inbox),
         Request::Measure(work) => set_to_measure(work, inbox),
         Request::Read(work) => set_to_read(app, work, inbox),
+        Request::Ask(work) => set_to_ask(work, inbox),
         Request::Redraw => terminal
             .clear()
             .map_err(|error| format!("cannot draw to the terminal: {error}"))?,
@@ -427,6 +435,26 @@ fn set_to_export(app: &mut App, work: ExportWork, inbox: &Sender<Message>) {
     });
     if let Err(error) = spawned {
         app.export_over(Err(format!("the book could not be written: {error}")));
+    }
+}
+
+/// Ask the vendors for their prices on a thread of its own, so the keys
+/// never wait on a slow vendor. Should the thread not start, the plan goes
+/// ahead with no vendor's word, as when none answers in time. (PERF-002)
+fn set_to_ask(work: AskWork, inbox: &Sender<Message>) {
+    let (models, then) = (work.models.clone(), work.then.clone());
+    let sent = inbox.clone();
+    let spawned = thread::Builder::new()
+        .name("asking vendors".to_string())
+        .spawn(move || {
+            let worked = panic::catch_unwind(AssertUnwindSafe(|| work.work()));
+            let _ = match worked {
+                Ok((said, then)) => sent.send(Message::Asked(said, then)),
+                Err(fault) => sent.send(Message::RunFault(fault)),
+            };
+        });
+    if spawned.is_err() {
+        let _ = inbox.send(Message::Asked(models, then));
     }
 }
 

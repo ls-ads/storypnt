@@ -17,6 +17,16 @@ use crate::provider::{self, Wire};
 /// The longest a plan waits for the vendors, all of them together.
 const ASKING: Duration = Duration::from_secs(10);
 
+/// Whether a vendor would be asked of any of `models`: a hosted model whose
+/// price the author has not set, on a vendor that says its prices.
+pub fn any_to_ask(models: &[Configured]) -> bool {
+    models.iter().any(|configured| to_ask(&configured.model))
+}
+
+fn to_ask(model: &provider::Model) -> bool {
+    model.prices.is_none() && model.wire == Wire::Compatible && !model.is_local()
+}
+
 /// Ask the vendor of each model whose price the author has not set what it
 /// says of the model, and keep that on the model. A vendor that does not
 /// answer in time, or will not say, leaves the model as it was.
@@ -25,7 +35,7 @@ pub fn ask_vendors(models: &mut [Configured]) {
     let mut asked = 0;
     for (n, configured) in models.iter().enumerate() {
         let model = &configured.model;
-        if model.prices.is_some() || model.wire != Wire::Compatible || model.is_local() {
+        if !to_ask(model) {
             continue;
         }
         // Each on a thread of its own, so a plan waits for the slowest

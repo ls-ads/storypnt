@@ -30,6 +30,36 @@ pub struct Work {
     pub stop: Stop,
 }
 
+/// The vendors to ask for their prices, on a thread of the main loop's,
+/// and what the author asked for that waits on their answer.
+pub struct AskWork {
+    pub models: Vec<Configured>,
+    pub then: Then,
+}
+
+impl AskWork {
+    /// Ask them: a few seconds at most, for a vendor that never answers.
+    pub fn work(mut self) -> (Vec<Configured>, Then) {
+        harness::ask_vendors(&mut self.models);
+        (self.models, self.then)
+    }
+}
+
+/// What the author asked for that waits on the vendors' prices.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Then {
+    /// A run of this scope, with this model if one was named.
+    Plan(Scope, Option<String>),
+    /// `r` in the Run view: the run under the cursor carried on.
+    CarryOn,
+    /// A talk with the model named, held to this many hundredths of a cent.
+    Talk(Option<String>, Option<u64>),
+}
+
+/// Said while the vendors are asked.
+pub const ASKING: &str = "asking the vendors for their prices, for a few seconds at most: \
+the plan opens when they answer";
+
 /// Shown by `?` in the Run view. Kept in step with the keys below.
 pub(super) const HELP_RUN: &str = "\
 Every run of a model through the story, the newest first, and the steps
@@ -60,6 +90,12 @@ impl App {
         self.models_given = Some(models);
     }
 
+    /// Plan with `models`, rather than those in `providers.ini`, whose
+    /// vendors are asked for their prices as `providers.ini`'s would be.
+    pub fn using_models_to_ask(&mut self, models: Vec<Configured>) {
+        self.models_to_ask = Some(models);
+    }
+
     /// The models set up, read afresh each time a run is planned, so a
     /// change to `providers.ini` counts without starting storypnt again.
     ///
@@ -67,17 +103,51 @@ impl App {
     /// price lists the first time a plan is wanted, and not before:
     /// opening a story contacts nobody. They are asked once, and told
     /// nothing of the story. (MODEL-004, SAFE-010)
-    pub(super) fn models(&mut self) -> Result<Vec<Configured>, String> {
+    ///
+    /// They are asked on a thread of their own, so the keys never wait on
+    /// a slow vendor (PERF-002): then this gives `None`, says so, and
+    /// `then` is done when they answer. `None` too when the models cannot
+    /// be read, and the footer says why.
+    pub(super) fn models(&mut self, then: Then) -> Option<Vec<Configured>> {
         if let Some(models) = &self.models_given {
-            return Ok(models.clone());
+            return Some(models.clone());
         }
-        let models = config::load()?;
-        let said = self.said.get_or_insert_with(|| {
-            let mut asked = models.clone();
-            harness::ask_vendors(&mut asked);
-            asked
-        });
-        Ok(harness::with_what_vendors_said(models, said))
+        let loaded = match &self.models_to_ask {
+            Some(models) => Ok(models.clone()),
+            None => config::load(),
+        };
+        let models = match loaded {
+            Ok(models) => models,
+            Err(error) => {
+                self.message = Some((error, true));
+                return None;
+            }
+        };
+        if self.said.is_none() && !harness::any_to_ask(&models) {
+            self.said = Some(models.clone());
+        }
+        if let Some(said) = &self.said {
+            return Some(harness::with_what_vendors_said(models, said));
+        }
+        if !self.asking {
+            self.asking = true;
+            self.requests.push_back(Request::Ask(AskWork { models, then }));
+        }
+        self.say(ASKING);
+        None
+    }
+
+    /// The vendors have answered, or the time for them is up: what they
+    /// said is kept, and what waited on it is done.
+    pub fn vendors_answered(&mut self, said: Vec<Configured>, then: Then) {
+        self.said = Some(said);
+        self.asking = false;
+        self.message = None;
+        match then {
+            Then::Plan(scope, model) => self.plan_run(scope, model.as_deref()),
+            Then::CarryOn => self.carry_on_run(),
+            Then::Talk(named, limit_cost) => self.offer_talk(named.as_deref(), limit_cost),
+        }
     }
 
     pub(super) fn on_run_key(&mut self, code: KeyCode) {
@@ -189,9 +259,10 @@ impl App {
             self.say(busy);
             return;
         }
-        let planned = self
-            .models()
-            .and_then(|models| Ok((harness::plan(&mut self.story, scope, &models, model)?, models)));
+        let Some(models) = self.models(Then::Plan(scope.clone(), model.map(str::to_string))) else {
+            return;
+        };
+        let planned = harness::plan(&mut self.story, scope, &models, model).map(|plan| (plan, models));
         match planned {
             Ok((plan, models)) => self.open_plan(plan, models),
             Err(error) => self.message = Some((error, true)),
@@ -232,13 +303,16 @@ impl App {
             self.say(elsewhere);
             return;
         }
-        let planned = self.models().and_then(|models| {
+        let Some(models) = self.models(Then::CarryOn) else {
+            return;
+        };
+        let planned = (|| {
             let steps = self.story.run_steps(run.seq)?;
             if !steps.iter().any(|step| harness::unfinished(&step.state)) {
                 return Ok(None);
             }
             Ok(Some((harness::plan_resume(&mut self.story, &run, &models)?, models)))
-        });
+        })();
         match planned {
             Ok(Some((plan, models))) => self.open_plan(plan, models),
             Ok(None) => self.say(format!(
