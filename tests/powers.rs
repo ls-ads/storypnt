@@ -713,3 +713,19 @@ fn without_content_a_proposal_is_no_way_to_learn_a_name() {
     .unwrap();
     assert_eq!(asked.json["changed"]["waiting"], true, "{}", asked.json);
 }
+
+/// A search without the content power is refused as any tool needing a
+/// power is, naming the flag. (Convention A6)
+#[test]
+fn a_search_without_content_is_refused_naming_the_power() {
+    let book = Book::new();
+    let mut agent = book.agent(Powers::default());
+    let refused = storypnt::toolbox::run(&mut agent, "list", &json!({ "query": "stair" }))
+        .unwrap()
+        .err()
+        .unwrap();
+    assert!(
+        refused.starts_with("list with query needs --allow-content"),
+        "{refused}"
+    );
+}

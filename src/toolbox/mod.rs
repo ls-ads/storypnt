@@ -662,8 +662,13 @@ fn without_content(agent: &mut Agent, name: &str, args: &Json) -> Result<Answer,
     if ONLY_CONTENT.contains(&name) || tasks::needs_content(name, args) {
         return Err(crate::policy::needs(name, crate::policy::Power::Content));
     }
+    // A search reads the story's text: refused in the same sentence as any
+    // tool that needs the power. (Convention A6)
     if name == "list" && optional(args, "query")?.is_some() {
-        return Err("query searches the story's text, which needs the content power: list by kind instead".to_string());
+        return Err(format!(
+            "{}; without it, list by kind",
+            crate::policy::needs("list with query", crate::policy::Power::Content)
+        ));
     }
     let world = agent.world()?;
     // A name looked up would tell whether the story has it: without the
@@ -910,6 +915,9 @@ fn storypnts_key(world: &World, text: &str) -> Option<String> {
 /// An error without the content power: storypnt's own words may quote the
 /// story, so only the ids it names are given.
 fn withheld_error(world: &World, name: &str, error: &str) -> String {
+    if in_storypnts_own_words(name, error) {
+        return error.to_string();
+    }
     let ids: Vec<&str> = error
         .split(|c: char| !c.is_ascii_alphanumeric())
         .filter(|word| is_id(world, word))
@@ -922,6 +930,17 @@ fn withheld_error(world: &World, name: &str, error: &str) -> String {
     format!(
         "{name} could not do that. Without the content power the reason is withheld, as it may quote the story.{about}"
     )
+}
+
+/// Whether `error` is one of the refusals storypnt words itself, from
+/// numbers and the names of powers and never from the story: a power
+/// missing, a run estimated past what is left of a budget, the model
+/// set-up unusable. These are shown whole without the content power, so
+/// an agent learns what to ask the person for. (SAFE-015, AGENT-014)
+fn in_storypnts_own_words(name: &str, error: &str) -> bool {
+    error.starts_with(&format!("{name} is estimated at "))
+        || error.starts_with(&format!("{name} needs --allow-"))
+        || error == tasks::SET_UP
 }
 
 /// Whether `args` are what the tool's schema allows: no argument it does

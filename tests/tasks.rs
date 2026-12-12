@@ -841,3 +841,76 @@ fn with_content_an_agent_is_told_a_call_failed_but_not_the_machines_set_up() {
         assert!(!said.contains("127.0.0.1"), "{said}");
     }
 }
+
+/// Several tool calls over one MCP connection with the spend power, under
+/// `budget`: each reply in turn.
+fn over_one_connection(book: &Book, budget: &[&str], calls: &[(&str, Json)]) -> Vec<Json> {
+    let story = Story::open(&book.path).unwrap();
+    let key = StoryKey::of(&story, &book.path).unwrap();
+    drop(story);
+    Trust::at(book.folder.file("state")).set(&key, &[Power::Spend]).unwrap();
+    let mut requests = vec![json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "tester", "version": "1" } } })];
+    for (n, (tool, arguments)) in calls.iter().enumerate() {
+        requests.push(json!({ "jsonrpc": "2.0", "id": n + 2, "method": "tools/call",
+            "params": { "name": tool, "arguments": arguments } }));
+    }
+    let mut launch = vec!["mcp", book.path.to_str().unwrap(), "--allow-spend"];
+    launch.extend(budget);
+    let mut child = storypnt(book, &launch)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        let mut input = child.stdin.take().unwrap();
+        for request in &requests {
+            writeln!(input, "{request}").unwrap();
+        }
+    }
+    let output = child.wait_with_output().unwrap();
+    let replies: Vec<Json> = text(&output.stdout)
+        .lines()
+        .map(|line| serde_json::from_str::<Json>(line).unwrap())
+        .collect();
+    (0..calls.len())
+        .map(|n| replies.iter().find(|reply| reply["id"] == n + 2).unwrap().clone())
+        .collect()
+}
+
+/// A budget granted to a connection is for all it does: what one run
+/// spent is gone for the next, and a run estimated at more than is left is
+/// refused, saying what was spent. (SAFE-015)
+#[test]
+fn a_budget_is_for_the_whole_connection_not_each_run() {
+    let standin = Standin::start(vec![answer(&["The stair held."], "stop")]);
+    let book = bench(&standin);
+    let scene = book.letter.as_str().to_string();
+    let draft = json!({ "scene": scene, "model": "local" });
+    // What one draft is estimated at, from its refusal.
+    let refused = over_mcp_spending(&book, &["--budget-tokens", "1"], "draft_scene", draft.clone());
+    let said = refused.to_string();
+    let estimate: u64 = said
+        .split("estimated at ")
+        .nth(1)
+        .and_then(|rest| rest.split(' ').next())
+        .and_then(|number| number.parse().ok())
+        .unwrap_or_else(|| panic!("{said}"));
+    // The stand-in says each answer took 1500 tokens: room for one draft,
+    // and not for a second.
+    let budget = (estimate + 1499).to_string();
+    let replies = over_one_connection(
+        &book,
+        &["--budget-tokens", &budget],
+        &[("draft_scene", draft.clone()), ("draft_scene", draft)],
+    );
+    let first: Json = serde_json::from_str(replies[0]["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(first["status"], "recorded", "{first}");
+    let second = replies[1].to_string();
+    assert_eq!(replies[1]["result"]["isError"], true, "{second}");
+    assert!(
+        second.contains("left of what --budget-tokens granted this connection (1500 spent)"),
+        "{second}"
+    );
+}

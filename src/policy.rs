@@ -383,6 +383,18 @@ pub struct Agent {
     powers: Powers,
     /// What the story is called until it has a title: its file's name.
     file_title: String,
+    /// What this agent's runs have spent so far, in millionths of a dollar
+    /// and in tokens: a budget granted is for the whole connection, not
+    /// for each run. (SAFE-015)
+    spent: (u64, u64),
+}
+
+/// What is left of a budget granted, in millionths of a dollar and in
+/// tokens; None where none was granted.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Left {
+    pub cost: Option<u64>,
+    pub tokens: Option<u64>,
 }
 
 impl Agent {
@@ -410,6 +422,7 @@ impl Agent {
             trust,
             powers,
             file_title,
+            spent: (0, 0),
         })
     }
 
@@ -732,8 +745,31 @@ impl Agent {
     ) -> Result<(crate::harness::tasks::Ran, Vec<crate::store::StepRow>), String> {
         let run = crate::harness::start(&mut self.story, plan)?;
         let ran = crate::harness::tasks::work_task(&self.path, run, models)?;
+        self.spent.0 += ran.cost;
+        self.spent.1 += ran.tokens;
         let steps = self.story.run_steps(run)?;
         Ok((ran, steps))
+    }
+
+    /// What is left of the budgets granted, after what this connection's
+    /// runs have spent. (SAFE-015)
+    pub fn left(&self) -> Left {
+        Left {
+            cost: self
+                .powers
+                .spend
+                .map(|budget| (budget.max(0) as u64).saturating_sub(self.spent.0)),
+            tokens: self
+                .powers
+                .spend_tokens
+                .map(|budget| budget.saturating_sub(self.spent.1)),
+        }
+    }
+
+    /// What this connection's runs have spent: millionths of a dollar, and
+    /// tokens.
+    pub fn spent(&self) -> (u64, u64) {
+        self.spent
     }
 
     /// Each scene's current prose, in book order, for the scenes with any.

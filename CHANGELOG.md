@@ -459,6 +459,11 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- `storypnt mcp --budget` and `--budget-tokens` now hold the whole
+  connection, not each run: what one run spends is gone for the next.
+  Without the content power, a refusal for a budget, a missing power or
+  an unusable model set-up is shown whole rather than withheld, and
+  `list` with `query` is refused naming `--allow-content`.
 - An agent program run as a model is given only the variables it needs to
   start, find its sign-in and reach the network, not your whole
   environment less a list of known key names.

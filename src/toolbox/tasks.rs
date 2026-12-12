@@ -292,7 +292,6 @@ fn prepared_batch(agent: &mut Agent, task: Task, scenes: &[Id]) -> Result<Json, 
 
 /// The scenes sent to one of the author's profiles as one run.
 fn recorded_batch(agent: &mut Agent, task: Task, scenes: &[Id], model: &str) -> Result<Json, String> {
-    let powers = agent.powers();
     let mut models = crate::config::load().map_err(|why| set_up(agent, why))?;
     crate::harness::ask_vendors(&mut models);
     let (plan, refused) = agent.plan_batch(task, scenes, &models, model)?;
@@ -304,7 +303,7 @@ fn recorded_batch(agent: &mut Agent, task: Task, scenes: &[Id], model: &str) -> 
                 format!("{} cannot start: {}", task.name(), plan.problems.join("; ")),
             ));
         }
-        held_to_budget(task.name(), &mut plan, &powers)?;
+        held_to_budget(task.name(), &mut plan, agent)?;
         ran = Some(agent.run_task(&plan, &models)?);
     }
     let content = agent.content();
@@ -356,11 +355,13 @@ fn not_routed(agent: &mut Agent, scene: &Id) -> Result<(), String> {
 fn set_up(agent: &Agent, why: String) -> String {
     match agent.powers().person {
         true => why,
-        false => "the author's model set-up cannot be used for this now; storypnt plan or storypnt config check, \
-                  on the author's terminal, says why"
-            .to_string(),
+        false => SET_UP.to_string(),
     }
 }
+
+/// What an agent is told when the author's model set-up cannot be used.
+pub(super) const SET_UP: &str = "the author's model set-up cannot be used for this now; storypnt plan or \
+                                 storypnt config check, on the author's terminal, says why";
 
 /// How a step ended, for whoever asked: the person whole, an agent
 /// without the machine's set-up. (SAFE-017)
@@ -388,37 +389,43 @@ fn on_a_profile_gate(agent: &Agent, name: &str) -> Result<(), String> {
 /// budget in tokens holds it; priced work needs a budget in
 /// dollars. The person at the command line has said yes to the plan.
 /// (SAFE-015, convention 8.6)
-fn held_to_budget(name: &str, plan: &mut crate::harness::Plan, powers: &crate::policy::Powers) -> Result<(), String> {
+/// A planned run held to what is left of the connection's budgets: refused
+/// when it is estimated at more, and stopped at what is left whatever it
+/// was estimated at. What one run spends is gone for the next. (SAFE-015)
+fn held_to_budget(name: &str, plan: &mut crate::harness::Plan, agent: &Agent) -> Result<(), String> {
     use crate::provider::prices::money;
-    if powers.person {
+    if agent.powers().person {
         return Ok(());
     }
-    match (plan.cost(), powers.spend) {
+    let left = agent.left();
+    let (spent_cost, spent_tokens) = agent.spent();
+    match (plan.cost(), left.cost) {
         (Some(cost), None) if cost > 0 => {
             return Err(format!(
                 "{name} is estimated at {}, and no budget in dollars was granted: start storypnt mcp with --budget",
                 money(cost)
             ));
         }
-        (Some(cost), Some(budget)) if cost > budget.max(0) as u64 => {
+        (Some(cost), Some(left)) if cost > left => {
             return Err(format!(
-                "{name} is estimated at {}, more than the {} granted with --budget",
+                "{name} is estimated at {}, more than the {} left of what --budget granted this connection ({} spent)",
                 money(cost),
-                money(budget.max(0) as u64)
+                money(left),
+                money(spent_cost)
             ));
         }
         _ => {}
     }
-    if let Some(budget) = powers.spend {
-        let budget = budget.max(0) as u64;
-        if plan.limit_cost == 0 || plan.limit_cost > budget {
-            plan.limit_cost = budget;
-        }
+    if let Some(left) = left.cost
+        && (plan.limit_cost == 0 || plan.limit_cost > left)
+    {
+        plan.limit_cost = left;
     }
-    if let Some(tokens) = powers.spend_tokens {
+    if let Some(tokens) = left.tokens {
         if plan.tokens() > tokens {
             return Err(format!(
-                "{name} is estimated at {} tokens, more than the {tokens} granted with --budget-tokens",
+                "{name} is estimated at {} tokens, more than the {tokens} left of what --budget-tokens granted this \
+                 connection ({spent_tokens} spent)",
                 plan.tokens()
             ));
         }
@@ -434,7 +441,6 @@ fn held_to_budget(name: &str, plan: &mut crate::harness::Plan, powers: &crate::p
 /// The person at the command line has said yes already. (13.4, SAFE-015)
 fn on_a_profile(agent: &mut Agent, task: Task, args: &Json, model: &str) -> Result<Answer, String> {
     let name = task.name();
-    let powers = agent.powers();
     on_a_profile_gate(agent, name)?;
     let scene = match task.of_a_scene() {
         true => Some(scene_of(agent, required(args, "scene")?)?),
@@ -449,7 +455,7 @@ fn on_a_profile(agent: &mut Agent, task: Task, args: &Json, model: &str) -> Resu
             format!("{name} cannot start: {}", plan.problems.join("; ")),
         ));
     }
-    held_to_budget(name, &mut plan, &powers)?;
+    held_to_budget(name, &mut plan, agent)?;
     let (ran, steps) = agent.run_task(&plan, &models)?;
     let step = steps.first();
     let version = step.and_then(|step| step.version.clone());
