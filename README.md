@@ -1,6 +1,6 @@
 # storypnt
 
-storypnt is a story-writing harness for novelists who work in a terminal: hold the story as data, arrange its plot, write in your own editor, and have a model or an agent draft scenes from it.
+storypnt is a harness for writing a novel from the terminal: hold the story as data, arrange its plot, write in your own editor, and have a model or an agent draft scenes from it.
 
 Part of datapnt, with [modelpnt](https://github.com/ls-ads/modelpnt), [specpnt](https://github.com/ls-ads/specpnt), [filepnt](https://github.com/ls-ads/filepnt) and [gridpnt](https://github.com/ls-ads/gridpnt).
 
