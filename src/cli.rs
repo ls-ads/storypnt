@@ -38,6 +38,8 @@ Usage:
                           hand a scene, by its name, id or working-copy file,
                           to a storypnt already showing the story: go to it,
                           plan its draft, or list its checks
+  storypnt upgrade STORY  bring a story made by an older storypnt up to
+                          this one's format, keeping a copy as it was
   storypnt dump STORY [-o|--out FILE]
                           write the whole story as one text file, for git
   storypnt load TEXT [-o|--out STORY]
@@ -229,6 +231,10 @@ pub enum Command {
         asked: crate::send::Asked,
         to: Option<String>,
     },
+    /// `upgrade STORY`: bring an older story up to this format, as opening
+    /// it would; the MCP server never does, and names this. (FILE-003,
+    /// convention A17)
+    Upgrade(PathBuf),
     /// `dump STORY [--out FILE]`: write the whole story as text. (FILE-009)
     Dump { story: PathBuf, out: Option<PathBuf> },
     /// `load TEXT [--out STORY]`: make a new story file from that text.
@@ -392,6 +398,7 @@ pub fn parse(args: &[OsString]) -> Command {
             | Command::Import { .. }
             | Command::Send { .. }
             | Command::Dump { .. }
+            | Command::Upgrade(_)
             | Command::Load { .. }) => Command::Json(Box::new(command)),
             _ => Command::Usage,
         };
@@ -479,6 +486,7 @@ pub fn parse(args: &[OsString]) -> Command {
         },
         [word, rest @ ..] if word == "send" => parse_send(rest),
         [word, rest @ ..] if word == "export" => parse_export(rest),
+        [word, story] if word == "upgrade" => Command::Upgrade(PathBuf::from(story)),
         [word, rest @ ..] if word == "dump" => match parse_with_out(rest) {
             Some((story, out)) => Command::Dump { story, out },
             None => Command::Usage,
@@ -554,7 +562,7 @@ fn is_group_command(group: &OsStr, what: &OsStr) -> bool {
 fn is_command(arg: &OsStr) -> bool {
     [
         "new", "mcp", "view", "status", "settings", "install", "proposal", "version", "review", "propose", "read",
-        "versions", "task", "scene", "tools", "import", "export", "dump", "load", "config", "run", "plan",
+        "versions", "task", "scene", "tools", "import", "export", "dump", "load", "config", "run", "plan", "upgrade",
     ]
     .iter()
     .any(|word| arg == *word)
@@ -949,6 +957,8 @@ mod tests {
             story: PathBuf::from(story),
             out: out.map(PathBuf::from),
         };
+        assert_eq!(parsed(&["upgrade", "tides"]), Command::Upgrade(PathBuf::from("tides")));
+        assert_eq!(parsed(&["upgrade"]), Command::Usage);
         assert_eq!(parsed(&["dump", "tides"]), dump("tides", None));
         assert_eq!(parsed(&["dump", "-o", "t.txt", "tides"]), dump("tides", Some("t.txt")));
         assert_eq!(parsed(&["dump", "tides", "--out=t.txt"]), dump("tides", Some("t.txt")));

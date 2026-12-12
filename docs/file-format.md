@@ -83,6 +83,9 @@ reads up to 8). Update storypnt to open it."
 3. It tells you where the copy is: "upgraded to story format 8; the file as
    it was is kept as mybook.format-3.storypnt".
 
+`storypnt upgrade` STORY upgrades a story and does nothing else.
+`storypnt mcp` never upgrades one: its tools say to run that command.
+
 An older storypnt cannot open the upgraded story, but it can open the copy.
 Two storypnts that open the same old story at once upgrade it once.
 

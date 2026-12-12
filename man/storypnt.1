@@ -49,6 +49,9 @@ storypnt \- a story-writing harness for the terminal
 .RB [ \-\-to
 .IR story ]
 .br
+.B storypnt upgrade
+.I story
+.br
 .B storypnt dump
 .I story
 .RB [ \-\-out
@@ -284,6 +287,13 @@ or
 .BI \-\-to " pid:number"
 picks one view of several.
 Requests pass through a private folder of the view's, never the network.
+.TP
+.BI "storypnt upgrade" " story"
+Bring a story an older storypnt made up to this one's format, keeping a
+copy of it as it was beside it, and say where; or say it is already in
+this format.
+.B storypnt mcp
+never upgrades a story: its tools name this command instead.
 .TP
 .BI "storypnt dump" " story"
 Write the whole story as one text file, for git: its kinds, fields and

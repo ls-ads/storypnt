@@ -21,6 +21,7 @@ storypnt authorship STORY [--scene SCENE]
 storypnt export STORY [--format FORMAT] [--out PLACE] [--chapter NAME | --part NAME]
 storypnt import STORY MANUSCRIPT
 storypnt send show|draft|check TARGET [--to STORY]
+storypnt upgrade STORY
 storypnt dump STORY [--out FILE]
 storypnt load TEXT [--out STORY]
 storypnt run STORY [WHAT] [--model NAME] [--budget DOLLARS] [--budget-tokens N]
@@ -97,6 +98,7 @@ calls the model.
 | `storypnt authorship` STORY | Print who wrote the book, or one scene: you, a model or an agent. |
 | `storypnt tools` | List the commands that are an agent's tools too, from `outline` to `task submit`. |
 | `storypnt export` STORY | Write the book as Markdown, chapters, text, HTML, an ebook or a manuscript. |
+| `storypnt upgrade` STORY | Bring a story an older storypnt made up to this one's format, keeping a copy as it was. |
 | `storypnt dump` STORY | Write the whole story as one text file, for git. |
 | `storypnt load` TEXT | Make a new story file from what `storypnt dump` wrote. |
 | `storypnt run` STORY [WHAT] | Draft with a model, without the terminal view. |
@@ -127,6 +129,11 @@ this is not one".
 A story file whose name is a command word, such as `new` or `export`, or
 starts with a dash, is opened with its folder in front, `storypnt ./new`,
 or with `storypnt view new`.
+
+A story an older storypnt made is upgraded as it opens, once a copy of it
+is saved: docs/file-format.md says how. `storypnt upgrade` STORY does only
+that, and says where the copy is, or that the story is already in this
+storypnt's format. `storypnt mcp` never upgrades a story (see below).
 
 ## storypnt new
 
@@ -374,6 +381,11 @@ both halves. An agent never replaces prose you wrote, whatever it holds:
 its version waits beside yours. Give an agent the MCP server, not a
 shell: the commands are yours and hold nothing back.
 [agents.md](agents.md) says how to connect one.
+
+Starting the server changes nothing of yours. A story in an older format
+is not upgraded: the server starts all the same, and every tool answers
+with one sentence saying that you run `storypnt upgrade` STORY. Only
+SQLite's own files beside the story, which it needs to read, may appear.
 
 ## storypnt lsp
 

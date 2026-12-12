@@ -52,31 +52,65 @@ const UNSUPPORTED_VERSION: i64 = -32022;
 /// input ends. Each power must be allowed for the story on this machine
 /// as well, or nothing is served. (AGENT-011)
 pub fn run(path: &Path, powers: Powers) -> Result<(), String> {
-    let agent = Agent::open_granted(path, Trust::here(), powers)?;
-    let mut server = Server::new(agent);
+    // A story in an older format is not upgraded here: the server starts,
+    // and every tool says what the person runs. (Convention A17)
+    let mut server = match crate::policy::waits_for_upgrade(path)? {
+        Some(sentence) => Server::waiting(powers, sentence),
+        None => Server::new(Agent::open_granted(path, Trust::here(), powers)?),
+    };
     let stdin = io::stdin();
     let stdout = io::stdout();
     server
         .serve(stdin.lock(), stdout.lock())
         .map_err(|error| format!("the connection to the agent failed: {error}"))?;
-    server.agent.close()
+    match server.held {
+        Held::Ready(agent) => agent.close(),
+        Held::Waiting { .. } => Ok(()),
+    }
 }
 
 /// One agent's connection to one story.
 pub struct Server {
-    agent: Agent,
+    held: Held,
+}
+
+/// The story as the server holds it: open for the agent, or waiting for
+/// the person to upgrade it, with the sentence every tool answers.
+enum Held {
+    Ready(Box<Agent>),
+    Waiting { powers: Powers, sentence: String },
 }
 
 impl Server {
     pub fn new(mut agent: Agent) -> Server {
         // Until the client gives its name, its changes carry this one.
         agent.call("mcp:unknown");
-        Server { agent }
+        Server {
+            held: Held::Ready(Box::new(agent)),
+        }
+    }
+
+    /// A server for a story waiting to be upgraded: it opens nothing, and
+    /// answers each tool and prompt with `sentence`. (Convention A17)
+    pub fn waiting(powers: Powers, sentence: String) -> Server {
+        Server {
+            held: Held::Waiting { powers, sentence },
+        }
     }
 
     /// The agent, to close it once the connection is over.
     pub fn into_agent(self) -> Agent {
-        self.agent
+        match self.held {
+            Held::Ready(agent) => *agent,
+            Held::Waiting { sentence, .. } => panic!("no story is open: {sentence}"),
+        }
+    }
+
+    fn powers(&self) -> Powers {
+        match &self.held {
+            Held::Ready(agent) => agent.powers(),
+            Held::Waiting { powers, .. } => *powers,
+        }
     }
 
     /// Read requests from `input` and answer them on `output`, until
@@ -143,8 +177,10 @@ impl Server {
     /// The agent says who it is: its changes carry that name, marked as
     /// come over MCP. (AGENT-005, AGENT-022)
     fn take_name(&mut self, client: &Json) {
-        if let Some(name) = client.get("name").and_then(Json::as_str) {
-            self.agent.call(&format!("mcp:{name}"));
+        if let Some(name) = client.get("name").and_then(Json::as_str)
+            && let Held::Ready(agent) = &mut self.held
+        {
+            agent.call(&format!("mcp:{name}"));
         }
     }
 
@@ -165,7 +201,7 @@ impl Server {
                         "protocolVersion": version,
                         "capabilities": capabilities(),
                         "serverInfo": server_info(),
-                        "instructions": tools::instructions(&self.agent.powers()),
+                        "instructions": tools::instructions(&self.powers()),
                     }),
                 )
             }
@@ -184,7 +220,7 @@ impl Server {
             "server/discover" => Ok(json!({
                 "supportedVersions": MODERN_VERSIONS,
                 "capabilities": capabilities(),
-                "instructions": tools::instructions(&self.agent.powers()),
+                "instructions": tools::instructions(&self.powers()),
                 "ttlMs": LIST_TTL_MS,
                 "cacheScope": "public",
             })),
@@ -222,8 +258,16 @@ impl Server {
                 if !arguments.is_object() {
                     return Err((INVALID_PARAMS, "a tool's arguments are an object".to_string()));
                 }
-                let outcome =
-                    tools::run(&mut self.agent, name, &arguments).ok_or_else(|| (INVALID_PARAMS, no_tool(name)))?;
+                let agent = match &mut self.held {
+                    Held::Ready(agent) => agent,
+                    Held::Waiting { sentence, .. } => {
+                        if !tools::manifest().iter().any(|tool| tool["name"] == name) {
+                            return Err((INVALID_PARAMS, no_tool(name)));
+                        }
+                        return Ok(tool_result(Err(sentence.clone())));
+                    }
+                };
+                let outcome = tools::run(agent, name, &arguments).ok_or_else(|| (INVALID_PARAMS, no_tool(name)))?;
                 Ok(tool_result(outcome.map(|answer| answer.json)))
             }
             "prompts/list" => {
@@ -236,7 +280,12 @@ impl Server {
                     .and_then(Json::as_str)
                     .ok_or((INVALID_PARAMS, "say which prompt: name".to_string()))?;
                 let arguments = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
-                prompts::get(name, &arguments, self.agent.content()).map_err(|message| (INVALID_PARAMS, message))
+                match &self.held {
+                    Held::Ready(agent) => {
+                        prompts::get(name, &arguments, agent.content()).map_err(|message| (INVALID_PARAMS, message))
+                    }
+                    Held::Waiting { sentence, .. } => Err((INVALID_PARAMS, sentence.clone())),
+                }
             }
             _ => Err((NO_SUCH_METHOD, format!("storypnt does not answer {method}"))),
         }

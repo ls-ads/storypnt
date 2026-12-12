@@ -36,6 +36,7 @@ fn main() -> ExitCode {
         | Command::Import { .. }
         | Command::Send { .. }
         | Command::Dump { .. }
+        | Command::Upgrade(_)
         | Command::Load { .. }) => told(command).map(|told| println!("{}", told.text)),
         Command::Config(args) => configure(&args),
         Command::Run(request) => run_story(&request),
@@ -99,6 +100,7 @@ fn told(command: Command) -> Result<Told, String> {
             })
         }
         Command::Dump { story, out } => dump_story(&story, out.as_deref()),
+        Command::Upgrade(story) => upgrade_story(&story),
         Command::Load { text, out } => load_story(&text, out.as_deref()),
         Command::Config(args) => Ok(Told {
             text: String::new(),
@@ -330,6 +332,24 @@ fn import_manuscript(path: &Path, manuscript: &Path) -> Result<Told, String> {
 }
 
 /// Write the whole story as text, beside it unless told where. (FILE-009)
+/// Open the story, which brings an older one up to this format, and say
+/// what came of it. (FILE-003, convention A17)
+fn upgrade_story(path: &Path) -> Result<Told, String> {
+    let from = Story::older_format(path)?;
+    let mut story = Story::open(path)?;
+    let notice = story.take_notice();
+    story.close()?;
+    let format = storypnt::store::FORMAT;
+    let text = match notice {
+        Some(notice) => notice,
+        None => format!("already story format {format}: nothing to upgrade"),
+    };
+    Ok(Told {
+        text,
+        json: json!({ "format": format, "upgraded_from": from }),
+    })
+}
+
 fn dump_story(path: &Path, out: Option<&Path>) -> Result<Told, String> {
     let story = Story::open(path)?;
     let text = story.dump();

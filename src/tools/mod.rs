@@ -99,6 +99,12 @@ impl Story {
         Store::open(path).map(Story::with)
     }
 
+    /// The story's format, if it is older than this storypnt's and so
+    /// waits to be upgraded; read without writing anything.
+    pub fn older_format(path: &Path) -> Result<Option<i32>, String> {
+        Store::older_format(path)
+    }
+
     /// Make a new story file at `path` from text that `dump` wrote: the
     /// same story, with the same ids, and no history yet. (FILE-009)
     pub fn load(text: &str, path: &Path) -> Result<Story, String> {

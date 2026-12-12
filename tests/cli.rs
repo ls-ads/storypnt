@@ -281,6 +281,80 @@ fn mcp_answers_on_standard_output_until_its_input_ends() {
     assert_eq!(folder.names(), ["tides.storypnt"], "nothing is left beside the story");
 }
 
+/// A story in an older format, as storypnt 7 made it.
+fn format_7_story(folder: &Folder) -> std::path::PathBuf {
+    let story = folder.file("old.storypnt");
+    assert!(storypnt(&["new", story.to_str().unwrap()]).status.success());
+    let conn = rusqlite::Connection::open(&story).unwrap();
+    conn.execute_batch("ALTER TABLE run_step DROP COLUMN batch; PRAGMA user_version = 7;")
+        .unwrap();
+    conn.close().unwrap();
+    story
+}
+
+/// `storypnt mcp` changes nothing of the person's: a story in an older
+/// format is served as it is, every tool saying what the person runs, and
+/// `storypnt upgrade` is that command. (Convention A17, FILE-003)
+#[test]
+fn mcp_upgrades_no_story_and_names_the_command_that_does() {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    let folder = Folder::new();
+    let story = format_7_story(&folder);
+    let before = std::fs::read(&story).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_storypnt"))
+        .args(["mcp", story.to_str().unwrap(), "--allow-content"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("storypnt should start");
+    let requests = concat!(
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"test"}}}"#,
+        "\n",
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"status","arguments":{}}}"#,
+        "\n",
+        r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"save_prose","arguments":{}}}"#,
+        "\n",
+        r#"{"jsonrpc":"2.0","id":4,"method":"tools/list"}"#,
+        "\n",
+    );
+    child.stdin.take().unwrap().write_all(requests.as_bytes()).unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let replies: Vec<serde_json::Value> = text(&output.stdout)
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(replies.len(), 4);
+    assert_eq!(replies[0]["result"]["serverInfo"]["name"], "storypnt");
+    for reply in &replies[1..3] {
+        assert_eq!(reply["result"]["isError"], true, "{reply}");
+        let said = reply["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(said.contains("story format 7"), "{said}");
+        assert!(said.contains("the person runs storypnt upgrade "), "{said}");
+    }
+    assert!(
+        replies[3]["result"]["tools"]
+            .as_array()
+            .is_some_and(|tools| !tools.is_empty())
+    );
+    // Nothing of the person's changed: the file as it was, and no copy.
+    assert_eq!(std::fs::read(&story).unwrap(), before);
+    assert_eq!(folder.names(), ["old.storypnt"]);
+
+    let upgraded = storypnt(&["upgrade", story.to_str().unwrap()]);
+    assert!(upgraded.status.success(), "{}", text(&upgraded.stderr));
+    assert_eq!(
+        text(&upgraded.stdout).trim(),
+        "upgraded to story format 8; the file as it was is kept as old.format-7.storypnt"
+    );
+    let again = storypnt(&["upgrade", story.to_str().unwrap(), "--json"]);
+    let told: serde_json::Value = serde_json::from_str(text(&again.stdout).trim()).unwrap();
+    assert_eq!(told, serde_json::json!({ "format": 8, "upgraded_from": null }));
+}
+
 #[test]
 fn mcp_on_a_story_that_is_not_there_makes_nothing() {
     let folder = Folder::new();

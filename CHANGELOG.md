@@ -7,6 +7,10 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `storypnt upgrade STORY` brings a story an older storypnt made up to
+  this one's format, keeping a copy. `storypnt mcp` no longer upgrades a
+  story as it starts: the server starts, and every tool names that
+  command instead.
 - `storypnt run --batch`, and `batch` for the `run` tool, send the steps
   that need no other step's writing through Anthropic's or OpenAI's batch
   service, at half the price. The plan says which steps go and why the

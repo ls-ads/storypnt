@@ -408,6 +408,21 @@ pub struct Left {
     pub tokens: Option<u64>,
 }
 
+/// What an agent is told of a story in an older format, which the MCP
+/// server does not upgrade: the person does, with the command named.
+/// `None` when the story is in this storypnt's format. (Convention A17)
+pub fn waits_for_upgrade(path: &Path) -> Result<Option<String>, String> {
+    let Some(format) = Story::older_format(path)? else {
+        return Ok(None);
+    };
+    Ok(Some(format!(
+        "the story is in story format {format}, older than this storypnt's {}, and an agent does not upgrade it: \
+         the person runs storypnt upgrade {}, which keeps a copy of it as it was",
+        crate::store::FORMAT,
+        crate::cli::shell_word(path)
+    )))
+}
+
 impl Agent {
     /// Open the story at `path` for an agent holding `powers`. It is
     /// called `agent` until it says what it is called.

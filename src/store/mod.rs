@@ -122,6 +122,55 @@ impl Store {
         Ok(store)
     }
 
+    /// The format of the story at `path`, if it is older than this one,
+    /// read without writing anything: the MCP server upgrades nothing, and
+    /// says instead what the person runs. Anything that is not a story this
+    /// version can read is refused as `open` refuses it. (Convention A17)
+    pub fn older_format(path: &Path) -> Result<Option<i32>, String> {
+        let shown = path.display();
+        match std::fs::metadata(path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Err(format!("there is no story at {shown}"));
+            }
+            Err(error) => return Err(format!("cannot open {shown}: {error}")),
+            Ok(found) if found.is_dir() => return Err(format!("{shown} is a folder, not a story")),
+            Ok(_) => {}
+        }
+        let mut wal = path.as_os_str().to_owned();
+        wal.push("-wal");
+        let (application_id, format) = if Path::new(&wal).exists() {
+            // Open elsewhere: the newest first page may be in the log, so
+            // SQLite reads it, beside files that are there already.
+            let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+            let conn =
+                Connection::open_with_flags(path, flags).map_err(|error| format!("cannot open {shown}: {error}"))?;
+            conn.busy_timeout(Duration::from_secs(5)).map_err(failed)?;
+            let application_id: i32 = conn
+                .pragma_query_value(None, "application_id", |row| row.get(0))
+                .map_err(|error| unreadable(error, &shown.to_string()))?;
+            let format: i32 = conn
+                .pragma_query_value(None, "user_version", |row| row.get(0))
+                .map_err(failed)?;
+            (application_id, format)
+        } else {
+            // Closed: the file's own header says both, and reading it
+            // leaves nothing beside the story, as opening SQLite would.
+            let mut header = [0u8; 72];
+            let mut file = std::fs::File::open(path).map_err(|error| format!("cannot open {shown}: {error}"))?;
+            std::io::Read::read_exact(&mut file, &mut header)
+                .map_err(|_| format!("{shown} is not a storypnt story"))?;
+            if !header.starts_with(b"SQLite format 3\0") {
+                return Err(format!("{shown} is not a storypnt story"));
+            }
+            let at = |offset: usize| i32::from_be_bytes(header[offset..offset + 4].try_into().unwrap_or_default());
+            (at(68), at(60))
+        };
+        if application_id != schema::APPLICATION_ID {
+            return Err(format!("{shown} is not a storypnt story"));
+        }
+        Ok((format < schema::FORMAT).then_some(format))
+    }
+
     /// Open the story file at `path`, refusing anything that is not a story
     /// this version can read. (FILE-003)
     pub fn open(path: &Path) -> Result<Store, String> {
