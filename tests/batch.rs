@@ -7,7 +7,7 @@ mod common;
 mod standin;
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use common::Folder;
 use serde_json::json;
@@ -412,7 +412,7 @@ fn plan_with_batch_on_the_command_line_says_what_goes_in_the_batch() {
         ),
     )
     .unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_storypnt"))
+    let output = common::storypnt()
         .args(["plan"])
         .arg(&path)
         .args(["--batch", "--no-extract", "--no-check"])

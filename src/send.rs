@@ -17,7 +17,6 @@
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::folders;
@@ -373,7 +372,7 @@ fn in_my_window(panes: &[&str]) -> Option<usize> {
     let (server, pane) = mine.split_once(':')?;
     // The window is asked for now: the editor may be in another window
     // than the one it was started in.
-    let listed = Command::new("tmux")
+    let listed = crate::host::command("tmux")
         .args(["list-panes", "-t", pane, "-F", "#{pid}:#{pane_id}"])
         .output()
         .ok()?;

@@ -277,7 +277,7 @@ fn bench_for(book: Book, standin: &Standin) -> Book {
 }
 
 fn storypnt(book: &Book, args: &[&str]) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_storypnt"));
+    let mut command = common::storypnt();
     command
         .args(args)
         .env("APPDATA", book.folder.path())

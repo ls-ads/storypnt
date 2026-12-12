@@ -519,6 +519,10 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The shell a command line goes through (`sh`, or Windows's `cmd`), and
+  the system's `taskkill` and `kill`, are run by their full paths, so no
+  program of the same name earlier on PATH is run in their place.
+
 - In Plot, `Tab` and `Shift-Tab` go to the impacts pane and back, as they
   move between panes in every view. The columns are now `w` and `b`, and
   `0` goes to the first.

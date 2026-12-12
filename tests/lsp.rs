@@ -309,9 +309,9 @@ fn a_selection_can_be_recorded_as_a_fact_and_the_scene_offered_for_a_redraft() {
 #[test]
 fn storypnt_lsp_answers_on_standard_input_and_output() {
     use std::io::Write;
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     let desk = Desk::new();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_storypnt"))
+    let mut child = common::storypnt()
         .args(["lsp", desk.path.to_str().unwrap()])
         .env("STORYPNT_HOME", desk.folder.path())
         .stdin(Stdio::piped())

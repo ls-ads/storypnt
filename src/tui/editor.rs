@@ -112,7 +112,7 @@ fn edit_with(editor: &str, text: &str, suffix: &str) -> Outcome {
 /// shell's first argument, so nothing in it is read as shell syntax.
 #[cfg(not(windows))]
 fn shell(editor: &str, path: &Path) -> Command {
-    let mut command = Command::new("sh");
+    let mut command = crate::host::command(crate::host::shell_program());
     command.arg("-c").arg(format!("{editor} \"$@\"")).arg(editor).arg(path);
     command
 }
@@ -126,8 +126,7 @@ fn shell(editor: &str, path: &Path) -> Command {
 fn shell(editor: &str, path: &Path) -> Command {
     use std::os::windows::process::CommandExt;
 
-    let cmd = std::env::var_os("ComSpec").unwrap_or_else(|| "cmd.exe".into());
-    let mut command = Command::new(cmd);
+    let mut command = crate::host::command(crate::host::shell_program());
     command.raw_arg(format!("/S /C \"{editor} \"{}\"\"", path.display()));
     command
 }

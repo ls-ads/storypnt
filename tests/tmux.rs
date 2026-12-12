@@ -17,7 +17,7 @@
 mod common;
 
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -56,8 +56,12 @@ impl Tmux {
         tmux
     }
 
+    /// tmux, the real one by its full path: a named exception to the
+    /// rule that a test reaches none of the person's programs. Its server,
+    /// and so every pane, has the fenced environment, and `sh` for a shell.
     fn run(&self, args: &[&str]) -> Output {
-        Command::new("tmux")
+        common::fenced(common::real("tmux").expect("tmux should be installed"))
+            .env("SHELL", "/bin/sh")
             .args(["-u", "-L", &self.server, "-f", "/dev/null"])
             .args(args)
             .output()
@@ -147,7 +151,7 @@ impl Drop for Tmux {
 
 /// Make a story with `storypnt new`, as a person would.
 fn make_story(story: &Path) {
-    let made = Command::new(env!("CARGO_BIN_EXE_storypnt"))
+    let made = common::storypnt()
         .arg("new")
         .arg(story)
         .output()
@@ -313,9 +317,16 @@ fn keys_reach_it_through_tmux_inside_tmux() {
     // storypnt. Every key typed into the outer passes through both, and the
     // inner one reads them as a terminal would, Escape included. TMUX is
     // unset because tmux otherwise refuses to start inside itself.
+    // The inner tmux, too, by its full path: the pane's PATH is fenced.
     let inner = Tmux::named("nested-inner");
     let command = format!(
-        "unset TMUX; exec tmux -u -L {} -f /dev/null new-session -s {} {}",
+        "unset TMUX; exec {} -u -L {} -f /dev/null new-session -s {} {}",
+        quoted(
+            &common::real("tmux")
+                .expect("tmux should be installed")
+                .display()
+                .to_string()
+        ),
         inner.server,
         inner.session,
         quoted(&storypnt_on(&story))
@@ -361,8 +372,9 @@ fn add_a_character_and_step_a_dial(tmux: &Tmux) {
 /// machine, where a second tmux runs storypnt, as a person on a server
 /// works inside the tmux on their own machine. Keys pass through a tmux,
 /// ssh's terminal, and a tmux again. It needs an SSH server on localhost
-/// that takes this user's key without asking, which CI sets up on Linux
-/// and says so in STORYPNT_SSH_TEST; anywhere else it does nothing.
+/// that takes a key made for this test without asking, which CI sets up
+/// on Linux and names in STORYPNT_SSH_TEST and STORYPNT_SSH_KEY; anywhere
+/// else it does nothing.
 #[cfg(unix)]
 #[test]
 #[ignore = "needs tmux and an SSH server on localhost; CI runs it on Linux"]
@@ -380,18 +392,33 @@ fn keys_reach_it_over_ssh_through_tmux_at_both_ends() {
     let story = folder.file("remote.storypnt");
     make_story(&story);
 
+    // ssh, like tmux, is real and named by its full path, with a key CI
+    // made for this test alone; it is told to read no ssh folder of the
+    // person's, and the far side starts with the fenced homes too.
+    let key = std::env::var("STORYPNT_SSH_KEY").expect("CI names the test's own key");
+    let ssh = common::real("ssh").expect("ssh should be installed");
+    let tmux_program = common::real("tmux").expect("tmux should be installed");
     let inner = Tmux::named("remote-inner");
     let remote = format!(
-        "unset TMUX; exec tmux -u -L {} -f /dev/null new-session -s {} {}",
+        "unset TMUX; exec /usr/bin/env -i HOME={} SHELL=/bin/sh TERM=\"$TERM\" {} -u -L {} -f /dev/null new-session -s {} {}",
+        quoted(&common::sandbox().join("home").display().to_string()),
+        quoted(&tmux_program.display().to_string()),
         inner.server,
         inner.session,
         quoted(&storypnt_on(&story))
     );
-    let command = format!("exec ssh -t -o BatchMode=yes localhost {}", quoted(&remote));
+    let command = format!(
+        "exec {} -t -F /dev/null -i {} -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes \
+         -o UserKnownHostsFile={} -o StrictHostKeyChecking=accept-new localhost {}",
+        quoted(&ssh.display().to_string()),
+        quoted(&key),
+        quoted(&folder.file("known_hosts").display().to_string()),
+        quoted(&remote)
+    );
     let tmux = Tmux::start("remote-outer", &command);
     tmux.wait_for("remote · story");
     add_a_character_and_step_a_dial(&tmux);
-    assert_eq!(folder.names(), ["remote.storypnt"]);
+    assert_eq!(folder.names(), ["known_hosts", "remote.storypnt"]);
 }
 
 /// An agent's change, made on a connection of its own while the author
@@ -446,7 +473,7 @@ fn at_a_real_terminal_the_authors_own_commands_run_as_the_author() {
     let on = quoted(&story.display().to_string());
     let line = format!(
         "{program} settings set {on} genre sea && {program} import {on} {} \
-         && {program} save-prose {on} 'The stair gave way' 'It held.' && echo ALL-RAN; sleep 30",
+         && {program} save-prose {on} 'The stair gave way' 'It held.' && echo ALL-RAN; read wait",
         quoted(&manuscript.display().to_string())
     );
     let tmux = Tmux::start("author", &line);

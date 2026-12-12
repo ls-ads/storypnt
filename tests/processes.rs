@@ -11,7 +11,7 @@ mod common;
 
 use std::io::{Read, Write};
 use std::path::Path;
-use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
+use std::process::{Child, ChildStdin, ExitStatus, Stdio};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -76,7 +76,7 @@ fn read_all(mut from: impl Read + Send + 'static) -> JoinHandle<String> {
 /// calls, each adding a character and giving it a want. The first half of
 /// its calls is written to it at once; `send_the_rest` writes the others.
 fn agent(story: &Path, state: &Path, n: usize) -> Agent {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_storypnt"))
+    let mut child = common::storypnt()
         .arg("mcp")
         .arg(story)
         .arg("--allow-direct")

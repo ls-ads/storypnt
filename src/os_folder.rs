@@ -28,6 +28,12 @@ pub fn config_dir() -> Result<PathBuf, String> {
     if let Some(folder) = std::env::var_os("STORYPNT_TEST_OWN_FOLDER") {
         return Ok(PathBuf::from(folder));
     }
+    // A test binary never asks the system for the person's own folder: it
+    // has one of its own in its sandbox. (Family rule on tests)
+    #[cfg(debug_assertions)]
+    if let Some(sandbox) = crate::host::sandbox() {
+        return Ok(sandbox.join("own"));
+    }
     home_config().map(|base| base.join("storypnt"))
 }
 
@@ -139,9 +145,13 @@ fn absolute(folder: String) -> Result<PathBuf, String> {
 mod tests {
     use super::*;
 
+    /// What the system reports, asked directly, as `config_dir` never
+    /// does from a test: where the folder is, with nothing in it read.
     #[test]
     fn the_folder_is_absolute_and_ends_in_storypnt() {
-        let dir = config_dir().expect("the test machine reports a config folder");
+        let dir = home_config()
+            .map(|base| base.join("storypnt"))
+            .expect("the test machine reports a config folder");
         assert!(dir.is_absolute(), "{}", dir.display());
         assert!(dir.ends_with("storypnt"), "{}", dir.display());
     }

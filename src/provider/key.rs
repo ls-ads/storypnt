@@ -143,14 +143,14 @@ fn run(command: &str) -> Result<String, String> {
 #[cfg(windows)]
 pub(super) fn shell(command: &str) -> Command {
     use std::os::windows::process::CommandExt;
-    let mut shell = Command::new("cmd");
+    let mut shell = crate::host::command(crate::host::shell_program());
     shell.args(["/D", "/S", "/C"]).raw_arg(format!("\"{command}\""));
     shell
 }
 
 #[cfg(not(windows))]
 pub(super) fn shell(command: &str) -> Command {
-    let mut shell = Command::new("sh");
+    let mut shell = crate::host::command(crate::host::shell_program());
     shell.arg("-c").arg(command);
     shell
 }

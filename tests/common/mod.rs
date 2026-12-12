@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 pub mod stair;
@@ -55,4 +56,81 @@ impl Drop for Folder {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.path);
     }
+}
+
+// ---- starting programs (the family's rule on tests and host programs) ----
+//
+// No test may reach the person's real programs, settings or keys, even by
+// mistake. Every program a test starts is made here, with nothing of the
+// test's own environment: PATH is a folder holding only what the test
+// put there, and every home and state folder is inside this test
+// program's sandbox (`storypnt::host::sandbox`), which storypnt also
+// fences its own programs into when a test runs it in-process. A real
+// typst or tmux is let in by name, by its full path, with the homes still
+// fenced. `tests/layers.rs` fails on a program started anywhere else.
+
+/// The sandbox of this test program.
+pub fn sandbox() -> &'static Path {
+    storypnt::host::sandbox().expect("a test program has a sandbox")
+}
+
+/// `program`, fenced: an empty environment but for what Windows needs to
+/// start a program at all and the temporary folder, PATH and the homes
+/// in the sandbox, and storypnt's own folder there too.
+pub fn fenced(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    let mut command = Command::new(program);
+    command.env_clear();
+    for kept in ["SystemRoot", "windir", "SystemDrive", "TERM"] {
+        if let Some(value) = std::env::var_os(kept) {
+            command.env(kept, value);
+        }
+    }
+    let temp = std::env::temp_dir();
+    for name in ["TEMP", "TMP", "TMPDIR"] {
+        command.env(name, &temp);
+    }
+    storypnt::host::fence(&mut command);
+    command.env("STORYPNT_TEST_OWN_FOLDER", sandbox().join("own"));
+    command
+}
+
+/// storypnt itself, fenced.
+pub fn storypnt() -> Command {
+    fenced(env!("CARGO_BIN_EXE_storypnt"))
+}
+
+/// This test program again, fenced, for a test that measures itself in a
+/// process of its own.
+pub fn this_test() -> Command {
+    fenced(std::env::current_exe().expect("the test program knows itself"))
+}
+
+/// The real `name` (typst, tmux), found on the test's own PATH and given
+/// by its full path, or None where it is not installed. The named
+/// exceptions to the rule: nothing else of the person's is reached.
+pub fn real(name: &str) -> Option<PathBuf> {
+    let file = if cfg!(windows) {
+        format!("{name}.exe")
+    } else {
+        name.to_string()
+    };
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .map(|folder| folder.join(&file))
+        .find(|path| path.is_file())
+}
+
+/// Put the real `name` in the sandbox's `bin`, the PATH every fenced
+/// program has, so storypnt finds it there; false where it is not
+/// installed. Linked where the system allows, else copied, once.
+pub fn let_in(name: &str) -> bool {
+    let Some(found) = real(name) else {
+        return false;
+    };
+    let programs = sandbox().join("bin");
+    std::fs::create_dir_all(&programs).expect("the sandbox's bin");
+    let place = programs.join(found.file_name().expect("a program has a name"));
+    if !place.exists() && std::fs::hard_link(&found, &place).is_err() {
+        std::fs::copy(&found, &place).expect("a copy of the program in the sandbox");
+    }
+    true
 }

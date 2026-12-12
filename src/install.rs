@@ -9,7 +9,6 @@
 //! then the allowance stays the person's to give.
 
 use std::path::Path;
-use std::process::Command;
 
 use serde_json::{Value as Json, json};
 
@@ -143,7 +142,7 @@ pub fn run(snippet: &Json, folder: &Path) -> Result<Json, String> {
     let register = &snippet["register"];
     if let Some(words) = register["command"].as_array() {
         let words: Vec<&str> = words.iter().filter_map(Json::as_str).collect();
-        let status = Command::new(words[0])
+        let status = crate::host::command(words[0])
             .args(&words[1..])
             .current_dir(folder)
             .status()

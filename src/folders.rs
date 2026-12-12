@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 /// The user's home folder, from the environment.
 pub fn home_dir() -> Option<PathBuf> {
     let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-    std::env::var_os(var)
+    crate::host::person_var(var)
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
 }
@@ -18,7 +18,7 @@ pub fn home_dir() -> Option<PathBuf> {
 /// only from the per-user folder the system reports, in `os_folder`.
 /// (CLI-018; convention 8.9, 10.1)
 fn storypnt_home() -> Option<PathBuf> {
-    std::env::var_os("STORYPNT_HOME")
+    crate::host::person_var("STORYPNT_HOME")
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
 }
@@ -31,11 +31,11 @@ pub fn config_dir() -> Option<PathBuf> {
         return Some(home);
     }
     let base = if cfg!(windows) {
-        std::env::var_os("APPDATA")
+        crate::host::person_var("APPDATA")
             .filter(|value| !value.is_empty())
             .map(PathBuf::from)
     } else {
-        std::env::var_os("XDG_CONFIG_HOME")
+        crate::host::person_var("XDG_CONFIG_HOME")
             .filter(|value| !value.is_empty())
             .map(PathBuf::from)
             .or_else(|| home_dir().map(|home| home.join(".config")))
@@ -51,11 +51,11 @@ pub fn state_dir() -> Option<PathBuf> {
         return Some(home.join("state"));
     }
     let base = if cfg!(windows) {
-        std::env::var_os("LOCALAPPDATA")
+        crate::host::person_var("LOCALAPPDATA")
             .filter(|value| !value.is_empty())
             .map(PathBuf::from)
     } else {
-        std::env::var_os("XDG_STATE_HOME")
+        crate::host::person_var("XDG_STATE_HOME")
             .filter(|value| !value.is_empty())
             .map(PathBuf::from)
             .or_else(|| home_dir().map(|home| home.join(".local").join("state")))

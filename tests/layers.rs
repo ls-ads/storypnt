@@ -158,9 +158,17 @@ fn the_brief_compiler_and_the_checks_read_nothing_but_the_story() {
 /// editor) inherits the person's environment and is given nothing more:
 /// so no key storypnt resolved for one vendor can reach another program.
 /// (SAFE-019, convention 5.3)
+///
+/// The one exception is the fence `host.rs` puts round a test binary's
+/// programs, in a debug build: PATH and the homes pointed into the test's
+/// own folder, inside `fn fenced`, which a release build does not have.
 #[test]
 fn no_child_program_is_handed_anything_in_its_environment() {
     for (name, source) in sources() {
+        let source = match name.as_str() {
+            "host.rs" => fence_taken_out(&source),
+            _ => source,
+        };
         for line in code(&source) {
             for adding in [".env(", ".envs("] {
                 assert!(
@@ -171,6 +179,67 @@ fn no_child_program_is_handed_anything_in_its_environment() {
             }
         }
     }
+}
+
+/// `source` without the body of `fn fenced`, after checking that it is
+/// built for debug alone.
+fn fence_taken_out(source: &str) -> String {
+    let start = source.find("fn fenced(").expect("host.rs has its fence");
+    assert!(
+        source[..start].trim_end().ends_with("#[cfg(debug_assertions)]"),
+        "the fence is in a release build"
+    );
+    let end = start + source[start..].find("\n}\n").expect("the fence ends");
+    format!("{}{}", &source[..start], &source[end..])
+}
+
+/// Every program storypnt starts is made in `host.rs`, where a test's are
+/// fenced off from the person's: no other module starts one, except
+/// `os_folder.rs`, which runs only the system's own programs by their
+/// full paths to learn where the person's folder is. (Family rule on
+/// tests and host programs)
+#[test]
+fn no_program_is_started_but_through_host() {
+    for (name, source) in sources() {
+        if matches!(name.as_str(), "host.rs" | "os_folder.rs") {
+            continue;
+        }
+        for line in code(&source) {
+            assert!(
+                !line.contains("Command::new("),
+                "src/{name} starts a program outside host.rs: {}",
+                line.trim()
+            );
+        }
+    }
+}
+
+/// No test starts a program but through `tests/common`, which fences it
+/// from the person's programs, settings and keys: storypnt, this test
+/// program again, and the real typst and tmux by their full paths. The
+/// system's own programs go through `storypnt::host::system`, by theirs.
+/// (Family rule on tests and host programs)
+#[test]
+fn no_test_starts_a_program_but_fenced() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    let mut checked = 0;
+    for entry in std::fs::read_dir(&folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|ending| ending != "rs") || path.ends_with("layers.rs") {
+            continue;
+        }
+        checked += 1;
+        let source = std::fs::read_to_string(&path).unwrap();
+        for line in source.lines() {
+            assert!(
+                !line.contains("Command::new("),
+                "{} starts a program outside tests/common: {}",
+                path.display(),
+                line.trim()
+            );
+        }
+    }
+    assert!(checked > 20, "the tests were not found");
 }
 
 /// What is known of each vendor lives with the code that speaks to it:

@@ -18,7 +18,6 @@
 
 mod common;
 
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 use common::Folder;
@@ -182,7 +181,7 @@ fn resident_mb() -> Option<f64> {
     let kb: String = if cfg!(windows) {
         // "storypnt.exe","1234","Console","1","12,345 K"
         let filter = format!("PID eq {pid}");
-        let out = Command::new("tasklist")
+        let out = storypnt::host::system("tasklist")
             .args(["/FI", &filter, "/FO", "CSV", "/NH"])
             .output()
             .ok()?;
@@ -193,7 +192,10 @@ fn resident_mb() -> Option<f64> {
             .filter(char::is_ascii_digit)
             .collect()
     } else {
-        let out = Command::new("ps").args(["-o", "rss=", "-p", &pid]).output().ok()?;
+        let out = storypnt::host::system("ps")
+            .args(["-o", "rss=", "-p", &pid])
+            .output()
+            .ok()?;
         String::from_utf8_lossy(&out.stdout).trim().to_string()
     };
     kb.parse::<f64>().ok().map(|kb| kb / 1024.0)
@@ -232,7 +234,7 @@ fn a_story_of_2000_objects_and_500000_words_stays_quick() {
     let folder = Folder::new();
     let path = folder.file("big.storypnt");
     let started = Instant::now();
-    let made = Command::new(std::env::current_exe().unwrap())
+    let made = common::this_test()
         .args(["the_big_story_is_made_apart", "--exact", "--ignored", "--quiet"])
         .env(MAKE_AT, &path)
         .status()
@@ -412,7 +414,7 @@ fn a_story_of_2000_objects_and_500000_words_stays_quick() {
     // PERF-007: memory with the story open, read in a process that does
     // only that. This one has also dumped, loaded, exported and briefed
     // the whole book, and an allocator may keep what those took.
-    let measured = Command::new(std::env::current_exe().unwrap())
+    let measured = common::this_test()
         .args([
             "the_big_story_is_opened_apart",
             "--exact",

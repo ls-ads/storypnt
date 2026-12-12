@@ -126,10 +126,10 @@ fn text_read_from_a_file_needs_no_pipe() {
 #[test]
 fn the_program_itself_takes_a_pipe_for_a_script() {
     use std::io::Write;
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     let folder = Folder::new();
     let path = story_with_the_authors_prose(&folder);
-    let mut child = Command::new(env!("CARGO_BIN_EXE_storypnt"))
+    let mut child = common::storypnt()
         .args(["save-prose", path.to_str().unwrap(), "The stair gives way", "-"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

@@ -244,7 +244,7 @@ fn no_file_or_setting_can_change_a_key() {
     let story = folder.file("tides.storypnt");
     storypnt::tools::Story::create(&story).unwrap().close().unwrap();
     for key in ["keys", "keymap", "bindings", "quit"] {
-        let out = std::process::Command::new(env!("CARGO_BIN_EXE_storypnt"))
+        let out = common::storypnt()
             .args(["settings", "set"])
             .arg(&story)
             .args([key, "Q"])

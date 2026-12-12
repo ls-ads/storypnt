@@ -55,7 +55,7 @@ impl Bench {
 
     /// `storypnt run`, or `plan`, on the bench's story.
     fn command_as(&self, verb: &str, args: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_storypnt"));
+        let mut command = common::storypnt();
         command
             .arg(verb)
             .arg(&self.story)
@@ -732,7 +732,7 @@ fn read_as(json: &str) -> Reply {
 
 /// What `storypnt check` prints for the bench's story.
 fn checked(bench: &Bench) -> String {
-    let output = Command::new(env!("CARGO_BIN_EXE_storypnt"))
+    let output = common::storypnt()
         .arg("check")
         .arg(&bench.story)
         .output()
@@ -969,7 +969,7 @@ fn a_reading_above_the_scenes_violence_limit_is_reported_with_where_the_limit_is
     );
     assert!(shown.contains(over), "{shown}");
 
-    let output = Command::new(env!("CARGO_BIN_EXE_storypnt"))
+    let output = common::storypnt()
         .arg("check")
         .arg(&bench.story)
         .output()
@@ -1230,11 +1230,7 @@ fn a_models_grade_of_a_draft_is_never_shown() {
         shown.contains("shows violence 0, sex 0: within the scene's limits"),
         "{shown}"
     );
-    let checks = Command::new(env!("CARGO_BIN_EXE_storypnt"))
-        .arg("check")
-        .arg(&bench.story)
-        .output()
-        .unwrap();
+    let checks = common::storypnt().arg("check").arg(&bench.story).output().unwrap();
     let mut said = shown.clone();
     said.push_str(&String::from_utf8_lossy(&checks.stdout));
     said.push_str(&String::from_utf8_lossy(&checks.stderr));
@@ -1426,7 +1422,7 @@ fn a_run_is_priced_at_the_vendors_own_price_where_it_says_one() {
     let far = "model = acme/novelist-9\nurl = http://router.invalid/api/v1\n";
     let bench = Bench::new(&["The storm"], &router, far);
     // The vendor is reached through the proxy the environment names.
-    let mut check = Command::new(env!("CARGO_BIN_EXE_storypnt"));
+    let mut check = common::storypnt();
     check.args(["config", "check", "local"]);
     for name in [
         "ALL_PROXY",
@@ -1810,7 +1806,7 @@ fn before_the_yes_only_a_price_list_is_asked_for() {
         "[router]\napi = compatible\nmodel = acme/novelist-9\nurl = http://router.invalid/api/v1\nkey_env = STORYPNT_TEST_ROUTER_KEY\n",
     )
     .unwrap();
-    let mut write = Command::new(env!("CARGO_BIN_EXE_storypnt"));
+    let mut write = common::storypnt();
     write
         .arg("run")
         .arg(&story)

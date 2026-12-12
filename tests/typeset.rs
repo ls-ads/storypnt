@@ -7,16 +7,20 @@
 
 mod common;
 
-use std::process::Command;
-
 use common::Folder;
 use common::stair::Book;
 use storypnt::export::{Format, Trim};
 use storypnt::tools::{Files, export_place, typeset, write_export};
 
 /// Whether typst is here to run, failing on Linux CI, which installs it.
+/// The real typst is let into the sandbox by its full path, the one
+/// program of the person's a typesetting test may reach.
 fn typst_here() -> bool {
     if std::env::var_os("STORYPNT_TYPST_TEST").is_some() {
+        assert!(
+            common::let_in("typst"),
+            "STORYPNT_TYPST_TEST is set, but no typst is on PATH"
+        );
         return true;
     }
     assert!(
@@ -92,7 +96,7 @@ fn the_typst_source_is_set_by_typst_alone() {
     assert!(!source.contains("#import \"@"));
     let folder = Folder::new();
     std::fs::write(folder.file("book.typ"), source).unwrap();
-    let typst = Command::new("typst")
+    let typst = common::fenced(common::real("typst").expect("typst is installed"))
         .arg("compile")
         .arg("--ignore-system-fonts")
         .arg("--root")
@@ -119,7 +123,7 @@ fn without_typst_the_author_is_told_and_nothing_is_made() {
     // A PATH with nothing on it.
     let empty = folder.file("empty");
     std::fs::create_dir(&empty).unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_storypnt"))
+    let out = common::storypnt()
         .current_dir(folder.path())
         .args(["export", "tides.storypnt", "--format", "pdf"])
         .env("PATH", &empty)
@@ -130,7 +134,7 @@ fn without_typst_the_author_is_told_and_nothing_is_made() {
     assert_eq!(said, format!("storypnt: {}\n", typeset::ABSENT));
     assert_eq!(folder.names(), vec!["empty", "tides.storypnt"]);
     // No draft was made for a book that was never written.
-    let markdown = Command::new(env!("CARGO_BIN_EXE_storypnt"))
+    let markdown = common::storypnt()
         .current_dir(folder.path())
         .args(["export", "tides.storypnt"])
         .output()

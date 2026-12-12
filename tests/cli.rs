@@ -3,20 +3,17 @@
 mod common;
 
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use common::Folder;
 
 fn storypnt(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_storypnt"))
-        .args(args)
-        .output()
-        .expect("storypnt should start")
+    common::storypnt().args(args).output().expect("storypnt should start")
 }
 
 /// Run storypnt from inside `folder`, as someone working there would.
 fn storypnt_in(folder: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_storypnt"))
+    common::storypnt()
         .current_dir(folder)
         .args(args)
         .output()
@@ -201,7 +198,7 @@ fn not_unicode() -> std::ffi::OsString {
 #[test]
 fn a_name_that_is_not_unicode_gets_an_answer_not_a_crash() {
     let folder = Folder::new();
-    let output = Command::new(env!("CARGO_BIN_EXE_storypnt"))
+    let output = common::storypnt()
         .current_dir(folder.path())
         .arg(not_unicode())
         .output()
@@ -243,7 +240,7 @@ fn mcp_answers_on_standard_output_until_its_input_ends() {
     let story = folder.file("tides.storypnt");
     assert!(storypnt(&["new", story.to_str().unwrap()]).status.success());
 
-    let mut child = Command::new(env!("CARGO_BIN_EXE_storypnt"))
+    let mut child = common::storypnt()
         .args(["mcp", story.to_str().unwrap()])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -306,7 +303,7 @@ fn mcp_upgrades_no_story_and_names_the_command_that_does() {
     let own = folder.file("own");
     // A power the author has not allowed is refused even before the story
     // is upgraded, and the file is not touched. (AGENT-017)
-    let unallowed = Command::new(env!("CARGO_BIN_EXE_storypnt"))
+    let unallowed = common::storypnt()
         .args(["mcp", story.to_str().unwrap(), "--allow-content"])
         .env("STORYPNT_TEST_OWN_FOLDER", &own)
         .stdin(Stdio::null())
@@ -327,7 +324,7 @@ fn mcp_upgrades_no_story_and_names_the_command_that_does() {
         .set(&key, &[storypnt::policy::Power::Content])
         .unwrap();
     assert_eq!(std::fs::read(&story).unwrap(), before);
-    let mut child = Command::new(env!("CARGO_BIN_EXE_storypnt"))
+    let mut child = common::storypnt()
         .args(["mcp", story.to_str().unwrap(), "--allow-content"])
         .env("STORYPNT_TEST_OWN_FOLDER", &own)
         .stdin(Stdio::piped())
@@ -880,7 +877,7 @@ fn an_allowance_planted_by_environment_grants_nothing() {
             .set(&key, &[storypnt::policy::Power::Content])
             .unwrap();
     }
-    let output = Command::new(env!("CARGO_BIN_EXE_storypnt"))
+    let output = common::storypnt()
         .args(["mcp", story.to_str().unwrap(), "--allow-content"])
         .env("APPDATA", &decoy)
         .env("LOCALAPPDATA", &decoy)
@@ -906,7 +903,7 @@ fn config_sets_and_shows_a_storys_powers() {
     storypnt::tools::Story::create(&story).unwrap().close().unwrap();
     let own = folder.file("own");
     let run = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_storypnt"))
+        common::storypnt()
             .current_dir(folder.path())
             .args(args)
             .env("STORYPNT_TEST_OWN_FOLDER", &own)
@@ -1066,7 +1063,7 @@ fn file_commands_answer_as_json() {
 #[test]
 fn send_with_no_view_running_says_so_and_misuse_exits_2() {
     let folder = Folder::new();
-    let output = Command::new(env!("CARGO_BIN_EXE_storypnt"))
+    let output = common::storypnt()
         .args(["send", "show", "The Salt Stair"])
         .env("STORYPNT_HOME", folder.path())
         .stdin(std::process::Stdio::null())
@@ -1084,7 +1081,7 @@ fn send_with_no_view_running_says_so_and_misuse_exits_2() {
         &["send", "show", "x", "--to"],
         &["send", "show", "x", "--loud"],
     ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_storypnt"))
+        let output = common::storypnt()
             .args(misuse)
             .env("STORYPNT_HOME", folder.path())
             .output()

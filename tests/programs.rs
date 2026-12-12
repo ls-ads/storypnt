@@ -11,7 +11,7 @@ mod common;
 
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
-use std::process::{Command, Output, Stdio};
+use std::process::{Output, Stdio};
 
 use common::Folder;
 use serde_json::{Value as Json, json};
@@ -130,7 +130,7 @@ impl Bench {
     }
 
     fn storypnt(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_storypnt"))
+        common::storypnt()
             .args(args)
             .env("APPDATA", self.folder.path())
             .env("XDG_CONFIG_HOME", self.folder.path())
@@ -359,7 +359,7 @@ fn credentials() {
     // Vertex AI.
     let bench = Bench::new("draft");
     let story = bench.story.to_string_lossy().into_owned();
-    let output = Command::new(env!("CARGO_BIN_EXE_storypnt"))
+    let output = common::storypnt()
         .args(["run", &story, "--yes", "--no-extract", "--no-check"])
         .env("APPDATA", bench.folder.path())
         .env("XDG_CONFIG_HOME", bench.folder.path())
@@ -433,7 +433,7 @@ fn not_text() {
 fn alive(pid: u32) -> bool {
     #[cfg(windows)]
     {
-        let listed = Command::new("tasklist")
+        let listed = storypnt::host::system("tasklist")
             .args(["/FI", &format!("PID eq {pid}"), "/NH"])
             .output()
             .unwrap();
@@ -441,7 +441,7 @@ fn alive(pid: u32) -> bool {
     }
     #[cfg(unix)]
     {
-        Command::new("kill")
+        storypnt::host::system("kill")
             .args(["-0", &pid.to_string()])
             .status()
             .unwrap()
@@ -523,11 +523,11 @@ fn stopped_tree() {
     }
     if child_alive {
         #[cfg(windows)]
-        let _ = Command::new("taskkill")
+        let _ = storypnt::host::system("taskkill")
             .args(["/F", "/PID", &child.to_string()])
             .status();
         #[cfg(unix)]
-        let _ = Command::new("kill").args(["-9", &child.to_string()]).status();
+        let _ = storypnt::host::system("kill").args(["-9", &child.to_string()]).status();
         std::thread::sleep(std::time::Duration::from_millis(500));
     }
     let _ = std::fs::remove_dir_all(&cwd);
@@ -637,7 +637,7 @@ fn play(mode: &str, report: &str) {
                     let me = std::env::current_exe().unwrap();
                     // Left running on purpose: storypnt's stop must end it.
                     #[allow(clippy::zombie_processes)]
-                    std::process::Command::new(me)
+                    common::fenced(me)
                         .args(["sleep", &format!("{report}.child")])
                         .stdin(Stdio::null())
                         .stdout(Stdio::null())
@@ -776,7 +776,7 @@ fn export_with_typst(mode: &str) -> (String, std::time::Duration, std::path::Pat
     let name = format!("typst{}", std::env::consts::EXE_SUFFIX);
     std::fs::copy(&me, bin.join(name)).unwrap();
     let began = std::time::Instant::now();
-    let out = Command::new(env!("CARGO_BIN_EXE_storypnt"))
+    let out = common::storypnt()
         .current_dir(folder.path())
         .args(["export", "tides.storypnt", "--format", "pdf"])
         .env("PATH", &bin)

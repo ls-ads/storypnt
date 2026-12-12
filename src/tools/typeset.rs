@@ -30,7 +30,7 @@ use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
@@ -72,7 +72,7 @@ to get the book's Typst source to set elsewhere";
 /// Whether typst is there to run, asked before anything is made for an
 /// export: it says its version and stops.
 pub fn ready() -> Result<(), String> {
-    let mut command = Command::new(TYPST);
+    let mut command = crate::host::command(TYPST);
     command
         .arg("--version")
         .stdin(Stdio::null())
@@ -109,7 +109,7 @@ pub fn pdf(source: &str, made: i64) -> Result<Vec<u8>, String> {
     let input = folder.path.join("book.typ");
     let output = folder.path.join("book.pdf");
     std::fs::write(&input, source).map_err(|error| format!("cannot write the book for typst: {error}"))?;
-    let mut command = Command::new(TYPST);
+    let mut command = crate::host::command(TYPST);
     command
         .arg("compile")
         .arg("--root")

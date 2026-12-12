@@ -670,14 +670,14 @@ impl Program {
 fn stop_all(child: &mut Child) {
     let id = child.id().to_string();
     #[cfg(windows)]
-    let tree = std::process::Command::new("taskkill")
+    let tree = crate::host::system("taskkill")
         .args(["/T", "/F", "/PID", &id])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status();
     #[cfg(unix)]
-    let tree = std::process::Command::new("kill")
+    let tree = crate::host::system("kill")
         .args(["-s", "KILL", "--", &format!("-{id}")])
         .stdin(Stdio::null())
         .stdout(Stdio::null())

@@ -5,14 +5,14 @@ mod common;
 mod standin;
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 
 use common::Folder;
 use standin::{Reply, Standin};
 
 /// Run `storypnt config` with its config folder inside `home`.
 fn config(home: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_storypnt"))
+    common::storypnt()
         .arg("config")
         .args(args)
         .env("APPDATA", home)
@@ -194,7 +194,7 @@ fn a_model_is_reached_through_the_proxy_the_environment_names() {
             "http://model.invalid/v1",
         ],
     ));
-    let mut command = Command::new(env!("CARGO_BIN_EXE_storypnt"));
+    let mut command = common::storypnt();
     command
         .args(["config", "check", "far"])
         .env("APPDATA", home.path())
@@ -438,7 +438,7 @@ fn config_edit_runs_the_editor_line_through_the_shell() {
     // An "editor" that adds the model to the file it is given.
     let reader = if cfg!(windows) { "type" } else { "cat" };
     let editor = format!("{reader} \"{}\" >>", model.display());
-    let output = Command::new(env!("CARGO_BIN_EXE_storypnt"))
+    let output = common::storypnt()
         .args(["config", "edit"])
         .env("APPDATA", home.path())
         .env("XDG_CONFIG_HOME", home.path())
@@ -474,7 +474,7 @@ fn a_broken_edit_leaves_providers_ini_as_it_was() {
     std::fs::write(&broken, "[pico]\napi = nonsense\n").unwrap();
     let reader = if cfg!(windows) { "type" } else { "cat" };
     let editor = format!("{reader} \"{}\" >>", broken.display());
-    let output = Command::new(env!("CARGO_BIN_EXE_storypnt"))
+    let output = common::storypnt()
         .args(["config", "edit"])
         .env("APPDATA", home.path())
         .env("XDG_CONFIG_HOME", home.path())
@@ -522,7 +522,7 @@ fn config_ls_and_rm_are_refused_naming_list_and_remove() {
 fn storypnt_home_moves_providers_ini() {
     let usual = Folder::new();
     let moved = Folder::new();
-    let output = Command::new(env!("CARGO_BIN_EXE_storypnt"))
+    let output = common::storypnt()
         .args([
             "config",
             "set",

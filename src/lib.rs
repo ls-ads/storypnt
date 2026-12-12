@@ -81,6 +81,8 @@
 //!   copy, in any editor that speaks the protocol.
 //! - `send` — requests from another program to a running terminal view,
 //!   passed through a private folder, never the network.
+//! - `host` — every program storypnt starts on the person's machine, and
+//!   the fence that keeps a test's from the person's own.
 //! - `os_folder` — the person's own folder as the operating system gives
 //!   it, the only place an agent's allowance is read from.
 //! - `zip`, `dates` — a zip of files stored as they are, for EPUB and
@@ -110,6 +112,7 @@ pub mod find;
 pub mod folders;
 pub mod harness;
 pub mod history;
+pub mod host;
 pub mod inflate;
 pub mod install;
 pub mod language;
