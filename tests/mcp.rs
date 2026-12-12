@@ -422,6 +422,11 @@ fn a_direct_write_that_starts_a_branch_says_so() {
 #[test]
 fn an_agents_changes_carry_the_name_its_client_gives() {
     let mut fixture = Fixture::new();
+    // Before it says who it is, a client is the family's mcp:unknown.
+    fixture.read(
+        "propose",
+        json!({ "changes": [{ "add": "place", "name": "The Weir" }] }),
+    );
     fixture.send(
         "initialize",
         json!({ "clientInfo": { "name": "claude-code", "version": "2" } }),
@@ -447,7 +452,7 @@ fn an_agents_changes_carry_the_name_its_client_gives() {
         .map(|proposal| proposal.who)
         .collect();
     // Marked as come over MCP, a name cannot pass for the author.
-    assert_eq!(who, ["mcp:claude-code", "mcp:codex-cli", "mcp:Author"]);
+    assert_eq!(who, ["mcp:unknown", "mcp:claude-code", "mcp:codex-cli", "mcp:Author"]);
 }
 
 // ---- reading ----

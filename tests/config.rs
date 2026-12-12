@@ -47,7 +47,7 @@ fn a_model_is_added_listed_shown_and_removed() {
     let home = Folder::new();
     let added = ok(&config(
         home.path(),
-        &["add", "opus", "--api", "anthropic", "--model", "claude-opus-5-5"],
+        &["set", "opus", "--api", "anthropic", "--model", "claude-opus-5-5"],
     ));
     assert!(
         added.starts_with("added opus: claude-opus-5-5 (Anthropic)\n"),
@@ -66,7 +66,7 @@ fn a_model_is_added_listed_shown_and_removed() {
 
     let again = error(&config(
         home.path(),
-        &["add", "opus", "--api", "openai", "--model", "x"],
+        &["set", "opus", "--api", "openai", "--model", "x"],
     ));
     assert!(
         again.contains("opus is set up already: add --force to change it"),
@@ -74,7 +74,7 @@ fn a_model_is_added_listed_shown_and_removed() {
     );
     ok(&config(
         home.path(),
-        &["add", "opus", "--price-in=3", "--price-out", "15", "--force"],
+        &["set", "opus", "--price-in=3", "--price-out", "15", "--force"],
     ));
     let changed = std::fs::read_to_string(providers(home.path())).unwrap();
     assert!(
@@ -98,7 +98,7 @@ fn a_key_is_refused_and_never_written() {
     let pasted = error(&config(
         home.path(),
         &[
-            "add",
+            "set",
             "opus",
             "--api",
             "anthropic",
@@ -125,10 +125,10 @@ fn what_a_model_needs_and_was_not_given_is_said_when_nobody_can_be_asked() {
     let home = Folder::new();
     let url = error(&config(
         home.path(),
-        &["add", "local", "--api", "compatible", "--model", "llama3.3"],
+        &["set", "local", "--api", "compatible", "--model", "llama3.3"],
     ));
     assert!(url.contains("[local] needs url"), "{url}");
-    let api = error(&config(home.path(), &["add", "local", "--model", "llama3.3"]));
+    let api = error(&config(home.path(), &["set", "local", "--model", "llama3.3"]));
     assert!(api.contains("[local] needs api"), "{api}");
 }
 
@@ -143,7 +143,7 @@ fn check_asks_the_vendor_about_the_model_and_sends_no_story() {
     ok(&config(
         home.path(),
         &[
-            "add",
+            "set",
             "local",
             "--api",
             "compatible",
@@ -181,7 +181,7 @@ fn a_model_is_reached_through_the_proxy_the_environment_names() {
     ok(&config(
         home.path(),
         &[
-            "add",
+            "set",
             "far",
             "--api",
             "compatible",
@@ -231,7 +231,7 @@ fn a_model_without_a_key_is_said_by_name() {
     let home = Folder::new();
     ok(&config(
         home.path(),
-        &["add", "opus", "--api", "anthropic", "--model", "claude-opus-5-5"],
+        &["set", "opus", "--api", "anthropic", "--model", "claude-opus-5-5"],
     ));
     let missing = error(&config(home.path(), &["check", "opus"]));
     assert!(
@@ -274,7 +274,7 @@ fn a_mistral_key_given_as_its_variable_is_refused_and_never_written() {
     let output = config(
         home.path(),
         &[
-            "add",
+            "set",
             "mistral",
             "--api",
             "compatible",
@@ -299,7 +299,7 @@ fn a_long_model_id_is_not_taken_for_a_key() {
     ok(&config(
         home.path(),
         &[
-            "add",
+            "set",
             "tuned",
             "--api",
             "openai",
@@ -310,7 +310,7 @@ fn a_long_model_id_is_not_taken_for_a_key() {
     ok(&config(
         home.path(),
         &[
-            "add",
+            "set",
             "local",
             "--api",
             "compatible",
@@ -352,7 +352,7 @@ fn check_finds_an_ollama_model_named_without_its_tag() {
     ok(&config(
         home.path(),
         &[
-            "add",
+            "set",
             "local",
             "--api",
             "compatible",
@@ -401,7 +401,7 @@ fn a_model_id_in_any_script_is_priced_without_a_crash() {
     let added = config(
         home.path(),
         &[
-            "add",
+            "set",
             "qwen",
             "--api",
             "compatible",
@@ -481,4 +481,17 @@ fn a_broken_edit_leaves_providers_ini_as_it_was() {
     assert!(error(&output).contains("left as it was"));
     assert_eq!(std::fs::read_to_string(providers(home.path())).unwrap(), before);
     assert!(providers(home.path()).with_file_name("providers.ini.edit").exists());
+}
+
+/// One word for registering a model across the family: `config add` is
+/// refused, naming `config set`. (CLI-017)
+#[test]
+fn config_add_is_refused_naming_config_set() {
+    let home = Folder::new();
+    let refused = error(&config(
+        home.path(),
+        &["add", "opus", "--api", "anthropic", "--model", "m"],
+    ));
+    assert!(refused.contains("is now `config set`"), "{refused}");
+    assert!(!providers(home.path()).exists());
 }

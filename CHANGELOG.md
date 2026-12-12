@@ -456,7 +456,7 @@ This project follows [Semantic Versioning](https://semver.org/).
   refuse a story that has moved on, and every write takes a `message`
   kept with the change.
 - `storypnt config set NAME` is the name for adding or changing a model;
-  `add` still works. `config remove` asks first, or takes `--yes`, and
+  `config add` is refused, naming `set`. `config remove` asks first, or takes `--yes`, and
   `config edit` edits a copy, which replaces `providers.ini` only once it
   checks out.
 - The MCP prompts are the model tasks, one to each: `build_world` is now

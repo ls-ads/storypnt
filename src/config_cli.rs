@@ -66,11 +66,12 @@ pub fn run(args: &[String], input: &mut dyn BufRead, out: &mut dyn Write, asking
         ["path"] => writeln!(out, "{}", path.display()).map_err(written),
         ["list" | "ls"] => list(&path, out),
         // --allow marks the name as a story's, not a model's. (AGENT-011)
-        ["set" | "add", story, "--allow", powers] => allowance(story, Some(powers), input),
-        ["set" | "add", story, flag] if flag.starts_with("--allow=") => {
-            allowance(story, flag.strip_prefix("--allow="), input)
-        }
-        ["set" | "add", _, "--allow"] => Err("--allow takes powers: content, direct, spend, or none".to_string()),
+        // One word for one meaning across the family: the old one is
+        // refused, naming the new. (CLI-017)
+        ["add", ..] => Err("`config add` is now `config set`, as every datapnt tool names it".to_string()),
+        ["set", story, "--allow", powers] => allowance(story, Some(powers), input),
+        ["set", story, flag] if flag.starts_with("--allow=") => allowance(story, flag.strip_prefix("--allow="), input),
+        ["set", _, "--allow"] => Err("--allow takes powers: content, direct, spend, or none".to_string()),
         ["show", story] if is_story(story) => allowance(story, None, input),
         ["show", name] => {
             let sections = config::parse(&read(&path)?);
@@ -105,7 +106,7 @@ pub fn run(args: &[String], input: &mut dyn BufRead, out: &mut dyn Write, asking
         }
         ["check", name] => check(&path, name, out),
         ["edit"] => edit(&path, out),
-        ["add" | "set", rest @ ..] => add(&path, rest, input, out, asking),
+        ["set", rest @ ..] => add(&path, rest, input, out, asking),
         _ => Err(format!("cannot read that: try storypnt config --help\n\n{USAGE}")),
     }
 }

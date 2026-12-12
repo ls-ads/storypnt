@@ -70,7 +70,7 @@ pub struct Server {
 impl Server {
     pub fn new(mut agent: Agent) -> Server {
         // Until the client gives its name, its changes carry this one.
-        agent.call("mcp:agent");
+        agent.call("mcp:unknown");
         Server { agent }
     }
 
