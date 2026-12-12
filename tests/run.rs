@@ -525,6 +525,50 @@ fn a_scene_named_is_drafted_and_nothing_else() {
     assert!(missing.contains("there is no chapter called \"Nowhere\""), "{missing}");
 }
 
+/// A chapter named drafts its scenes and no others; so does a part.
+/// (GEN-004)
+#[test]
+fn a_chapter_or_a_part_named_is_drafted_and_nothing_else() {
+    let standin = Standin::start(vec![written("the storm"), written("the bell"), written("the light")]);
+    let bench = Bench::new(&["The storm", "The bell", "The light", "The quay"], &standin, "");
+    {
+        let mut story = bench.open();
+        let world = story.world().unwrap();
+        let kind = |key: &str| world.kind_by_key(key).unwrap().id.clone();
+        let (part, chapter, event) = (kind("part"), kind("chapter"), kind("event"));
+        let field = |kind: &Id, key: &str| world.field_by_key(kind, key).unwrap().id.clone();
+        let (in_part, in_chapter) = (field(&chapter, "part"), field(&event, "chapter"));
+        for name in ["One", "Two"] {
+            story.add_object(&part, name).unwrap();
+        }
+        for (name, held_in) in [("Night", "One"), ("Morning", "One"), ("Noon", "Two")] {
+            let made = story.add_object(&chapter, name).unwrap();
+            story.set_text(&made, &in_part, Side::Both, held_in).unwrap();
+        }
+        // The storm in Night, the bell in Morning, the light in Noon; the
+        // quay in no chapter at all.
+        for (at, name) in [(0, "Night"), (1, "Morning"), (2, "Noon")] {
+            story
+                .set_text(&bench.events[at], &in_chapter, Side::Both, name)
+                .unwrap();
+        }
+        story.close().unwrap();
+    }
+    let drafted = |bench: &Bench| (0..4).map(|n| bench.prose(n).is_some()).collect::<Vec<_>>();
+
+    let shown = ok(&bench.draft(&["chapter", "Morning", "--yes"]));
+    assert!(shown.contains("Morning"), "{shown}");
+    assert_eq!(drafted(&bench), [false, true, false, false]);
+
+    // Part One holds Night and Morning: only the storm is left to draft.
+    ok(&bench.draft(&["part", "One", "--yes"]));
+    assert_eq!(drafted(&bench), [true, true, false, false]);
+
+    ok(&bench.draft(&["part", "Two", "--yes"]));
+    assert_eq!(drafted(&bench), [true, true, true, false]);
+    assert_eq!(asked(&standin).len(), 3);
+}
+
 #[test]
 fn a_killed_run_carries_on_where_it_was() {
     let hanging = Reply::Stream(vec![
@@ -1009,6 +1053,103 @@ fn a_password_in_a_models_address_is_not_written_into_the_story() {
         kept.push(format!("on the screen: {line}"));
     }
     assert!(kept.is_empty(), "{kept:#?}");
+}
+
+/// A model that grades the draft is not passed on: its reading is levels
+/// against limits and places against the records, and a score, a grade or
+/// a rating it adds is shown nowhere, not as the run reports, not where the
+/// checks list what they found. (CHECK-006)
+#[test]
+fn a_models_grade_of_a_draft_is_never_shown() {
+    let standin = Standin::start(vec![
+        written("the quay"),
+        read_as(
+            r#"{"violence": 0, "sex": 0, "against": [], "score": "8.5/10", "grade": "B-plus", "rating": "four stars", "quality": "strong"}"#,
+        ),
+    ]);
+    let bench = Bench::new(&["The storm"], &standin, "");
+    let shown = ok(&bench.run(&["--yes", "--no-extract"]));
+    assert!(
+        shown.contains("shows violence 0, sex 0: within the scene's limits"),
+        "{shown}"
+    );
+    let checks = Command::new(env!("CARGO_BIN_EXE_storypnt"))
+        .arg("check")
+        .arg(&bench.story)
+        .output()
+        .unwrap();
+    let mut said = shown.clone();
+    said.push_str(&String::from_utf8_lossy(&checks.stdout));
+    said.push_str(&String::from_utf8_lossy(&checks.stderr));
+    let story = std::fs::read(&bench.story).unwrap();
+    for grade in ["8.5/10", "B-plus", "four stars", "score", "grade", "rating", "quality"] {
+        assert!(!said.contains(grade), "{grade} shown:\n{said}");
+    }
+    // The story keeps none of the grade's values either. (Its words, as
+    // "grade", stand in other places of any story file.)
+    for grade in ["8.5/10", "B-plus", "four stars"] {
+        assert!(
+            !story.windows(grade.len()).any(|window| window == grade.as_bytes()),
+            "{grade} kept in the story"
+        );
+    }
+}
+
+/// After a run with a key and a password, neither is anywhere in the story
+/// file, nor in any file but providers.ini, where the author wrote the
+/// password: the key was sent, and nothing kept it. (FILE-004, SAFE-006)
+#[test]
+fn no_key_or_password_a_run_used_is_anywhere_in_the_story_file() {
+    const KEY: &str = "sk-test-not-real-7f3c9a";
+    const PASSWORD: &str = "hunter2-not-real";
+    let standin = Standin::start(vec![written("the quay")]);
+    let port = standin.url.rsplit(':').next().unwrap();
+    let settings = format!("url = http://writer:{PASSWORD}@127.0.0.1:{port}/v1\nkey_env = STORYPNT_FILE_TEST_KEY\n");
+    let bench = Bench::new(&["The storm"], &standin, &settings);
+    let mut args = vec!["--yes"];
+    args.extend(ALONE);
+    let out = bench
+        .command(&args)
+        .env("STORYPNT_FILE_TEST_KEY", KEY)
+        .output()
+        .unwrap();
+    ok(&out);
+    // The key went to the vendor, so it was in hand during the run.
+    let sent = standin.requests();
+    assert!(
+        sent.iter()
+            .any(|seen| seen.header("authorization").is_some_and(|value| value.contains(KEY))),
+        "the key was never sent"
+    );
+    assert!(bench.prose(0).is_some());
+    // Every file under the folder: the story and anything storypnt keeps
+    // in its own folders beside providers.ini.
+    let mut files = Vec::new();
+    let mut folders = vec![bench.folder.path().to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.file_name().is_some_and(|name| name != "providers.ini") {
+                files.push(path);
+            }
+        }
+    }
+    assert!(files.contains(&bench.story), "{files:?}");
+    let mut found = Vec::new();
+    for path in files {
+        let bytes = std::fs::read(&path).unwrap();
+        for secret in [KEY, PASSWORD] {
+            let holds = bytes.windows(secret.len()).any(|window| window == secret.as_bytes());
+            if holds {
+                found.push(format!("{secret} in {}", path.display()));
+            }
+        }
+    }
+    assert_eq!(found, Vec::<String>::new());
+    let story = std::fs::read(&bench.story).unwrap();
+    assert!(story.len() > 4096, "the story file was not read");
 }
 
 /// A model whose vendor says its price, as OpenRouter does, is planned and

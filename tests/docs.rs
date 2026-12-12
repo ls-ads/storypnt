@@ -453,3 +453,41 @@ fn the_page_reader_finds_tables_and_passes_over_other_rows() {
     ];
     assert_eq!(tables, BTreeMap::from([("kind".to_string(), kind)]));
 }
+
+/// What a person meets first is there: the README shows the program and
+/// links install steps with a section for each platform, the contributing
+/// guide, the security policy and the changelog; the security policy says
+/// how to report a problem; and the version is MAJOR.MINOR.PATCH, with the
+/// changelog keeping to semantic versioning. (ENG-007)
+#[test]
+fn the_public_basics_are_in_place() {
+    let readme = read(&repo().join("README.md"));
+    let links: Vec<String> = links_in(&readme).into_iter().map(|link| link.target).collect();
+    let image = links
+        .iter()
+        .find(|link| link.starts_with("docs/images/") && link.ends_with(".svg"))
+        .expect("the README shows a picture of storypnt");
+    assert!(repo().join(image).is_file(), "{image}");
+    for page in ["docs/install.md", "CONTRIBUTING.md", "SECURITY.md", "CHANGELOG.md"] {
+        assert!(links.iter().any(|link| link == page), "the README does not link {page}");
+        assert!(read(&repo().join(page)).len() > 200, "{page} is all but empty");
+    }
+    let install = read(&repo().join("docs/install.md"));
+    for platform in ["## Linux", "## macOS", "## Windows"] {
+        assert!(
+            install.lines().any(|line| line == platform),
+            "install.md has no {platform}"
+        );
+    }
+    let security = read(&repo().join("SECURITY.md"));
+    assert!(
+        security.contains("## Reporting a vulnerability"),
+        "SECURITY.md says not how to report"
+    );
+    let changelog = read(&repo().join("CHANGELOG.md"));
+    assert!(changelog.contains("[Semantic Versioning](https://semver.org/)"));
+    let version = env!("CARGO_PKG_VERSION");
+    let parts: Vec<&str> = version.split('.').collect();
+    assert_eq!(parts.len(), 3, "{version}");
+    assert!(parts.iter().all(|part| part.parse::<u64>().is_ok()), "{version}");
+}

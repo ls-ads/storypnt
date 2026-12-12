@@ -520,4 +520,83 @@ mod tests {
         assert!(plain.badge(plain.green).add_modifier.contains(Modifier::REVERSED));
         assert!(plain.cursor_style(true).add_modifier.contains(Modifier::REVERSED));
     }
+
+    /// gridpnt's built-in themes, every colour of each, as gridpnt has
+    /// them (src/tui/theme.rs at c6bebc5, 2026-12-12). (LOOK-002)
+    const GRIDPNTS: [(&str, &str); 8] = [
+        (
+            "catppuccin-mocha",
+            "cdd6f4 a6adc8 6c7086 585b70 313244 11111b cba6f7 f38ba8 fab387 a6e3a1 94e2d5 89b4fa",
+        ),
+        (
+            "catppuccin-macchiato",
+            "cad3f5 a5adcb 6e738d 5b6078 363a4f 181926 c6a0f6 ed8796 f5a97f a6da95 8bd5ca 8aadf4",
+        ),
+        (
+            "catppuccin-frappe",
+            "c6d0f5 a5adce 737994 626880 414559 232634 ca9ee6 e78284 ef9f76 a6d189 81c8be 8caaee",
+        ),
+        (
+            "catppuccin-latte",
+            "4c4f69 6c6f85 9ca0b0 acb0be ccd0da dce0e8 8839ef d20f39 fe640b 40a02b 179299 1e66f5",
+        ),
+        (
+            "tokyo-night",
+            "c0caf5 a9b1d6 565f89 414868 292e42 15161e bb9af7 f7768e ff9e64 9ece6a 73daca 7aa2f7",
+        ),
+        (
+            "gruvbox-dark",
+            "ebdbb2 bdae93 928374 665c54 3c3836 1d2021 d3869b fb4934 fe8019 b8bb26 8ec07c 83a598",
+        ),
+        (
+            "nord",
+            "eceff4 d8dee9 616e88 4c566a 3b4252 2e3440 b48ead bf616a d08770 a3be8c 8fbcbb 81a1c1",
+        ),
+        (
+            "rose-pine",
+            "e0def4 908caa 6e6a86 524f67 26233a 191724 c4a7e7 eb6f92 f6c177 9ccfd8 31748f ebbcba",
+        ),
+    ];
+
+    /// A theme's colours in the order GRIDPNTS writes them.
+    fn colours(theme: &Theme) -> String {
+        let all = [
+            theme.text,
+            theme.subtext,
+            theme.overlay,
+            theme.surface2,
+            theme.surface0,
+            theme.crust,
+            theme.mauve,
+            theme.red,
+            theme.peach,
+            theme.green,
+            theme.teal,
+            theme.blue,
+        ];
+        all.iter()
+            .map(|colour| match colour {
+                Color::Rgb(r, g, b) => format!("{r:02x}{g:02x}{b:02x}"),
+                other => panic!("{other:?} is not a colour of its own"),
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    /// The built-in themes are gridpnt's, by name and colour for colour,
+    /// and no others.
+    #[test]
+    fn the_built_in_themes_are_gridpnts() {
+        for (name, expected) in GRIDPNTS {
+            let theme = Theme::by_name(name).unwrap_or_else(|| panic!("no theme called {name}"));
+            assert_eq!(colours(&theme), expected, "{name}");
+        }
+        assert_eq!(BUILT_IN.len(), GRIDPNTS.len());
+        for name in BUILT_IN {
+            assert!(
+                GRIDPNTS.iter().any(|(theirs, _)| theirs == name),
+                "{name} is not gridpnt's"
+            );
+        }
+    }
 }
