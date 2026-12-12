@@ -586,7 +586,21 @@ fn on_a_profile(agent: &mut Agent, task: Task, args: &Json, model: &str) -> Resu
     };
     let mut models = agent.models().map_err(|why| set_up(agent, why))?;
     crate::harness::ask_vendors(&mut models);
-    let mut plan = agent.plan_task(task, scene.as_ref(), &models, model)?;
+    // An error about a scene kept from agents may carry its words, as a
+    // vendor's may quote what it was sent: the agent is told only that it
+    // failed. (13.12)
+    let kept = scene
+        .as_ref()
+        .is_some_and(|scene| agent.routed_away().of(scene).is_some());
+    let withheld = |error: String| match kept {
+        true => format!(
+            "{name} failed on a scene that goes only to the author's model; what went wrong is told to the author"
+        ),
+        false => error,
+    };
+    let mut plan = agent
+        .plan_task(task, scene.as_ref(), &models, model)
+        .map_err(withheld)?;
     if !plan.problems.is_empty() {
         return Err(set_up(
             agent,
@@ -594,7 +608,7 @@ fn on_a_profile(agent: &mut Agent, task: Task, args: &Json, model: &str) -> Resu
         ));
     }
     held_to_budget(name, &mut plan, agent)?;
-    let (ran, steps) = agent.run_task(&plan, &models)?;
+    let (ran, steps) = agent.run_task(&plan, &models).map_err(withheld)?;
     let step = steps.first();
     let version = step.and_then(|step| step.version.clone());
     let recorded = match ran.state.as_str() {

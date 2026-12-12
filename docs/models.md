@@ -316,8 +316,14 @@ and for the book leaves out what it found there and says how many scenes
 it left; what a model read in it waits in Review, but `list_proposals`
 does not list it; a task's note on it is kept back; and `show` refuses
 the scene and the events it tells, which `events` lists by place and id
-only. If `providers.ini` cannot be read, no scene's text goes to an
-agent until it can. You read it all as ever.
+only. Nor is its name, or the name of an event it tells: wherever an
+answer would say one, in the outline, the plan's titles, a later scene's
+brief, an error, it reads `[kept from agents]`; `list` never finds such
+a scene by its words; a change to it waiting in Review is not listed, by
+the scene's routing now, not when the change was asked for; and a task
+on your own model that fails there says only that it failed. If
+`providers.ini` cannot be read, no scene's text goes to an agent until
+it can, and no scene's or event's name either. You read it all as ever.
 
 ## Proxies and certificates
 

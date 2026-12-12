@@ -379,7 +379,18 @@ pub fn run(agent: &mut Agent, name: &str, args: &Json) -> Option<Result<Answer, 
         false => without_content(agent, name, &given),
     };
     agent.set_message(None);
-    Some(answer.and_then(|answer| versioned(agent, name, sealed(name, args, answer))))
+    let answer = answer.and_then(|answer| versioned(agent, name, sealed(name, args, answer)));
+    // Whatever path brought it, no answer names a scene kept from the
+    // agent, or an event such a scene tells. (13.12)
+    let routed = agent.routed_away();
+    Some(match answer {
+        Ok(mut answer) => {
+            answer.text = routed.mask(&answer.text);
+            routed.mask_json(&mut answer.json);
+            Ok(answer)
+        }
+        Err(error) => Err(routed.mask(&error)),
+    })
 }
 
 /// `args` once the story is as the caller last read it, when they gave
@@ -541,12 +552,22 @@ fn list_proposals(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
     };
     // What a model read in a scene kept from agents is made of its text,
     // and is left out. (13.12)
+    let world = agent.world()?;
     let waiting: Vec<_> = agent
         .proposals()?
         .into_iter()
         .filter(|proposal| proposal.standing == crate::policy::Standing::Waiting)
         .filter(|proposal| {
             proposal.by.scene.is_empty() || agent.routed_away().of(&Id::new(&proposal.by.scene)).is_none()
+        })
+        // As is one that would change such a scene or its event, by the
+        // scene's routing now, not when it was asked for.
+        .filter(|proposal| {
+            !proposal.lines.iter().any(|line| {
+                line.object
+                    .as_ref()
+                    .is_some_and(|object| agent.routed_away().of(object).is_some() && is_told(&world, object))
+            })
         })
         .collect();
     if waiting.is_empty() {
@@ -1158,6 +1179,12 @@ fn kinds(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
     }
 }
 
+/// Whether `id` is a scene or an event: what a scene kept from agents
+/// covers. A set-up that cannot be read keeps every one, not every object.
+fn is_told(world: &crate::world::World, id: &Id) -> bool {
+    world.is_kind(id, "scene") || world.is_kind(id, "event")
+}
+
 fn list(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
     let page = Page::from(args, 50)?;
     let world = agent.world()?;
@@ -1166,7 +1193,12 @@ fn list(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
         None => None,
     };
     let query = optional(args, "query")?.unwrap_or("");
-    let found = read::objects(&world, kind, query);
+    let mut found = read::objects(&world, kind, query);
+    // A scene kept from the agent, or an event it tells, is never found
+    // by what it says: a match would tell its words one by one. (13.12)
+    if !query.is_empty() {
+        found.retain(|id| !(is_told(&world, id) && agent.routed_away().of(id).is_some()));
+    }
     if found.is_empty() {
         page.range(0)?;
         return Ok(Answer::plain(

@@ -1123,8 +1123,16 @@ fn nothing_made_of_a_routed_scene_reaches_an_agent() {
          VALUES ('aaaabbbbccccdddd', 0, 'other, from the drafts', 'in \"The stair gives way\"', 'waiting',
                  '', 'qwen3', 'other', '{}');
          INSERT INTO proposal_edit (proposal_seq, n, what, object_id, field_id)
-         SELECT seq, 1, 'add', 'p-new', (SELECT id FROM kind WHERE key = 'place') FROM proposal;",
-        book.stair.as_str()
+         SELECT seq, 1, 'add', 'p-new', (SELECT id FROM kind WHERE key = 'place') FROM proposal;
+         -- An agent's change to the stair's own event, asked for before
+         -- the stair was routed: it follows the routing as it is now.
+         INSERT INTO proposal (id, at, who, label, state, actor, model, profile, scene)
+         VALUES ('eeeeffff00001111', 0, 'mcp:other', 'retitle', 'waiting', 'mcp:other', '', '', '');
+         INSERT INTO proposal_edit (proposal_seq, n, what, object_id, field_id)
+         SELECT seq, 1, 'set', '{stair}', '{sex}' FROM proposal WHERE id = 'eeeeffff00001111';",
+        book.stair.as_str(),
+        stair = book.stair.as_str(),
+        sex = sex.as_str(),
     ))
     .unwrap();
     drop(conn);
@@ -1141,12 +1149,23 @@ fn nothing_made_of_a_routed_scene_reaches_an_agent() {
             ("list_proposals", json!({})),
             ("show", json!({ "object": stair })),
             ("events", json!({})),
+            ("outline", json!({})),
+            ("list", json!({ "query": "stair" })),
+            ("list", json!({ "kind": "event" })),
+            ("plan", json!({})),
         ],
     );
+    // Neither its prose nor its name reaches the agent, by any path.
     for reply in &replies {
         let said = reply.to_string();
         assert!(!said.contains("The stair gave way under her"), "{said}");
+        assert!(!said.contains("The stair gives way"), "{said}");
     }
+    assert!(replies[7].to_string().contains("[kept from agents]"), "{}", replies[7]);
+    let searched = told(&replies[8]).unwrap();
+    assert_eq!(searched["count"], 0, "{searched}");
+    let listed_events = told(&replies[9]).unwrap();
+    assert!(listed_events.to_string().contains(stair), "{listed_events}");
     let brief = replies[0].to_string();
     assert!(
         brief.contains("The scene before goes only to the author's own model"),

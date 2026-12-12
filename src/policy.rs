@@ -437,7 +437,14 @@ pub struct Routed {
     /// The set-up could not be read: then no scene's text is given, as
     /// any of them might be one.
     unread: Option<String>,
+    /// The names of the scenes kept and of the events they tell, longest
+    /// first: what `mask` takes out of anything said to the agent. With
+    /// the set-up unread, every scene's and event's.
+    names: Vec<String>,
 }
+
+/// What a name kept from an agent reads as in its place.
+pub const KEPT_NAME: &str = "[kept from agents]";
 
 impl Routed {
     fn why(&self, model: &str) -> String {
@@ -475,6 +482,57 @@ impl Routed {
     pub fn is_empty(&self) -> bool {
         self.scenes.is_empty() && self.unread.is_none()
     }
+
+    /// `text` with every name of a scene kept from the agent, or of an
+    /// event it tells, put out of sight wherever it stands as a whole
+    /// word: a brief of a later scene that says when a value last moved,
+    /// the plan's titles, an error, a character's knowledge. Each tool
+    /// keeps the text of such a scene back itself; this keeps back what
+    /// they name it, whatever path brought the name. (13.12)
+    pub fn mask(&self, text: &str) -> String {
+        let mut text = text.to_string();
+        for name in &self.names {
+            text = put_out_of_sight(&text, name);
+        }
+        text
+    }
+
+    /// `json` with `mask` applied to every string in it.
+    pub fn mask_json(&self, json: &mut serde_json::Value) {
+        if self.names.is_empty() {
+            return;
+        }
+        match json {
+            serde_json::Value::String(text) => *text = self.mask(text),
+            serde_json::Value::Array(items) => items.iter_mut().for_each(|item| self.mask_json(item)),
+            serde_json::Value::Object(fields) => fields.values_mut().for_each(|value| self.mask_json(value)),
+            _ => {}
+        }
+    }
+}
+
+/// `text` with each whole-word `name` replaced by `KEPT_NAME`. A name of
+/// fewer than three characters is left, as hiding it would garble every
+/// answer and say little.
+fn put_out_of_sight(text: &str, name: &str) -> String {
+    if name.chars().count() < 3 {
+        return text.to_string();
+    }
+    let word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(name) {
+        let before = rest[..at].chars().next_back();
+        let after = rest[at + name.len()..].chars().next();
+        out.push_str(&rest[..at]);
+        match word(before) || word(after) {
+            true => out.push_str(name),
+            false => out.push_str(KEPT_NAME),
+        }
+        rest = &rest[at + name.len()..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// What is left of a budget granted, in millionths of a dollar and in
@@ -890,12 +948,29 @@ impl Agent {
             (false, Ok(models)) => Routed {
                 scenes: crate::harness::routed_all(&mut self.story, models)?,
                 unread: None,
+                names: Vec::new(),
             },
             (false, Err(why)) => Routed {
                 scenes: Vec::new(),
                 unread: Some(why),
+                names: Vec::new(),
             },
         };
+        if !self.routed.is_empty() {
+            let world = self.story.world()?;
+            let ids: Vec<Id> = match self.routed.unread {
+                Some(_) => ["scene", "event"]
+                    .iter()
+                    .flat_map(|key| world.objects_of_key(key))
+                    .map(|object| object.id.clone())
+                    .collect(),
+                None => self.routed.scenes.iter().flat_map(|(_, ids, _)| ids.clone()).collect(),
+            };
+            let mut names: Vec<String> = ids.iter().map(|id| world.name(id).to_string()).collect();
+            names.sort_by_key(|name| std::cmp::Reverse(name.len()));
+            names.dedup();
+            self.routed.names = names;
+        }
         Ok(())
     }
 
@@ -1106,6 +1181,19 @@ impl Agent {
 
 #[cfg(test)]
 mod tests {
+    /// A kept name is taken out where it stands as a whole word, and
+    /// left inside a longer word; a very short name is left alone.
+    #[test]
+    fn a_kept_name_is_put_out_of_sight_as_a_whole_word() {
+        use super::put_out_of_sight;
+        assert_eq!(
+            put_out_of_sight("since \"The stair\", and The stair again", "The stair"),
+            "since \"[kept from agents]\", and [kept from agents] again"
+        );
+        assert_eq!(put_out_of_sight("The stairs held", "The stair"), "The stairs held");
+        assert_eq!(put_out_of_sight("At dawn", "At"), "At dawn");
+    }
+
     use super::agent_name;
 
     #[test]

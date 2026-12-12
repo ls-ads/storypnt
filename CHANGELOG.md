@@ -7,6 +7,11 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- An agent is not told the name of a scene that goes only to your own
+  model, or of the events it tells, by any answer: it reads
+  `[kept from agents]`. `list` does not find such a scene by its words,
+  `list_proposals` leaves out changes to it whenever they were asked
+  for, and a task on your own model that fails on it says only that.
 - The command line records who acted: `cli:terminal` when a terminal is
   on standard input, `cli:script` otherwise; the viewer records `tui`.
   At a terminal you are the author, so prose `save-prose` keeps is
