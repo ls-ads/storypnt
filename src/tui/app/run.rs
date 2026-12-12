@@ -37,6 +37,7 @@ of the run under the cursor: what each did, how it ended, what it spent.
 While a run works, its answer shows under its steps as it arrives.
 
   j  k             down, up
+  gg  G            the first, the last
   Tab  l  h        the steps, the runs
   Enter            on a step: its scene, in Draft
   r                carry on the run under the cursor where it stopped

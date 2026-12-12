@@ -998,6 +998,7 @@ fn question_mark_lists_the_keys_of_the_pane_in_focus() {
     assert!(session.shows("j k scroll · any other key closes this"));
     assert!(!session.shows("quit; every change is already saved"));
     session.ctrl('d');
+    session.ctrl('d');
     assert!(session.shows("quit; every change is already saved"));
     session.keys("\x1b");
     assert!(!session.shows("any other key closes this"));
@@ -1772,6 +1773,40 @@ fn review_says_what_it_is_for_when_nothing_waits_and_lists_its_keys() {
 
 // ---- the plot (PLOT-001 to PLOT-004) ----
 
+#[test]
+fn the_fortune_lines_of_a_character_and_an_arc_are_drawn_and_follow_a_change() {
+    let mut session = Session::made(|story| {
+        let (character, arc) = (kind(story, "character"), kind(story, "arc"));
+        let mira = story.add_object(&character, "Mira Castellan").unwrap();
+        let feud = story.add_object(&arc, "Feud").unwrap();
+        let amount = field(story, "impact", "amount");
+        let ring = story.add_event_near(None, true, "The bell rings").unwrap();
+        let flood = story.add_event_near(Some(&ring), true, "The quay floods").unwrap();
+        let fire = story.add_event_near(Some(&flood), true, "The ledger burns").unwrap();
+        for (event, target, given) in [(&ring, &mira, "2"), (&flood, &feud, "3"), (&fire, &mira, "-3")] {
+            let impact = story
+                .add_joined("impact", &[("event", event), ("target", target)])
+                .unwrap();
+            story.set_text(&impact, &amount, Side::Both, given).unwrap();
+        }
+    });
+    // In telling order Mira stands at 2, 2, -1 and the feud at 0, 3, 3:
+    // each line is scaled from its own lowest to its own highest.
+    session.keys("gtgg");
+    let fortunes = session.line("fortune");
+    assert!(fortunes.contains("Mira ██▁"), "{fortunes}");
+    assert!(fortunes.contains("Feud ▁██"), "{fortunes}");
+
+    // The flood now harms the feud: 0, -2, -2, and its line is drawn again.
+    session.keys("ji5h");
+    assert!(session.shows("Feud  −2"));
+    session.keys("\x1b");
+    let fortunes = session.line("fortune");
+    assert!(fortunes.contains("Feud █▁▁"), "{fortunes}");
+    assert!(fortunes.contains("Mira ██▁"), "{fortunes}");
+}
+
+/// Events are added, moved, tuned and given impacts in the Plot view.
 #[test]
 fn an_event_is_added_moved_tuned_and_given_an_impact_in_the_plot() {
     let mut session = Session::with_two_objects();
@@ -3089,6 +3124,32 @@ fn slash_searches_the_pane_as_it_is_typed() {
     // In the sheet it searches the fields.
     session.keys("7G\t/mood\n");
     assert!(session.status().starts_with("mood: "));
+}
+
+/// After `/`, `n` goes to the next match and `N` to the one before, round
+/// the end either way. (NAV-003)
+#[test]
+fn n_and_capital_n_move_between_the_matches_of_a_search() {
+    let mut session = Session::made(|story| {
+        let character = kind(story, "character");
+        for name in ["Ada Vex", "Bram Holt", "Cora Vexley", "Dov Vexin"] {
+            story.add_object(&character, name).unwrap();
+        }
+    });
+    session.keys("gg/vex\n");
+    assert!(session.shows("Ada Vex · character"));
+    session.keys("n");
+    assert!(session.shows("Cora Vexley · character"));
+    session.keys("n");
+    assert!(session.shows("Dov Vexin · character"));
+    // Past the last, round to the first.
+    session.keys("n");
+    assert!(session.shows("Ada Vex · character"));
+    // Back before the first, round to the last.
+    session.keys("N");
+    assert!(session.shows("Dov Vexin · character"));
+    session.keys("N");
+    assert!(session.shows("Cora Vexley · character"));
 }
 
 /// `:find` looks through every name, value and scene's prose at once and

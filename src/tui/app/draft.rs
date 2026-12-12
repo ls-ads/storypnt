@@ -21,6 +21,7 @@ its prose was written, and the pane on the right says what changed.
 :stale lists every stale scene, and all that changed for each.
 
   j  k             down, up; on the right, scroll
+  gg  G            the first line, the last
   l  h             open a part or chapter, or step in; step out, or fold
   Enter            read the scene on the right; on a chapter, fold it
   Tab              the other pane

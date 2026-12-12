@@ -16,6 +16,7 @@ pub(super) const HELP_PLOT: &str = "\
 The plot: events down the screen, arcs as lanes, magnitude and tension.
 
   j  k             select an event     (5j moves five)
+  gg  G            the first event, the last
   J  K             move it later, earlier   (5J)
                    on a chapter's heading: move the chapter
   v                select several, then J K or dd move them together
@@ -38,12 +39,14 @@ pub(super) const HELP_IMPACTS: &str = "\
 Impacts: what the event does to someone or something.
 
   j  k             the next impact, the one before
+  gg  G            the first impact, the last
   a                a new impact: pick who or what it is on
   h  l             worse off, better off   (−5 to +5)
   e                what changes, in a few words
   f                a field of theirs it changes, and to what
   dd               remove the impact
   Enter            its whole sheet, in World
+  zc zo za zM zR   fold and open chapters, as among the events
   Esc  i  Tab      back to the events";
 
 impl App {

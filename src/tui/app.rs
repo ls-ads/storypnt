@@ -1691,6 +1691,7 @@ Everywhere
   u  Ctrl-r        undo, redo          (earlier sessions too)
   g-  g+           every state the story was in, across branches
   ma  'a           mark what is under the cursor as a; go back to it
+  Ctrl-w h  l  w   the pane on the left, on the right, the other one
   :find TEXT       search every name, value and scene; Enter goes there
   :                a command: :state :states :compare :draft :drafts
                    :branches :history :kind :define :knows :content
