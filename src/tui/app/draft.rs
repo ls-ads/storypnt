@@ -141,7 +141,7 @@ impl App {
             && matches!(row, Row::Scene(..))
             && let Some(target) = self.draft.scene().and_then(|scene| scene.slot.id().cloned())
         {
-            let reading = self.story.model_reading(&target).ok().flatten();
+            let readings = self.story.model_reading(&target).unwrap_or_default();
             let (text, footer) = match self.story.check_scene(&target) {
                 Ok(Some(findings)) => {
                     let footer = match findings.len() {
@@ -150,9 +150,9 @@ impl App {
                         n => format!("{n} findings · Enter goes to one · x shows the prose"),
                     };
                     let mut text = crate::check::report(&self.world, &findings);
-                    if let Some(reading) = reading {
+                    if !readings.is_empty() {
                         text.push('\n');
-                        text.push_str(&crate::check::readings_report(&self.world, &[reading]));
+                        text.push_str(&crate::check::readings_report(&self.world, &readings));
                     }
                     (text, footer)
                 }

@@ -524,7 +524,7 @@ impl Agent {
     }
 
     /// What a model found reading one scene's current prose in a run.
-    pub fn model_reading(&mut self, target: &Id) -> Result<Option<ModelReading>, String> {
+    pub fn model_reading(&mut self, target: &Id) -> Result<Vec<ModelReading>, String> {
         self.story.model_reading(target)
     }
 
@@ -642,6 +642,19 @@ impl Agent {
         let ran = crate::harness::tasks::work_task(&self.path, run, models)?;
         let steps = self.story.run_steps(run)?;
         Ok((ran, steps))
+    }
+
+    /// Each scene's current prose, in book order, for the scenes with any.
+    pub fn written(&mut self) -> Result<Vec<(Id, String)>, String> {
+        self.story.written()
+    }
+
+    /// Keep what the agent's model found reading the whole book, beside the
+    /// checks' own findings as a run's reading is kept. Gives back the run
+    /// that holds it.
+    pub fn keep_found(&mut self, model: &str, found: &[(Id, String)], note: &str) -> Result<i64, String> {
+        let who = self.submitted_by(model);
+        self.story.keep_found(None, &who, found, note)
     }
 
     /// Keep what the agent's model read in a scene's prose, beside the

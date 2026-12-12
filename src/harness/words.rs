@@ -35,6 +35,8 @@ pub fn summary(plan: &Plan, models: &[Configured]) -> Vec<String> {
         .collect();
     if many(Action::Outline) > 0 {
         lines.push("  A cast, places, arcs and events, to review before any of it is made.".to_string());
+    } else if many(Action::Inconsistencies) > 0 {
+        lines.push("  Every written scene, read together for where the book contradicts itself.".to_string());
     } else {
         lines.push(format!("  {}: {}.", scenes(plan.scenes()), counts.join(", ")));
     }
@@ -136,6 +138,9 @@ pub fn begun(action: Action, title: &str, model: &str, chars: usize) -> String {
         }
         Action::Outline => {
             return format!("outlining \"{title}\" from its premise with {model}, {chars} characters sent");
+        }
+        Action::Inconsistencies => {
+            return format!("reading \"{title}\" whole with {model} for contradictions, {chars} characters sent");
         }
     };
     format!("{doing} \"{title}\" with {model}, from {chars} characters of brief")

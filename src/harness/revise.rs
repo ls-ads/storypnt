@@ -61,7 +61,9 @@ pub fn writing(action: Action, brief: &Brief, current: &str, kept: &str, target:
             let changes = brief.changes_since(kept);
             (stable, revise_request(&varying, current, &changes), words)
         }
-        Action::Draft | Action::Keep | Action::Extract | Action::Check | Action::Outline => (stable, varying, target),
+        Action::Draft | Action::Keep | Action::Extract | Action::Check | Action::Outline | Action::Inconsistencies => {
+            (stable, varying, target)
+        }
     }
 }
 

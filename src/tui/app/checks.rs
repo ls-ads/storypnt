@@ -47,8 +47,8 @@ impl App {
             Ok(None) => return self.say("this scene is not in the book"),
             Err(error) => return self.message = Some((error, true)),
         };
-        let read = match self.story.model_reading(&target) {
-            Ok(reading) => reading.map(|reading| reading.findings()).unwrap_or_default(),
+        let read: Vec<crate::check::Finding> = match self.story.model_reading(&target) {
+            Ok(readings) => readings.iter().flat_map(|reading| reading.findings()).collect(),
             Err(error) => return self.message = Some((error, true)),
         };
         if findings.is_empty() && read.is_empty() {

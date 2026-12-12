@@ -61,6 +61,7 @@ Usage:
   storypnt scene draft STORY SCENE --model MODEL
   storypnt extract STORY SCENE --model MODEL
   storypnt scene check STORY SCENE --model MODEL
+  storypnt find-inconsistencies STORY --model MODEL
   storypnt task submit STORY TASK REVISION --model MODEL RESULT [--scene SCENE]
   storypnt --json COMMAND ...
                           the answer an agent is given, for the commands above
@@ -121,7 +122,8 @@ run drafts what needs it in WHAT: the book (the default), stale (the
 scenes whose story has changed since they were written), or chapter,
 part or scene followed by its name. premise instead asks for a starting
 state from the story's premise: a cast, places, arcs and events, which
-wait in Review until you apply them. It shows what the run will send,
+wait in Review until you apply them; inconsistencies has every written
+scene read together for where the book contradicts itself. It shows what the run will send,
 to which model, and what it is expected to cost, then waits for y; with
 --yes it starts without asking, which it must where nobody can be asked.
 A run stops at its budget, half as much again as the estimate unless

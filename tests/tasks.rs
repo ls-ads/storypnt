@@ -199,7 +199,7 @@ fn without_the_content_power_a_task_is_refused_but_the_tasks_are_listed() {
          story with storypnt config set"
     );
     let listed = call(&mut agent, "list_tasks", json!({})).unwrap();
-    assert_eq!(listed["items"].as_array().unwrap().len(), 4);
+    assert_eq!(listed["items"].as_array().unwrap().len(), 5);
     let shown = call(&mut agent, "show_task", json!({ "task": "check_scene" })).unwrap();
     assert_eq!(
         shown["output_schema"]["required"],
@@ -228,7 +228,10 @@ fn without_the_spend_power_a_task_is_not_sent_to_a_profile() {
 
 /// The book, with `providers.ini` holding one model on the stand-in.
 fn bench(standin: &Standin) -> Book {
-    let book = Book::new();
+    bench_for(Book::new(), standin)
+}
+
+fn bench_for(book: Book, standin: &Standin) -> Book {
     let config = book.folder.path().join("storypnt");
     std::fs::create_dir_all(&config).unwrap();
     std::fs::write(
@@ -343,4 +346,103 @@ fn over_mcp_a_task_on_a_profile_spends_within_the_grant_and_says_only_ids_withou
     // Without the content power: ids, counts and storypnt's own words only.
     assert_eq!(answer["note"], json!(null), "{answer}");
     assert!(!answer.to_string().contains("under the step"), "{answer}");
+}
+
+/// The scene id a prepared book gives its first written scene.
+fn first_scene_in(context: &str) -> String {
+    let (_, rest) = context.split_once("## SCENE ").unwrap();
+    rest.split_whitespace().next().unwrap().to_string()
+}
+
+#[test]
+fn the_whole_book_read_for_contradictions_is_kept_beside_the_checks_findings() {
+    let book = Book::new();
+    let mut agent = book.agent(true);
+    let prepared = call(&mut agent, "find_inconsistencies", json!({ "model": "caller" })).unwrap();
+    assert_eq!(prepared["status"], "prepared");
+    assert!(prepared["story_id"].is_string());
+    let context = prepared["context"].as_str().unwrap();
+    assert!(context.contains("The stair gave way under her."), "{context}");
+    assert_eq!(prepared["output_schema"]["required"], json!(["inconsistencies"]));
+    let revision = prepared["revision"].as_str().unwrap().to_string();
+    let scene = first_scene_in(context);
+
+    // A scene the book does not have is left out; one it has is kept.
+    let kept = call(
+        &mut agent,
+        "submit_task",
+        json!({ "task": "find_inconsistencies", "revision": revision, "model": "qwen3", "result": {
+            "inconsistencies": [
+                { "scene": scene, "words": "The stair gave way", "against": "the stair was mended in chapter one" },
+                { "scene": "no-such-scene", "words": "x", "against": "y" },
+            ] } }),
+    )
+    .unwrap();
+    assert_eq!(kept["status"], "recorded", "{kept}");
+    assert_eq!(kept["places"], 1);
+    let checked = call(&mut agent, "check", json!({ "scene": book.stair.as_str() })).unwrap();
+    let said = checked.to_string();
+    assert!(said.contains("the stair was mended in chapter one"), "{said}");
+    assert!(said.contains("qwen3, from claude-code"), "{said}");
+
+    // The book has moved on: the same revision is stale now.
+    let mut story = Story::open(&book.path).unwrap();
+    story
+        .save_prose(&book.letter, "Mira found the letter.", AUTHOR, "")
+        .unwrap();
+    drop(story);
+    let stale = call(
+        &mut agent,
+        "submit_task",
+        json!({ "task": "find_inconsistencies", "revision": revision, "model": "qwen3",
+                "result": { "inconsistencies": [] } }),
+    );
+    assert!(stale.unwrap_err().contains("prepare it again"));
+}
+
+#[test]
+fn a_book_with_no_prose_has_nothing_to_read_for_contradictions() {
+    let folder = Folder::new();
+    let path = folder.file("empty.storypnt");
+    Story::create(&path).unwrap().close().unwrap();
+    let mut agent = Agent::open(
+        &path,
+        Trust::at(folder.file("state")),
+        Powers {
+            content: true,
+            ..Powers::default()
+        },
+    )
+    .unwrap();
+    let refused = call(&mut agent, "find_inconsistencies", json!({ "model": "caller" }));
+    assert!(refused.unwrap_err().contains("no scene has any yet"));
+}
+
+#[test]
+fn on_the_command_line_a_model_reads_the_book_for_contradictions_after_a_yes() {
+    let book = Book::new();
+    let mut agent = book.agent(true);
+    let prepared = call(&mut agent, "find_inconsistencies", json!({ "model": "caller" })).unwrap();
+    let scene = first_scene_in(prepared["context"].as_str().unwrap());
+    drop(agent);
+    let found = json!({ "inconsistencies": [
+        { "scene": scene, "words": "The stair gave way", "against": "the stair is stone" } ] });
+    let standin = Standin::start(vec![answer(&[&found.to_string()], "stop")]);
+    let book = bench_for(book, &standin);
+    let path = book.path.to_str().unwrap();
+    let done = storypnt(
+        &book,
+        &["--json", "find-inconsistencies", path, "--model", "local", "--yes"],
+    )
+    .output()
+    .unwrap();
+    assert!(done.status.success(), "{}", text(&done.stderr));
+    let answer: Json = serde_json::from_str(text(&done.stdout).trim()).unwrap();
+    assert_eq!(answer["status"], "recorded", "{answer}");
+    let checked = storypnt(&book, &["check", path]).output().unwrap();
+    assert!(
+        text(&checked.stdout).contains("the stair is stone"),
+        "{}",
+        text(&checked.stdout)
+    );
 }

@@ -39,6 +39,58 @@ impl Story {
         })
     }
 
+    /// Keep what a model found reading the book for contradictions: a step
+    /// of run `run` for each scene it names, against the scene's current
+    /// prose, so `check` shows it beside the rules' findings. With no run,
+    /// as for the caller's model, one is made to hold them. (CHECK-012)
+    pub fn keep_found(
+        &mut self,
+        run: Option<i64>,
+        model: &str,
+        found: &[(Id, String)],
+        note: &str,
+    ) -> Result<i64, String> {
+        let mut kept = Vec::new();
+        for (scene, note) in found {
+            if let Some((version, _)) = self.prose(scene)? {
+                kept.push((scene.clone(), version.id, note.clone()));
+            }
+        }
+        self.store.transaction(|store| {
+            let run = match run {
+                Some(run) => run,
+                None => {
+                    let made = store.insert_run(&NewRun {
+                        model,
+                        scope: "inconsistencies",
+                        limit_tokens: 0,
+                        limit_cost: 0,
+                        estimate: 0,
+                        steps: &[],
+                    })?;
+                    store.set_run_state(made.seq, "done", note)?;
+                    made.seq
+                }
+            };
+            for (scene, version, note) in &kept {
+                let n = store.add_step(run, "inconsistency", scene.as_str(), model)?;
+                store.end_step(
+                    run,
+                    n,
+                    &StepEnd {
+                        state: "done",
+                        tokens_in: 0,
+                        tokens_out: 0,
+                        cost: 0,
+                        version: Some(version.as_str()),
+                        note,
+                    },
+                )?;
+            }
+            Ok(run)
+        })
+    }
+
     /// Keep a new run, its steps all waiting, and the run running: all of
     /// it, or nothing, should storypnt be stopped halfway.
     pub fn start_run(&mut self, new: &NewRun<'_>) -> Result<RunRow, String> {

@@ -22,7 +22,7 @@ pub fn manifest() -> Vec<Json> {
     let working =
         json!({ "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true });
     let scene = json!({ "type": "string", "description": "The scene, or the event it tells: name or id." });
-    let model = json!({ "type": "string", "description": "caller, to have the task prepared for your own model and its answer given back with submit_task." });
+    let model = json!({ "type": "string", "description": "One of the author's models, from storypnt config, or caller for your own." });
     let mut tools = vec![
         json!({
             "name": "list_tasks",
@@ -49,7 +49,7 @@ pub fn manifest() -> Vec<Json> {
         tools.push(json!({
             "name": task.name(),
             "description": format!(
-                "{} With model caller, storypnt calls no model: it answers with the prompt, the context and the answer's schema, and a revision to give back with the answer through submit_task. Needs the content power.",
+                "{} An author's model is sent it, within the spend power's budget. With caller, storypnt answers with the prompt, context, output_schema and a revision, for submit_task; that needs the content power.",
                 task.about()
             ),
             "inputSchema": { "type": "object", "required": needed, "properties": properties },
@@ -128,7 +128,11 @@ pub fn start(agent: &mut Agent, name: &str, args: &Json) -> Result<Answer, Strin
         (json!({ "scene_id": scene.as_str() }), prepared)
     } else {
         let story = world.story().ok_or("the story has no sheet of its own")?;
-        (json!({ "story_id": story.id.as_str() }), tasks::prepare_story(&world)?)
+        let prepared = match task {
+            Task::FindInconsistencies => tasks::prepare_book(&world, &agent.written()?)?,
+            _ => tasks::prepare_story(&world)?,
+        };
+        (json!({ "story_id": story.id.as_str() }), prepared)
     };
     let Prepared {
         revision,
@@ -241,9 +245,21 @@ pub fn submit(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
         if optional(args, "scene")?.is_some() {
             return Err(format!("{name} is about the story, not a scene: give no scene"));
         }
-        let now = tasks::prepare_story(&world)?.revision;
+        let now = match task {
+            Task::FindInconsistencies => tasks::prepare_book(&world, &agent.written()?)?.revision,
+            _ => tasks::prepare_story(&world)?.revision,
+        };
         if now != revision {
             return Err(stale(&now));
+        }
+        if task == Task::FindInconsistencies {
+            let (found, note) = tasks::found(&world, result)?;
+            let run = agent.keep_found(model, &found, &note)?;
+            let places: usize = found.iter().map(|(_, note)| note.lines().count() - 1).sum();
+            return Ok(Answer::plain(
+                &format!("Kept beside the checks' own findings: {note}."),
+                json!({ "status": "recorded", "run_id": run, "scenes": found.len(), "places": places }),
+            ));
         }
         let asked = tasks::changes(task, result)?;
         let proposed = agent.offer(model, Some("from the premise"), &asked)?;
@@ -319,7 +335,7 @@ pub fn submit(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
                 }),
             ))
         }
-        Task::WorldFromPremise => Err(format!("{name} is about the story, not a scene")),
+        Task::WorldFromPremise | Task::FindInconsistencies => Err(format!("{name} is about the story, not a scene")),
     }
 }
 

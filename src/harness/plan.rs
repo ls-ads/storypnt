@@ -12,6 +12,7 @@
 use std::collections::HashSet;
 
 use super::estimate::{self, Cache, Ratios};
+use super::inconsistencies;
 use super::premise;
 use super::reading;
 use super::revise;
@@ -38,6 +39,9 @@ pub enum Scope {
     /// No scene: a starting state for the story, from its premise, offered
     /// in Review. (GEN-011)
     Premise,
+    /// No scene: the whole book's prose read for where it contradicts
+    /// itself, kept beside the checks' findings. (CHECK-012)
+    Inconsistencies,
     /// No scene: the author talking the story over with a model, a call
     /// at a time. Nothing is planned for it, and nothing carries it on.
     /// (GEN-008)
@@ -55,6 +59,7 @@ impl Scope {
             Scope::Book => "book".to_string(),
             Scope::Stale => "stale".to_string(),
             Scope::Premise => "premise".to_string(),
+            Scope::Inconsistencies => "inconsistencies".to_string(),
             Scope::Talk => "talk".to_string(),
         }
     }
@@ -67,6 +72,7 @@ impl Scope {
             _ if key == "book" => Some(Scope::Book),
             _ if key == "stale" => Some(Scope::Stale),
             _ if key == "premise" => Some(Scope::Premise),
+            _ if key == "inconsistencies" => Some(Scope::Inconsistencies),
             _ if key == "talk" => Some(Scope::Talk),
             _ => None,
         }
@@ -81,6 +87,7 @@ impl Scope {
             Scope::Book => "the book".to_string(),
             Scope::Stale => "the stale scenes".to_string(),
             Scope::Premise => "a starting state from the premise".to_string(),
+            Scope::Inconsistencies => "the book, for where it contradicts itself".to_string(),
             Scope::Talk => "a talk about the story".to_string(),
         }
     }
@@ -97,7 +104,7 @@ impl Scope {
                 .is_some_and(|chapter| world.reference(chapter, "part").as_ref() == Some(id)),
             Scope::Book => true,
             Scope::Stale => !line.stale.is_empty(),
-            Scope::Premise | Scope::Talk => false,
+            Scope::Premise | Scope::Inconsistencies | Scope::Talk => false,
         }
     }
 }
@@ -125,6 +132,9 @@ pub enum Action {
     /// Not a scene's: propose a starting state from the story's premise,
     /// offered in Review. (GEN-011)
     Outline,
+    /// Not a scene's: read every scene's prose for where the book
+    /// contradicts itself, kept beside the checks' findings. (CHECK-012)
+    Inconsistencies,
 }
 
 impl Action {
@@ -142,6 +152,7 @@ impl Action {
             Action::Extract => "extract",
             Action::Check => "check",
             Action::Outline => "outline",
+            Action::Inconsistencies => "inconsistencies",
         }
     }
 
@@ -149,7 +160,7 @@ impl Action {
         Action::ALL
             .into_iter()
             .chain(Action::READINGS)
-            .chain([Action::Outline])
+            .chain([Action::Outline, Action::Inconsistencies])
             .find(|action| action.name() == name)
     }
 
@@ -162,7 +173,7 @@ impl Action {
     pub fn job(self) -> Job {
         match self {
             Action::Extract => Job::Extract,
-            Action::Check => Job::Check,
+            Action::Check | Action::Inconsistencies => Job::Check,
             _ => Job::Draft,
         }
     }
@@ -345,6 +356,8 @@ impl Plan {
         for step in &mut self.steps {
             if step.action == Action::Outline {
                 planner.estimate_outline(book.world(), step);
+            } else if step.action == Action::Inconsistencies {
+                planner.estimate_inconsistencies(book.world(), step);
             } else if let Some(at) = book.position(&step.target) {
                 planner.estimate(book, lines, at, step)?;
             }
@@ -378,8 +391,11 @@ pub fn plan(story: &mut Story, scope: Scope, models: &[Configured], model: Optio
         limit_tokens: 0,
         limit_cost: 0,
     };
-    if plan.scope == Scope::Premise {
-        let step = planner.outline_step(&world, run_model, &mut plan.standing);
+    if matches!(plan.scope, Scope::Premise | Scope::Inconsistencies) {
+        let step = match plan.scope {
+            Scope::Premise => planner.outline_step(&world, run_model, &mut plan.standing),
+            _ => planner.inconsistency_step(&world, run_model, &mut plan.standing),
+        };
         plan.steps.extend(step);
         plan.gather_problems(&planner);
         plan.set_default_limits();
@@ -466,6 +482,11 @@ pub fn plan_resume(story: &mut Story, run: &RunRow, models: &[Configured]) -> Re
             plan.steps.extend(step);
             continue;
         }
+        if row.job == Action::Inconsistencies.name() {
+            let step = planner.inconsistency_step(&world, row.model.clone(), &mut plan.standing);
+            plan.steps.extend(step);
+            continue;
+        }
         let target = Id::new(&row.scene);
         let Some(at) = book.position(&target) else {
             plan.passed.push(Passed {
@@ -510,6 +531,7 @@ pub fn scope_named(world: &World, words: &[String]) -> Result<Scope, String> {
         [] | ["book"] => Ok(Scope::Book),
         ["stale"] => Ok(Scope::Stale),
         ["premise"] => Ok(Scope::Premise),
+        ["inconsistencies"] => Ok(Scope::Inconsistencies),
         [kind @ ("chapter" | "part" | "scene"), name @ ..] if !name.is_empty() => {
             let name = name.join(" ");
             let fits = |id: &Id| match *kind {
@@ -704,6 +726,59 @@ impl<'s> Planner<'s> {
         let cache = self.cache(&model, step.action);
         let ratios: Ratios = estimate::ratios(&model, &self.history);
         step.usage = estimate::usage(ratios, step.brief_chars, stable, cache, premise::OUTLINE_WORDS);
+        self.price(&model, step);
+    }
+
+    /// The step of a run that reads the whole book for where it
+    /// contradicts itself: refused when no scene has prose yet, or the
+    /// book is too long to send at once. (CHECK-012)
+    fn inconsistency_step(&mut self, world: &World, model: String, standing: &mut Vec<String>) -> Option<Step> {
+        let Some(story) = world.story() else {
+            standing.push("the story has no sheet of its own".to_string());
+            return None;
+        };
+        let title = world.name(&story.id).to_string();
+        let problem = match self.inconsistency_ask(world, &title) {
+            Ok(Some(_)) => None,
+            Ok(None) => Some("no scene has prose yet to read".to_string()),
+            Err(why) => Some(why),
+        };
+        let mut step = Step {
+            target: story.id.clone(),
+            title,
+            action: Action::Inconsistencies,
+            drafted: false,
+            model,
+            why: "where the book contradicts itself, kept beside the checks' findings".to_string(),
+            brief_chars: 0,
+            words: 0,
+            usage: Usage::default(),
+            cost: None,
+            saved: 0,
+            problem,
+        };
+        self.estimate_inconsistencies(world, &mut step);
+        Some(step)
+    }
+
+    fn inconsistency_ask(&mut self, world: &World, title: &str) -> Result<Option<reading::Ask>, String> {
+        let written = self.story.written()?;
+        inconsistencies::ask(world, title, &written)
+    }
+
+    /// Fill in what reading the book for contradictions is expected to take.
+    fn estimate_inconsistencies(&mut self, world: &World, step: &mut Step) {
+        let Some(model) = self.model(&step.model).cloned() else {
+            return;
+        };
+        let Ok(Some(ask)) = self.inconsistency_ask(world, &step.title.clone()) else {
+            return;
+        };
+        let stable = ask.stable.chars().count();
+        step.brief_chars = stable + ask.varying.chars().count();
+        let cache = self.cache(&model, step.action);
+        let ratios: Ratios = estimate::ratios(&model, &self.history);
+        step.usage = estimate::usage(ratios, step.brief_chars, stable, cache, inconsistencies::FIND_WORDS);
         self.price(&model, step);
     }
 

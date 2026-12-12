@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 
 use super::estimate::{self, Cache};
 use super::hold;
+use super::inconsistencies;
 use super::plan::{Action, Plan, Scope};
 use super::premise;
 use super::reading;
@@ -356,6 +357,9 @@ impl Worker<'_> {
         if step.job == Action::Outline.name() {
             return self.outline(step, of, model, &world, report);
         }
+        if step.job == Action::Inconsistencies.name() {
+            return self.inconsistencies(step, of, model, &world, report);
+        }
         let book = Book::new(&world);
         let Some(at) = book.position(&target) else {
             self.end(step.n, "skipped", "no longer in the book", (nothing, 0), None, report)?;
@@ -516,9 +520,12 @@ impl Worker<'_> {
                     return Ok(Next::Go);
                 }
             },
-            Action::Draft | Action::Keep | Action::Extract | Action::Check | Action::Outline => {
-                (cleaned(&answer), None)
-            }
+            Action::Draft
+            | Action::Keep
+            | Action::Extract
+            | Action::Check
+            | Action::Outline
+            | Action::Inconsistencies => (cleaned(&answer), None),
         };
         if text.trim().is_empty() {
             self.end(
@@ -783,6 +790,79 @@ impl Worker<'_> {
         };
         match self.offer(&who, "from the premise", &answer) {
             Ok(note) => self.end(step.n, "done", &note, (usage, cost), None, report)?,
+            Err(why) => {
+                let note = format!("{why}: not kept");
+                self.end(step.n, "failed", &note, (usage, cost), None, report)?;
+            }
+        }
+        Ok(Next::Go)
+    }
+
+    /// The step of a run that reads the whole book for where it
+    /// contradicts itself: what it finds is kept as a step of this run for
+    /// each scene it names, against that scene's current prose, so the
+    /// checks show it beside their own findings. (CHECK-012)
+    fn inconsistencies(
+        &mut self,
+        step: &StepRow,
+        of: i64,
+        model: Model,
+        world: &crate::world::World,
+        report: &mut dyn FnMut(Report),
+    ) -> Result<Next, String> {
+        let nothing = Usage::default();
+        let title = world
+            .story()
+            .map(|story| world.name(&story.id).to_string())
+            .unwrap_or_default();
+        let written = self.story.written()?;
+        let ask = match inconsistencies::ask(world, &title, &written) {
+            Ok(Some(ask)) => ask,
+            Ok(None) => {
+                self.end(
+                    step.n,
+                    "failed",
+                    "no scene has prose yet to read",
+                    (nothing, 0),
+                    None,
+                    report,
+                )?;
+                return Ok(Next::Go);
+            }
+            Err(why) => {
+                self.end(step.n, "failed", &why, (nothing, 0), None, report)?;
+                return Ok(Next::Go);
+            }
+        };
+        let begun = Report::Step {
+            n: step.n,
+            of,
+            title: title.clone(),
+            model: model.name.clone(),
+            action: Action::Inconsistencies,
+            brief_chars: ask.stable.chars().count() + ask.varying.chars().count(),
+        };
+        let call = Call {
+            title,
+            model: model.clone(),
+            stable: ask.stable,
+            varying: ask.varying,
+            words: inconsistencies::FIND_WORDS,
+            job: Job::Check,
+            begun,
+            stream: false,
+        };
+        let (answer, usage, cost) = match self.call(step.n, call, report)? {
+            Called::Answer { text, usage, cost } => (text, usage, cost),
+            Called::Ended(next) => return Ok(next),
+        };
+        let found = reading::object_in(&answer).and_then(|answer| inconsistencies::found(world, &answer));
+        match found {
+            Ok(found) => {
+                let note = inconsistencies::summed(&found);
+                self.story.keep_found(Some(self.run), &model.name, &found, &note)?;
+                self.end(step.n, "done", &note, (usage, cost), None, report)?;
+            }
             Err(why) => {
                 let note = format!("{why}: not kept");
                 self.end(step.n, "failed", &note, (usage, cost), None, report)?;

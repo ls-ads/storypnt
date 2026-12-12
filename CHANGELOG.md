@@ -427,6 +427,11 @@ This project follows [Semantic Versioning](https://semver.org/).
   for. The same tools over MCP need the content power for `caller`, and
   `--allow-spend --budget` for a model of the author's: the answer then
   gives ids and counts only, unless content is granted too.
+- `find-inconsistencies` reads every written scene together for where the
+  book contradicts itself, a scene against the records or against another
+  scene. What it finds shows with `check` and `:checks`, beside the
+  checks' own findings, under the scene it is in. `storypnt run STORY
+  inconsistencies` plans the same reading.
 
 ### Changed
 

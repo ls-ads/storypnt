@@ -248,7 +248,7 @@ fn number(value: &Json) -> Option<i64> {
 }
 
 /// A piece of the model's answer as it is shown: on one line, cut short.
-fn quoted(text: &str) -> String {
+pub(super) fn quoted(text: &str) -> String {
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     match line.char_indices().nth(LONGEST_QUOTE) {
         Some((cut, _)) => format!("{}…", &line[..cut]),
@@ -306,7 +306,7 @@ fn over_the_limit(key: &str, shown: i64, limit: &Limit) -> String {
 /// The JSON object a model answered with: the whole answer, or the part
 /// from its first `{` to its last, as a model will sometimes put words, a
 /// fence or its thinking round it.
-fn object_in(answer: &str) -> Result<Json, String> {
+pub(super) fn object_in(answer: &str) -> Result<Json, String> {
     let text = match answer.rfind("</think>") {
         Some(end) => &answer[end + "</think>".len()..],
         None => answer,

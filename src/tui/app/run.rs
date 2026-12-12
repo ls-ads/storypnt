@@ -133,6 +133,11 @@ impl App {
             self.show_view(View::Review);
             return;
         }
+        // A reading of the whole book lists what it found with the checks.
+        if step.job == Action::Inconsistencies.name() {
+            self.list_checks();
+            return;
+        }
         let target = Id::new(&step.scene);
         self.show_view(View::Draft);
         if self.draft.select(&target) {

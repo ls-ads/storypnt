@@ -972,7 +972,7 @@ fn check(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
             (
                 format!("Checked {} and the plan where it touches it.", world.name(&target)),
                 findings,
-                agent.model_reading(&target)?.into_iter().collect::<Vec<_>>(),
+                agent.model_reading(&target)?,
                 Some(target),
                 None,
             )

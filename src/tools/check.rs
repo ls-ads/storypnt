@@ -43,29 +43,51 @@ impl Story {
         })
     }
 
-    /// What a model found reading the current prose of one scene, known by
-    /// itself or an event it tells, where a run read it. (CHECK-008)
-    pub fn model_reading(&mut self, target: &Id) -> Result<Option<ModelReading>, String> {
+    /// Each scene's current prose, in the order the book tells them, for
+    /// the scenes that have any. (CHECK-012)
+    pub fn written(&mut self) -> Result<Vec<(Id, String)>, String> {
+        let world = self.world()?;
+        let book = compile::Book::new(&world);
+        let mut written = Vec::new();
+        for slot in book.scenes() {
+            if let Some(scene) = &slot.scene
+                && let Some((_, prose)) = self.prose(scene)?
+            {
+                written.push((scene.clone(), prose));
+            }
+        }
+        Ok(written)
+    }
+
+    /// What models found reading the current prose of one scene, known by
+    /// itself or an event it tells: a run's reading of the scene, and the
+    /// newest reading of the whole book that names it. (CHECK-008, CHECK-012)
+    pub fn model_reading(&mut self, target: &Id) -> Result<Vec<ModelReading>, String> {
         let world = self.world()?;
         let book = compile::Book::new(&world);
         match book.position(target) {
             Some(at) => self.reading_at(&world, at, &book.scenes()[at]),
-            None => Ok(None),
+            None => Ok(Vec::new()),
         }
     }
 
-    /// The newest reading of the scene at `at`, against the version of its
-    /// prose that is current: one of an older version no longer holds.
-    fn reading_at(&self, world: &World, at: usize, slot: &Slot) -> Result<Option<ModelReading>, String> {
+    /// The newest readings of the scene at `at`, of each sort, against the
+    /// version of its prose that is current: one of an older version no
+    /// longer holds.
+    fn reading_at(&self, world: &World, at: usize, slot: &Slot) -> Result<Vec<ModelReading>, String> {
         let Some(current) = slot.scene.as_ref().and_then(|scene| world.text(scene, "current")) else {
-            return Ok(None);
+            return Ok(Vec::new());
         };
-        Ok(self.store.reading_of("check", current)?.map(|step| ModelReading {
-            scene: at,
-            model: step.model,
-            run: step.run,
-            note: step.note,
-        }))
+        let mut readings = Vec::new();
+        for job in ["check", "inconsistency"] {
+            readings.extend(self.store.reading_of(job, current)?.map(|step| ModelReading {
+                scene: at,
+                model: step.model,
+                run: step.run,
+                note: step.note,
+            }));
+        }
+        Ok(readings)
     }
 
     /// Check one scene, known by itself or an event it tells: its prose, if

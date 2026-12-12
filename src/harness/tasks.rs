@@ -13,7 +13,7 @@ use serde_json::{Value as Json, json};
 
 use std::path::Path;
 
-use super::{Action, Plan, Report, Scope, premise, reading};
+use super::{Action, Plan, Report, Scope, inconsistencies, premise, reading};
 use crate::compile::Brief;
 use crate::config::Configured;
 use crate::model::Id;
@@ -33,14 +33,16 @@ pub enum Task {
     DraftScene,
     Extract,
     CheckScene,
+    FindInconsistencies,
 }
 
 /// Every task, in the order `task list` gives them: as a book is made.
-pub const TASKS: [Task; 4] = [
+pub const TASKS: [Task; 5] = [
     Task::WorldFromPremise,
     Task::DraftScene,
     Task::Extract,
     Task::CheckScene,
+    Task::FindInconsistencies,
 ];
 
 impl Task {
@@ -50,6 +52,7 @@ impl Task {
             Task::DraftScene => "draft_scene",
             Task::Extract => "extract",
             Task::CheckScene => "check_scene",
+            Task::FindInconsistencies => "find_inconsistencies",
         }
     }
 
@@ -76,12 +79,15 @@ impl Task {
             Task::CheckScene => {
                 "Read one scene's current prose against the records: how much violence and sexual content it shows, and where it goes against them."
             }
+            Task::FindInconsistencies => {
+                "Read every written scene together for where the book contradicts itself: a scene against the records or against another scene."
+            }
         }
     }
 
     /// Whether the task is about one scene; the others are about the story.
     pub fn of_a_scene(self) -> bool {
-        self != Task::WorldFromPremise
+        !matches!(self, Task::WorldFromPremise | Task::FindInconsistencies)
     }
 
     /// What the answer must be, as JSON Schema.
@@ -109,6 +115,17 @@ impl Task {
                     } },
                 },
             }),
+            Task::FindInconsistencies => json!({
+                "type": "object", "required": ["inconsistencies"], "additionalProperties": false,
+                "properties": { "inconsistencies": { "type": "array", "items": {
+                    "type": "object", "required": ["scene", "words", "against"], "additionalProperties": false,
+                    "properties": {
+                        "scene": { "type": "string", "description": "The id of the scene the words are in." },
+                        "words": { "type": "string" },
+                        "against": { "type": "string" },
+                    },
+                } } },
+            }),
         }
     }
 
@@ -120,6 +137,7 @@ impl Task {
             Task::DraftScene => format!("# HOW TO WRITE IT\n{}\n", crate::compile::HOW_TO_WRITE.join("\n")),
             Task::Extract => reading::EXTRACT_HOW.to_string(),
             Task::CheckScene => reading::CHECK_HOW.to_string(),
+            Task::FindInconsistencies => inconsistencies::FIND_HOW.to_string(),
         }
     }
 }
@@ -156,7 +174,9 @@ pub fn prepare_scene(task: Task, world: &World, brief: &Brief, prose: Option<(i6
             };
             (ask.stable, ask.varying)
         }
-        Task::WorldFromPremise => return Err(format!("{} is about the story, not a scene", task.name())),
+        Task::WorldFromPremise | Task::FindInconsistencies => {
+            return Err(format!("{} is about the story, not a scene", task.name()));
+        }
     };
     Ok(Prepared {
         revision,
@@ -176,6 +196,32 @@ pub fn prepare_story(world: &World) -> Result<Prepared, String> {
     })
 }
 
+/// Prepare find_inconsistencies from every scene's current prose: its
+/// revision is what it would send, so any change to the book or the
+/// records moves it.
+pub fn prepare_book(world: &World, written: &[(Id, String)]) -> Result<Prepared, String> {
+    let title = world
+        .story()
+        .map(|story| world.name(&story.id).to_string())
+        .unwrap_or_default();
+    let ask = inconsistencies::ask(world, &title, written)?
+        .ok_or("find_inconsistencies reads the book's prose, and no scene has any yet")?;
+    let revision = crate::compile::fingerprint(&format!("{}{}", ask.stable, ask.varying));
+    Ok(Prepared {
+        revision,
+        prompt: ask.stable,
+        context: ask.varying,
+    })
+}
+
+/// What a find_inconsistencies result finds, scene by scene, as notes kept
+/// beside the checks' findings; and the note that sums it up.
+pub fn found(world: &World, result: &Json) -> Result<(Vec<(Id, String)>, String), String> {
+    let found = inconsistencies::found(world, shaped(Task::FindInconsistencies, result)?)?;
+    let note = inconsistencies::summed(&found);
+    Ok((found, note))
+}
+
 /// The run a task on one of the author's profiles is: the run `storypnt
 /// run` would plan for the scene, or for the premise, with only the
 /// task's own steps left in. A scene whose content level sends it to
@@ -189,6 +235,7 @@ pub fn plan_task(
 ) -> Result<Plan, String> {
     let scope = match (task, target) {
         (Task::WorldFromPremise, _) => Scope::Premise,
+        (Task::FindInconsistencies, _) => Scope::Inconsistencies,
         (_, Some(target)) => Scope::Scene(target.clone()),
         (_, None) => return Err(format!("{} needs a scene", task.name())),
     };
@@ -198,6 +245,7 @@ pub fn plan_task(
         Task::DraftScene => action != Action::Outline && !Action::READINGS.contains(&action),
         Task::Extract => action == Action::Extract,
         Task::CheckScene => action == Action::Check,
+        Task::FindInconsistencies => action == Action::Inconsistencies,
     };
     plan.steps.retain(|step| wanted(step.action));
     let Some(first) = plan.steps.first() else {

@@ -30,6 +30,7 @@
 
 mod estimate;
 mod hold;
+mod inconsistencies;
 mod plan;
 mod premise;
 mod reading;

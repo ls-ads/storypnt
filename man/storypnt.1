@@ -253,7 +253,10 @@ followed by a name, or
 .BR premise ,
 which asks a model for a starting state from the story's premise: a
 cast, places, arcs and events, which wait in Review until you apply
-them.
+them; or
+.BR inconsistencies ,
+which has every written scene read together for where the book
+contradicts itself.
 It prints the plan, each step with its model and estimate, and waits for
 .BR y .
 A run that was stopped or killed carries on where it was the next time
@@ -420,8 +423,17 @@ A task's instructions and the JSON Schema its answer must meet.
 .BI "storypnt extract" " story scene " "\-\-model caller"
 .TQ
 .BI "storypnt scene check" " story scene " "\-\-model caller"
+.TQ
+.BI "storypnt find\-inconsistencies" " story " "\-\-model caller"
 Prepare a task for your own model: what to send it, the shape of its
-answer, and a revision. storypnt calls no model.
+answer, and a revision. storypnt calls no model. With one of your
+models from
+.B storypnt config
+in place of
+.BR caller ,
+storypnt shows the plan, waits for your yes or
+.BR \-\-yes ,
+and sends it.
 .TP
 .BI "storypnt task submit" " story task revision " "\-\-model " "model result"
 Give back what your model made for a prepared task, as JSON, or
@@ -745,6 +757,7 @@ Plan a model run:
 .BR book ,
 .BR stale ,
 .BR premise ,
+.BR inconsistencies ,
 or
 .BR chapter ,
 .B part

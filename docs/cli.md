@@ -41,6 +41,7 @@ storypnt world-from-premise STORY --model MODEL
 storypnt scene draft STORY SCENE --model MODEL
 storypnt extract STORY SCENE --model MODEL
 storypnt scene check STORY SCENE --model MODEL
+storypnt find-inconsistencies STORY --model MODEL
 storypnt task submit STORY TASK REVISION --model MODEL RESULT [--scene SCENE]
 storypnt --json TOOL STORY [ARGUMENTS]
 storypnt config [COMMAND] [ARGUMENTS]
@@ -242,6 +243,7 @@ view. It drafts what needs it in WHAT:
 | `part` NAME | A part, by its name. |
 | `scene` NAME | A scene, by its name or the name of the event it tells. |
 | `premise` | Not a draft: a model is asked for a starting state from the story's premise, a cast, places, arcs and events, which wait in Review until you apply them. |
+| `inconsistencies` | Not a draft: every written scene is read together for where the book contradicts itself; what is found shows with `check`. |
 
 It prints the plan, each step with its model and estimate, then asks
 `Start? [y/N]`, and starts only on `y`. With `-y` or `--yes` it starts
@@ -338,10 +340,11 @@ for `_`.
 | `storypnt review reject` STORY PROPOSAL | Turn a waiting proposal down. |
 | `storypnt task list` | The tasks a model does for a story. |
 | `storypnt task show` TASK | A task's instructions and the JSON Schema of its answer. |
-| `storypnt world-from-premise` STORY `--model caller` | Prepare a starting state from the premise for your own model. |
-| `storypnt scene draft` STORY SCENE `--model caller` | Prepare a scene's draft for your own model. |
-| `storypnt extract` STORY SCENE `--model caller` | Prepare a reading of what a scene's prose adds to the records. |
-| `storypnt scene check` STORY SCENE `--model caller` | Prepare a reading of a scene's prose against the records. |
+| `storypnt world-from-premise` STORY `--model` MODEL | A starting state from the premise, offered in Review. |
+| `storypnt scene draft` STORY SCENE `--model` MODEL | A scene's prose, kept as a new version. |
+| `storypnt extract` STORY SCENE `--model` MODEL | What a scene's prose adds to the records, offered in Review. |
+| `storypnt scene check` STORY SCENE `--model` MODEL | A scene's prose read against its limits and the records. |
+| `storypnt find-inconsistencies` STORY `--model` MODEL | Every written scene read together for where the book contradicts itself. |
 | `storypnt task submit` STORY TASK REVISION `--model` MODEL RESULT | Give back what your model made for a prepared task; RESULT as `-` reads standard input. |
 
 The task commands are the work `storypnt run` gives a model, one task at
@@ -493,7 +496,7 @@ Type a colon in the terminal view, then the command, then Enter.
 | `:files` [FOLDER] | Keep the manuscript as a folder of Markdown files, one a scene, beside the story or in FOLDER, in step with it both ways. |
 | `:files off` | Stop keeping the files in step, and leave them as they are. |
 | `:export` [FORMAT] [FILE] | Write the book, as `storypnt export` does. |
-| `:run` WHAT | Plan a model run: `book`, `stale`, `premise`, or `chapter`, `part` or `scene` and a name. |
+| `:run` WHAT | Plan a model run: `book`, `stale`, `premise`, `inconsistencies`, or `chapter`, `part` or `scene` and a name. |
 | `:talk` [MODEL] [$BUDGET] | Offer to talk the story over with a model, which reads it and asks for changes through an agent's tools. |
 | `:direct` on, or off | Let agents write to this story directly, on this machine only, or make them propose again. |
 | `:world`, `:plot`, `:draft-view`, `:runs`, `:review` | Go to that view. `:1` to `:5` do the same. |

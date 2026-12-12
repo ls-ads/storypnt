@@ -184,6 +184,7 @@ impl ModelReading {
             .map(|line| {
                 let place = line
                     .strip_prefix("against the records: \"")
+                    .or_else(|| line.strip_prefix("against the book: \""))
                     .and_then(|rest| rest.split_once("\": "))
                     .map(|(words, _)| words.trim_end_matches('…').to_string())
                     .filter(|words| !words.is_empty());
