@@ -34,8 +34,15 @@ const ERROR_TEXT: usize = 300;
 /// calls go straight to it: a proxy would carry text the plan said stays
 /// here. (SAFE-003)
 pub(super) fn agent(wait: Duration, local: bool) -> Agent {
+    agent_trusting(wait, local, RootCerts::PlatformVerifier)
+}
+
+/// The agent, trusting `roots`: the system's own store, always, but for a
+/// test, which passes a root of its own to show that a certificate it
+/// signed is taken through the same set-up. (DIST-003)
+fn agent_trusting(wait: Duration, local: bool, roots: RootCerts) -> Agent {
     use_ring();
-    let tls = TlsConfig::builder().root_certs(RootCerts::PlatformVerifier).build();
+    let tls = TlsConfig::builder().root_certs(roots).build();
     let builder = Agent::config_builder();
     let builder = if local { builder.proxy(None) } else { builder };
     builder
@@ -407,20 +414,20 @@ mod tests {
         assert_eq!(said("").as_deref(), None);
     }
 
-    /// A server on this machine whose certificate no authority vouches for,
-    /// as a host impersonating a vendor would present. The certificate
-    /// names localhost and 127.0.0.1 and is valid for a hundred years, so
-    /// the only thing wrong with it is who issued it.
-    fn untrusted_server() -> u16 {
+    /// A server on this machine presenting the certificate `name`-cert.pem
+    /// from tests/fixtures, for the first connection made to it. Each
+    /// certificate names localhost and 127.0.0.1 and is valid for a hundred
+    /// years, so what decides whether it is taken is who issued it.
+    fn tls_server(name: &str) -> u16 {
         use rustls::pki_types::pem::PemObject;
         use rustls::pki_types::{CertificateDer, PrivateKeyDer};
         use_ring();
         let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-        let certs = CertificateDer::pem_file_iter(fixtures.join("untrusted-cert.pem"))
+        let certs = CertificateDer::pem_file_iter(fixtures.join(format!("{name}-cert.pem")))
             .unwrap()
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
-        let key = PrivateKeyDer::from_pem_file(fixtures.join("untrusted-key.pem")).unwrap();
+        let key = PrivateKeyDer::from_pem_file(fixtures.join(format!("{name}-key.pem"))).unwrap();
         let config = std::sync::Arc::new(
             rustls::ServerConfig::builder()
                 .with_no_client_auth()
@@ -432,8 +439,19 @@ mod tests {
         std::thread::spawn(move || {
             if let Ok((mut socket, _)) = listener.accept() {
                 let mut tls = rustls::ServerConnection::new(config).unwrap();
-                // Runs until the client gives up on the certificate.
+                // Through the handshake, then a plain answer to the request,
+                // unless the client gives up on the certificate first.
                 while tls.complete_io(&mut socket).is_ok() && tls.is_handshaking() {}
+                if !tls.is_handshaking() {
+                    let mut stream = rustls::Stream::new(&mut tls, &mut socket);
+                    let mut asked = [0u8; 4096];
+                    let _ = std::io::Read::read(&mut stream, &mut asked);
+                    let _ =
+                        std::io::Write::write_all(&mut stream, b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n");
+                    let _ = std::io::Write::flush(&mut stream);
+                    tls.send_close_notify();
+                    let _ = tls.complete_io(&mut socket);
+                }
             }
         });
         port
@@ -446,7 +464,7 @@ mod tests {
     /// needs a real vendor, which no test calls. (DIST-003)
     #[test]
     fn a_certificate_nothing_trusted_issued_is_refused() {
-        let port = untrusted_server();
+        let port = tls_server("untrusted");
         let url = format!("https://localhost:{port}/v1/messages");
         let error = agent(Duration::from_secs(10), true)
             .get(&url)
@@ -477,5 +495,24 @@ mod tests {
             told.starts_with("the secure connection to localhost:") && told.contains("certificate"),
             "the author is told: {told}"
         );
+    }
+
+    /// The other side of the test above: through the same set-up, a
+    /// certificate is taken when the roots trusted include its issuer. So
+    /// the refusal there is the issuer, not a server this test cannot
+    /// reach. In the program the roots are always the system's. (DIST-003)
+    #[test]
+    fn a_certificate_a_trusted_root_issued_is_taken() {
+        use rustls::pki_types::CertificateDer;
+        use rustls::pki_types::pem::PemObject;
+        let port = tls_server("signed");
+        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let root = CertificateDer::from_pem_file(fixtures.join("test-root.pem")).unwrap();
+        let roots = RootCerts::new_with_certs(&[ureq::tls::Certificate::from_der(&root).to_owned()]);
+        let answer = agent_trusting(Duration::from_secs(10), true, roots)
+            .get(&format!("https://localhost:{port}/v1/models"))
+            .call()
+            .expect("a certificate from the trusted root was refused");
+        assert_eq!(answer.status(), 204);
     }
 }
