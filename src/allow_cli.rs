@@ -94,7 +94,7 @@ pub fn allow(
 
 /// The name a person types to grant a power: the story file's name,
 /// without its ending, as storypnt shows it.
-fn story_name(path: &Path) -> String {
+pub fn story_name(path: &Path) -> String {
     path.file_stem().map_or_else(
         || path.display().to_string(),
         |stem| stem.to_string_lossy().into_owned(),

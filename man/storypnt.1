@@ -911,9 +911,12 @@ and a name.
 Offer to talk the story over with a model: the model named, or the
 default, stopping at the budget named, or at $2.
 .TP
-.BR ":direct on" | off
-Let agents write to this story directly, on this machine only, or make
-them propose again.
+.BI ":direct on " name
+Let agents write to this story directly, on this machine only, once
+.I name
+is typed: the story's file name without its ending.
+.B :direct off
+makes them propose again.
 .TP
 .BR :world ", " :plot ", " :draft\-view ", " :runs ", " :review
 Go to that view.

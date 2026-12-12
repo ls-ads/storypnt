@@ -232,7 +232,7 @@ current version until you choose its. Any change it asks for in the world is hel
 in Review, and changes nothing until you apply it. An object you lock (`L`)
 is left alone.
 
-`:direct on` lets agents started with `--allow-direct` write to a story directly, on this machine only:
+`:direct on` and the story's name lets agents started with `--allow-direct` write to a story directly, on this machine only:
 each change is made at once, listed in Review all the same, and taken back
 with `u`. It is kept outside the story, so a copy of the file anywhere else
 still waits for review. `:direct off` stops it.

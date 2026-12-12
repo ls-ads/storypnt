@@ -251,7 +251,7 @@ what it is now.
 | `e` | On a value: changes it, then applies. |
 | `gd` | Goes to what it changes. |
 | `u` | Takes back the last decision made here. |
-| `:direct on`, `:direct off` | Lets agents write to this story directly, on this machine only, or makes them propose again. |
+| `:direct on` NAME, `:direct off` | Lets agents write to this story directly, on this machine only, once you type the story's name, or makes them propose again. |
 
 A change is applied or rejected whole. Applying it is one change to the
 story, in the name of whoever asked, and once that is undone the change
@@ -272,8 +272,11 @@ another view undoes changes in order.
 
 ## Let agents write directly
 
-`:direct on` allows agents started with `--allow-direct` to write to this
-story directly; `storypnt config set` STORY `--allow direct` does the same. Each change is made
+`:direct on` NAME allows agents started with `--allow-direct` to write to
+this story directly, where NAME is the story's name, the file's name
+without `.storypnt`: typing it is what grants the power, as `storypnt
+config set` STORY `--allow direct` asks for it too. `:direct on` alone
+says what to type. Each change is made
 at once, as one change in the agent's name, listed in Review as applied,
 and taken back with `u`. Once taken back, it waits in Review like any
 other. `:direct off` makes agents propose again, and `:direct` alone says

@@ -1574,9 +1574,21 @@ fn direct_on_lets_agents_write_at_once_on_this_machine_and_off_stops_them() {
     session.keys(":direct\n");
     assert_eq!(
         session.status(),
-        "agents propose: their changes wait in Review · :direct on lets them write directly"
+        "agents propose: their changes wait in Review · :direct on NAME lets them write directly"
     );
+    // Granting takes the story's name, typed. (SAFE-003)
+    let name = story_name(&session);
     session.keys(":direct on\n");
+    assert_eq!(
+        session.status(),
+        format!(
+            "type :direct on {name}, the story's name, to let agents started with --allow-direct change it without waiting in Review"
+        )
+    );
+    session.keys(":direct on another\n");
+    assert_eq!(session.status(), format!("not allowed: what was typed is not {name}"));
+    assert!(!session.agent("claude-code").direct());
+    session.keys(&format!(":direct on {}\n", story_name(&session)));
     assert_eq!(
         session.status(),
         "agents started with --allow-direct now write to this story directly, on this machine: each change is made at once, listed in Review, and taken back with u"
@@ -1623,7 +1635,7 @@ fn u_in_review_takes_back_the_last_decision_not_a_later_agents_change() {
     assert_eq!(warmth_in(&session.path), Some(8));
 
     // Agents may now write directly; one renames the place.
-    session.keys(":direct on\n");
+    session.keys(&format!(":direct on {}\n", story_name(&session)));
     agent
         .propose(&[set("The Salt Stair", "name", "The Salt Steps")])
         .unwrap();
@@ -1716,7 +1728,8 @@ fn review_says_what_it_is_for_when_nothing_waits_and_lists_its_keys() {
         "apply the change under the cursor",
         "apply everything waiting from this proposer",
         "take back the last decision made here",
-        ":direct on|off",
+        ":direct on NAME",
+        ":direct off",
     ] {
         assert!(session.shows(line), "the help does not show {line:?}");
     }
@@ -3981,7 +3994,7 @@ fn random_keys_resizes_and_outside_deletes_never_fall_over() {
 #[test]
 fn an_agents_write_that_starts_a_branch_is_announced() {
     let mut session = wide_with_two_objects();
-    session.keys(":direct on\n");
+    session.keys(&format!(":direct on {}\n", story_name(&session)));
     session.keys("u");
     let mut agent = session.agent("claude-code");
     agent.propose(&[set("Mira Castellan", "warmth", "8")]).unwrap();
@@ -4841,4 +4854,9 @@ fn authorship_is_worked_out_aside_and_opens_when_it_comes_back() {
     assert!(!session.shows("who wrote the book"));
     session.app.read_over(reading.work());
     assert!(session.shows("who wrote the book"), "{:#?}", session.screen());
+}
+
+/// The name a person types to grant a power for the session's story.
+fn story_name(session: &Session) -> String {
+    session.path.file_stem().unwrap().to_string_lossy().into_owned()
 }

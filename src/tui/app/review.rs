@@ -17,8 +17,9 @@ Review
   e                on a value: change it, then apply
   gd               go to what it changes
   u                take back the last decision made here
-  :direct on|off   let agents write to this story directly, on
-                   this machine only, or make them propose again";
+  :direct on NAME  let agents write to this story directly, on
+                   this machine only: NAME is the story's name
+  :direct off      make them propose again";
 
 impl App {
     pub(super) fn on_review_key(&mut self, code: KeyCode) {
@@ -210,9 +211,11 @@ impl App {
         }
     }
 
-    /// `:direct on` or `off`: let agents write to this story directly on
-    /// this machine, or make them propose again. Kept outside the story,
-    /// so a copy of the file never carries it. (D-017, trust model)
+    /// `:direct on NAME` or `off`: let agents write to this story directly
+    /// on this machine, or make them propose again. Kept outside the story,
+    /// so a copy of the file never carries it. Granting takes the story's
+    /// name typed, as `storypnt config set STORY --allow` does: a power is
+    /// never granted by a keystroke made in passing. (D-017, SAFE-003)
     pub(super) fn set_direct(&mut self, rest: &str) {
         let Some((trust, key)) = &self.trust else {
             return self.message = Some((
@@ -220,14 +223,28 @@ impl App {
                 true,
             ));
         };
-        let on = match rest {
+        let name = self
+            .story_path
+            .as_deref()
+            .map(crate::allow_cli::story_name)
+            .unwrap_or_default();
+        let (word, typed) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+        let on = match word {
+            "on" if typed.trim().is_empty() => {
+                return self.say(format!(
+                    "type :direct on {name}, the story's name, to let agents started with --allow-direct change it without waiting in Review"
+                ));
+            }
+            "on" if typed.trim() != name => {
+                return self.message = Some((format!("not allowed: what was typed is not {name}"), true));
+            }
             "on" => true,
-            "off" => false,
+            "off" if typed.trim().is_empty() => false,
             "" => {
                 return self.say(if trust.is_direct(key) {
                     "agents started with --allow-direct write to this story directly on this machine · :direct off makes them propose"
                 } else {
-                    "agents propose: their changes wait in Review · :direct on lets them write directly"
+                    "agents propose: their changes wait in Review · :direct on NAME lets them write directly"
                 });
             }
             _ => return self.message = Some(("say :direct on, or :direct off".to_string(), true)),

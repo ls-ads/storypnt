@@ -459,6 +459,9 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- `:direct on` now takes the story's name, typed (`:direct on tides`),
+  just as granting a power from the command line does: alone it says what
+  to type.
 - `storypnt mcp --budget` and `--budget-tokens` now hold the whole
   connection, not each run: what one run spends is gone for the next.
   Without the content power, a refusal for a budget, a missing power or
