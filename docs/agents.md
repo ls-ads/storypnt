@@ -111,7 +111,7 @@ An agent cannot pass for you: its name always starts with `mcp:`.
 | `prose` | The current prose of a `scene`, or of every scene in a `chapter`. `version` gives an earlier version of a scene. |
 | `list_versions` | A `scene`'s prose versions: each one's number, writer and words, and which is current. |
 | `authorship` | Who wrote the book, or one `scene`: the record `storypnt authorship` prints. It carries no prose. |
-| `check` | What the checks find, then, apart, what a model found reading a scene in a run. `scene` for one scene. It changes nothing. |
+| `check` | What the checks find, then, apart, what a model found reading a scene in a run. `scene` for one scene. It changes nothing. Without `--allow-content`, only how many were found. |
 | `add_proposal` | Asks for changes to the story, applied or rejected together. |
 | `save_prose` | Keeps prose for a `scene` as a new version, marked as the agent's. |
 | `list_proposals`, `apply_proposals`, `reject_proposal` | What waits in Review, and deciding on it. Deciding needs `--allow-direct`. |

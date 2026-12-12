@@ -729,3 +729,55 @@ fn a_search_without_content_is_refused_naming_the_power() {
         "{refused}"
     );
 }
+
+/// The contact block, which no agent reads, is shown as kept and nothing more: not whether
+/// it is empty, with the content power or without. (AGENT-024, 8.2a)
+#[test]
+fn a_kept_field_does_not_say_whether_it_is_empty() {
+    let book = Book::new();
+    let publishing = {
+        let mut story = Story::open(&book.path).unwrap();
+        story.world().unwrap().objects_of_key("publishing")[0].id.clone()
+    };
+    for content in [false, true] {
+        let mut agent = book.agent(Powers {
+            content,
+            ..Powers::default()
+        });
+        let read = storypnt::toolbox::run(&mut agent, "show", &json!({ "object": publishing.as_str() }))
+            .unwrap()
+            .unwrap();
+        let fields = read.json["fields"].as_array().unwrap();
+        let contact = fields.iter().find(|field| field["field"] == "contact").unwrap();
+        assert_eq!(contact, &json!({ "field": "contact", "kept": true }), "{}", read.json);
+    }
+}
+
+/// Without the content power, check gives counts alone: which check found
+/// what, and at which position, is read from the story. authorship names
+/// its scene as scene_id, as every answer does. (AGENT-012)
+#[test]
+fn without_content_check_gives_counts_alone() {
+    let book = Book::new();
+    let mut agent = book.agent(Powers::default());
+    let checked = storypnt::toolbox::run(&mut agent, "check", &json!({}))
+        .unwrap()
+        .unwrap();
+    assert!(checked.json.get("items").is_none(), "{}", checked.json);
+    assert!(checked.json["findings"].is_u64(), "{}", checked.json);
+
+    let mut person = book.agent(Powers::person());
+    let checked = storypnt::toolbox::run(&mut person, "check", &json!({}))
+        .unwrap()
+        .unwrap();
+    assert!(checked.json["items"].is_array(), "{}", checked.json);
+    let scene = book.stair.as_str();
+    let told = storypnt::toolbox::run(&mut person, "authorship", &json!({ "scene": scene }))
+        .unwrap()
+        .unwrap();
+    assert!(
+        told.json["scene_id"].is_string() && told.json.get("scene").is_none(),
+        "{}",
+        told.json
+    );
+}

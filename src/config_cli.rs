@@ -81,7 +81,13 @@ pub fn run(
         }
         ["-h" | "--help"] => writeln!(out, "{USAGE}").map_err(written),
         ["path"] => writeln!(out, "{}", path.display()).map_err(written),
-        ["list" | "ls"] => list(&path, out),
+        ["list"] => list(&path, out),
+        ["ls", ..] => Err(usage(
+            "`config ls` is now `config list`, as every datapnt tool names it",
+        )),
+        ["rm", ..] => Err(usage(
+            "`config rm` is now `config remove`, as every datapnt tool names it",
+        )),
         // --allow marks the name as a story's, not a model's. (AGENT-011)
         // One word for one meaning across the family: the old one is
         // refused, naming the new. (CLI-017)
@@ -104,7 +110,7 @@ pub fn run(
             }
             Ok(())
         }
-        ["remove" | "rm", name] | ["remove" | "rm", name, "--yes" | "-y"] | ["remove" | "rm", "--yes" | "-y", name] => {
+        ["remove", name] | ["remove", name, "--yes" | "-y"] | ["remove", "--yes" | "-y", name] => {
             let text = read(&path)?;
             find(&config::parse(&text), name)?;
             // Asked first, as removing cannot be undone. (CLI-017)
@@ -146,7 +152,9 @@ pub fn run_json(args: &[String]) -> Result<serde_json::Value, String> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     match words.as_slice() {
         ["path"] => Ok(json!({ "path": path.display().to_string() })),
-        [] | ["list" | "ls"] => {
+        ["ls", ..] => Err("`config ls` is now `config list`, as every datapnt tool names it".to_string()),
+        ["rm", ..] => Err("`config rm` is now `config remove`, as every datapnt tool names it".to_string()),
+        [] | ["list"] => {
             let models = config::models(&config::parse(&read(&path)?))?;
             let items: Vec<serde_json::Value> = models
                 .iter()

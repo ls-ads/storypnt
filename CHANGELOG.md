@@ -459,6 +459,11 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- `storypnt config ls` and `config rm` are refused, each naming
+  `config list` or `config remove`.
+- Without the content power, `check` gives counts alone, and `show`
+  gives a field kept from agents as kept, without saying whether it is
+  empty. `authorship` names its scene as `scene_id`.
 - A proposal keeps who asked, the model and the profile apart, as a
   version does, and `list_proposals` gives them as `actor`, `model` and
   `profile`. A reading an agent's own model made is recorded as a run of

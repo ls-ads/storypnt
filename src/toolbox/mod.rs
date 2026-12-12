@@ -1125,13 +1125,22 @@ fn read_one(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
         None => None,
     };
     // Each field by its key, and whether it holds anything: what an agent
-    // without the content power is given of an object. (AGENT-012)
+    // without the content power is given of an object. (AGENT-012) A field
+    // kept from agents says only that: not even whether it is empty.
+    // (AGENT-024, convention 8.2a)
+    let person = agent.powers().person;
+    let kind = world.kind_of(&object).map(|kind| kind.key.clone()).unwrap_or_default();
     let fields: Vec<Json> = world.sheet(&object).map_or_else(Vec::new, |sheet| {
         sheet
             .rows
             .iter()
             .filter(|row| !row.field.hidden)
-            .map(|row| json!({ "field": row.field.key, "set": row.value.is_some() }))
+            .map(
+                |row| match !person && crate::model::kept_from_agents(&kind, &row.field.key) {
+                    true => json!({ "field": row.field.key, "kept": true }),
+                    false => json!({ "field": row.field.key, "set": row.value.is_some() }),
+                },
+            )
             .collect()
     });
     Ok(Answer::data(
@@ -1262,17 +1271,19 @@ fn check(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
             })
         })
         .collect();
-    let mut answer = Answer::data(
-        &text,
-        json!({
-            "scene_id": scene.as_ref().map(Id::as_str),
-            "drafted": counts.map(|(drafted, _)| drafted),
-            "scenes": counts.map(|(_, scenes)| scenes),
-            "findings": findings.len(),
-            "readings": readings.len(),
-            "items": items,
-        }),
-    );
+    let mut fields = json!({
+        "scene_id": scene.as_ref().map(Id::as_str),
+        "drafted": counts.map(|(drafted, _)| drafted),
+        "scenes": counts.map(|(_, scenes)| scenes),
+        "findings": findings.len(),
+        "readings": readings.len(),
+    });
+    // Which check found what, and where, is read from the story's content:
+    // without the power, an agent gets the counts alone.
+    if agent.content() {
+        fields["items"] = json!(items);
+    }
+    let mut answer = Answer::data(&text, fields);
     answer.found = !findings.is_empty();
     Ok(answer)
 }
@@ -1459,7 +1470,7 @@ fn authorship(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
                 .scene_authorship(&scene)?
                 .ok_or_else(|| format!("{} is not a scene in the book", world.name(&scene)))?;
             let mut fields = scene_shares(&found);
-            fields["scene"] = json!(scene.as_str());
+            fields["scene_id"] = json!(scene.as_str());
             Ok(Answer::data(&crate::authorship::scene_report(&found), fields))
         }
     }

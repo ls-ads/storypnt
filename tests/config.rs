@@ -499,6 +499,23 @@ fn config_add_is_refused_naming_config_set() {
     assert!(!providers(home.path()).exists());
 }
 
+/// The short spellings `ls` and `rm` are refused too, each naming the
+/// word every datapnt tool uses. (CLI-017)
+#[test]
+fn config_ls_and_rm_are_refused_naming_list_and_remove() {
+    let home = Folder::new();
+    for (old, new) in [("ls", "`config list`"), ("rm", "`config remove`")] {
+        let mut args = vec![old];
+        if old == "rm" {
+            args.push("opus");
+        }
+        let output = config(home.path(), &args);
+        assert_eq!(output.status.code(), Some(2), "{old}");
+        let refused = text(&output.stderr);
+        assert!(refused.contains(&format!("is now {new}")), "{refused}");
+    }
+}
+
 /// `STORYPNT_HOME` holds storypnt's own files on every system, in place
 /// of the usual config folder; it moves no trust. (CLI-018)
 #[test]
