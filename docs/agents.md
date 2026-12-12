@@ -73,6 +73,17 @@ prompt is listed whatever is granted; a tool called without the power
 it needs is refused, naming the flag. Give an agent this server, not a shell: the
 commands are yours, and hold nothing back.
 
+Without `--allow-content` an agent works from what storypnt itself makes
+of the story: ids, positions, counts, the keys of storypnt's own kinds and
+fields, and each field's type. A kind or field you made is given by its id
+alone, since its key is made from your words. The agent names things by id,
+never by name, so it cannot learn whether a name is in the story by trying
+it. Where an error would quote the story, it says only that the reason is
+withheld, and which ids it concerns. What an answer may carry is a fixed
+list, so anything an answer gains later stays out until storypnt names it.
+`propose` and `save_prose` still take the agent's own words and give back
+only ids and counts.
+
 The server speaks both revisions of the protocol in use: the 2025 ones,
 which begin with `initialize`, and 2026-07-28, which does not. It writes
 nothing but replies to standard output; a note for a person goes to

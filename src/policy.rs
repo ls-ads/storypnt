@@ -430,7 +430,7 @@ impl Agent {
     /// Whether this agent may apply or reject proposals: the person may;
     /// an agent may where it holds the direct power and the story allows
     /// it. (AGENT-014)
-    fn may_decide(&self) -> Result<(), String> {
+    pub fn may_decide(&self) -> Result<(), String> {
         if self.powers.person || self.direct() {
             return Ok(());
         }

@@ -14,6 +14,7 @@ use serde_json::{Value as Json, json};
 
 use crate::model::Id;
 use crate::policy::{Agent, Powers, Proposed, asked_from_json};
+use crate::world::World;
 
 mod read;
 
@@ -449,9 +450,13 @@ fn review_reject(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
 const ONLY_CONTENT: [&str; 2] = ["brief", "prose"];
 
 /// A tool's answer for an agent without the content power: what storypnt
-/// itself made of the story (ids, kinds, positions, counts, field keys)
-/// and none of the author's own words, not even names or titles, in
-/// the answer or in an error. (AGENT-012, SAFE-013)
+/// itself made of the story (ids, built-in keys, positions, counts) and
+/// none of the author's own words, not even names, labels or keys made
+/// from them, in the answer or in an error. (AGENT-012, SAFE-013)
+///
+/// What passes is a list of keys known to carry nothing of the author's,
+/// each with what it may hold; anything else is left out, so a key an
+/// answer gains later is withheld until it is named here.
 fn without_content(agent: &mut Agent, name: &str, args: &Json) -> Result<Answer, String> {
     if ONLY_CONTENT.contains(&name) {
         return Err(format!(
@@ -463,70 +468,212 @@ fn without_content(agent: &mut Agent, name: &str, args: &Json) -> Result<Answer,
         return Err("query searches the story's text, which needs the content power: list by kind instead".to_string());
     }
     let world = agent.world()?;
-    let mut answer = answer(agent, name, args).map_err(|error| redacted(&world, &error))?;
-    // kinds is the shape of the story, given in full. (AGENT-012)
+    // A name looked up would tell whether the story has it: without the
+    // content power, things are named by id, and kinds by id or a
+    // built-in key. propose takes the agent's own words, and tells
+    // nothing back but ids and counts.
+    let mut args = args.clone();
+    if name != "propose" {
+        by_id_only(&world, &mut args)?;
+    }
     if name == "kinds" {
-        return Ok(answer);
+        return kinds_without_content(&world, &args);
     }
-    if let Some(Json::Array(refused)) = answer.json["changed"].get_mut("refused") {
-        for item in refused.iter_mut() {
-            if let Some(why) = item["why"].as_str() {
-                item["why"] = json!(redacted(&world, why));
-            }
-        }
+    // A power refused is said in storypnt's own words, which quote
+    // nothing of the story.
+    if name == "review_apply" || name == "review_reject" {
+        agent.may_decide()?;
     }
-    if let Some(object) = answer.json.as_object_mut() {
-        object.remove("text");
-        object.remove("data_note");
-        if let Some(Json::Array(items)) = object.get_mut("items") {
-            for item in items.iter_mut().filter_map(Json::as_object_mut) {
-                // Why a scene is stale, or was left unwritten, is told in
-                // the story's words; stale_in and unwritten_as say it in
-                // codes.
-                item.remove("stale");
-                item.remove("unwritten");
-                if let Some(Json::String(why)) = item.get("why") {
-                    let why = redacted(&world, why);
-                    item.insert("why".to_string(), json!(why));
-                }
-                // A proposal's words name objects and give values.
-                item.remove("label");
-                if let Some(Json::Array(changes)) = item.get_mut("changes") {
-                    for change in changes.iter_mut().filter_map(Json::as_object_mut) {
-                        for key in ["name", "before", "after", "now"] {
-                            change.remove(key);
-                        }
-                    }
-                }
-            }
-        }
-    }
+    let mut answer = answer(agent, name, &args).map_err(|error| withheld_error(&world, name, &error))?;
+    answer.json = withheld(&world, None, &answer.json).unwrap_or_else(|| json!({}));
     answer.text = answer.json.to_string();
     Ok(answer)
 }
 
-/// `text` with every name in the story put as its kind and id, for an
-/// agent that may not be told them.
-fn redacted(world: &crate::world::World, text: &str) -> String {
-    let mut named: Vec<(String, String)> = world
-        .all()
-        .iter()
-        .map(|object| {
-            let kind = world.kind_of(&object.id).map_or("object", |kind| kind.key.as_str());
-            (
-                world.name(&object.id).to_string(),
-                format!("{kind} {}", object.id.as_str()),
-            )
-        })
-        .filter(|(name, _)| name.trim().chars().count() > 1)
-        .collect();
-    // The longest first, so a name inside another is not taken out of it.
-    named.sort_by_key(|(name, _)| std::cmp::Reverse(name.len()));
-    let mut text = text.to_string();
-    for (name, instead) in named {
-        text = text.replace(&name, &instead);
+/// The arguments that name a thing in the story.
+const ADDRESSES: [&str; 6] = ["object", "scene", "event", "chapter", "part", "at"];
+
+/// Refuse a thing named other than by id, and put a kind given by id as
+/// its key, which the tools read.
+fn by_id_only(world: &World, args: &mut Json) -> Result<(), String> {
+    let Some(given) = args.as_object_mut() else {
+        return Ok(());
+    };
+    for key in ADDRESSES {
+        if let Some(Json::String(value)) = given.get(key)
+            && !world.contains(&Id::new(value.trim()))
+        {
+            return Err(format!(
+                "{key} is given by id without the content power, and that is no id in this story: outline, \
+                 list and events give ids"
+            ));
+        }
     }
-    text
+    if let Some(Json::String(value)) = given.get("kind") {
+        let value = value.trim();
+        let kind = world
+            .kinds()
+            .iter()
+            .find(|kind| kind.id.as_str() == value || (kind.built_in && kind.key == value))
+            .ok_or("kind is given by id or a built-in key without the content power: kinds gives them")?;
+        given.insert("kind".to_string(), json!(kind.key));
+    }
+    Ok(())
+}
+
+/// The kinds without the content power: each by id, with its key where
+/// storypnt made it, and its fields the same way with their shapes.
+fn kinds_without_content(world: &World, args: &Json) -> Result<Answer, String> {
+    let shown = |kind: &crate::model::Kind| {
+        let fields: Vec<Json> = world
+            .fields(&kind.id)
+            .iter()
+            .filter(|field| !field.hidden)
+            .map(|field| {
+                json!({
+                    "id": field.id.as_str(),
+                    "key": field.built_in.then_some(field.key.as_str()),
+                    "shape": field.shape.word(),
+                })
+            })
+            .collect();
+        json!({
+            "id": kind.id.as_str(),
+            "key": kind.built_in.then_some(kind.key.as_str()),
+            "fields": fields,
+        })
+    };
+    let kinds: Vec<Json> = match optional(args, "kind")? {
+        Some(key) => world.kinds().iter().filter(|kind| kind.key == key).map(shown).collect(),
+        None => world.kinds().iter().map(shown).collect(),
+    };
+    let json = without_nulls(json!({ "kinds": kinds }));
+    Ok(Answer::plain(&json.to_string(), json))
+}
+
+/// `json` with every null left out, as every answer leaves them.
+fn without_nulls(json: Json) -> Json {
+    match json {
+        Json::Object(object) => Json::Object(
+            object
+                .into_iter()
+                .filter(|(_, value)| !value.is_null())
+                .map(|(key, value)| (key, without_nulls(value)))
+                .collect(),
+        ),
+        Json::Array(items) => Json::Array(items.into_iter().map(without_nulls).collect()),
+        other => other,
+    }
+}
+
+/// What a key may hold in an answer without the content power.
+enum Passes {
+    /// The id of something in the story, or of a version, run or
+    /// proposal: ids are storypnt's own.
+    Id,
+    /// A kind's or field's key, shown where storypnt made it and as the
+    /// kind's or field's id where it was made from the author's words.
+    Key,
+    /// A number or a yes or no.
+    Count,
+    /// Words storypnt or the person's own programs wrote: a status, a
+    /// check's name, a writer, a time, a cursor.
+    Code,
+    /// An object or list of keys, each passed on by its own rule.
+    Holds,
+}
+
+fn passes(key: &str) -> Option<Passes> {
+    Some(match key {
+        "id" | "object" | "scene" | "event" | "chapter" | "part" | "proposal" | "story" | "told_in" | "about"
+        | "applied" | "rejected" => Passes::Id,
+        "kind" | "kinds" | "field" => Passes::Key,
+        "count" | "words" | "scenes" | "chapters" | "position" | "number" | "version" | "written" | "drafted"
+        | "waiting" | "set" | "current" | "final" | "kept" | "branched" | "stale" | "findings" | "readings"
+        | "impacts" | "versions" => Passes::Count,
+        "writer" | "who" | "status" | "order" | "stale_in" | "unwritten_as" | "check" | "change" | "at"
+        | "next_cursor" => Passes::Code,
+        "items" | "changed" | "refused" | "fields" | "shares" | "changes" | "proposals" => Passes::Holds,
+        _ => return None,
+    })
+}
+
+/// `json` with only what may pass, by the key it sits under; `None` for
+/// what may not.
+fn withheld(world: &World, key: Option<&str>, json: &Json) -> Option<Json> {
+    let rule = match key {
+        Some(key) => passes(key)?,
+        None => Passes::Holds,
+    };
+    match (json, rule) {
+        (Json::Array(items), _) => {
+            let kept: Vec<Json> = items.iter().filter_map(|item| withheld(world, key, item)).collect();
+            Some(Json::Array(kept))
+        }
+        (Json::Object(object), Passes::Holds) => Some(Json::Object(
+            object
+                .iter()
+                .filter_map(|(key, value)| Some((key.clone(), withheld(world, Some(key), value)?)))
+                .collect(),
+        )),
+        (Json::Object(_), _) => None,
+        (Json::Number(_) | Json::Bool(_), Passes::Count | Passes::Id) => Some(json.clone()),
+        (Json::String(text), Passes::Id) => is_id(world, text).then(|| json.clone()),
+        (Json::String(text), Passes::Key) => storypnts_key(world, text).map(Json::String),
+        (Json::String(_), Passes::Code) | (Json::Number(_), Passes::Code) => Some(json.clone()),
+        _ => None,
+    }
+}
+
+/// Whether `text` is an id: of something in the story, or one storypnt
+/// gave a version, a run or a proposal, all made alike.
+fn is_id(world: &World, text: &str) -> bool {
+    world.contains(&Id::new(text))
+        || (text.len() == 16
+            && text
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)))
+}
+
+/// A kind's or field's key as an agent without the content power may see
+/// it: as it is where storypnt made it, else the id of what it names.
+fn storypnts_key(world: &World, text: &str) -> Option<String> {
+    for kind in world.kinds() {
+        if kind.key == text {
+            return Some(if kind.built_in {
+                text.to_string()
+            } else {
+                kind.id.as_str().to_string()
+            });
+        }
+    }
+    for kind in world.kinds() {
+        if let Some(field) = world.fields(&kind.id).iter().find(|field| field.key == text) {
+            return Some(if field.built_in {
+                text.to_string()
+            } else {
+                field.id.as_str().to_string()
+            });
+        }
+    }
+    None
+}
+
+/// An error without the content power: storypnt's own words may quote the
+/// story, so only the ids it names are given.
+fn withheld_error(world: &World, name: &str, error: &str) -> String {
+    let ids: Vec<&str> = error
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| is_id(world, word))
+        .collect();
+    let about = if ids.is_empty() {
+        String::new()
+    } else {
+        format!(" It concerns {}.", ids.join(", "))
+    };
+    format!(
+        "{name} could not do that. Without the content power the reason is withheld, as it may quote the story.{about}"
+    )
 }
 
 /// Whether `args` are what the tool's schema allows: no argument it does

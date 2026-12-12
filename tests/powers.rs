@@ -24,6 +24,10 @@ struct Book {
     path: PathBuf,
     mira: Id,
     stair: Id,
+    /// A kind the author made, with a field of their own: its key and
+    /// the field's are made from the author's words.
+    guild: Id,
+    member: Id,
 }
 
 fn kind(story: &mut Story, key: &str) -> Id {
@@ -75,12 +79,20 @@ impl Book {
         story
             .set_text(&mira, &want, Side::Both, &format!("to stay {MARK}g"))
             .unwrap();
+        let guild = story.add_kind(&format!("{MARK} guild")).unwrap();
+        let oath = story.add_field(&guild, &format!("{MARK} oath"), "line").unwrap();
+        let member = story.add_object(&guild, &format!("The {MARK}h ropers")).unwrap();
+        story
+            .set_text(&member, &oath, Side::Both, &format!("never {MARK}i"))
+            .unwrap();
         story.close().unwrap();
         Book {
             folder,
             path,
             mira,
             stair,
+            guild,
+            member,
         }
     }
 
@@ -115,7 +127,20 @@ fn first_scene(book: &Book) -> String {
 fn calls(book: &Book) -> Vec<(&'static str, Json, bool)> {
     let scene = first_scene(book);
     let (mira, stair, scene) = (book.mira.as_str(), book.stair.as_str(), scene.as_str());
+    let (guild, member) = (book.guild.as_str(), book.member.as_str());
     vec![
+        ("kinds", json!({ "kind": guild }), true),
+        ("kinds", json!({ "kind": "character" }), true),
+        ("list", json!({ "kind": guild }), true),
+        ("read", json!({ "object": member }), true),
+        // Named, not by id: refused, whether or not the name is there.
+        ("list", json!({ "kind": format!("{MARK} guild") }), false),
+        ("read", json!({ "object": format!("Mira {MARK}") }), false),
+        (
+            "versions",
+            json!({ "scene": format!("The {MARK}d stair gives way") }),
+            false,
+        ),
         ("outline", json!({}), true),
         ("kinds", json!({}), true),
         ("list", json!({}), true),
@@ -173,8 +198,73 @@ fn without_content_no_text_the_author_wrote_reaches_the_agent() {
     for (name, args, answered) in calls(&book) {
         let (given, ok) = given(&mut agent, name, &args);
         assert_eq!(ok, answered, "{name} {args}: {given}");
-        assert!(!given.contains(MARK), "{name} {args} gave the author's text: {given}");
+        // Keys are made lower case from the author's words.
+        let lower = given.to_lowercase();
+        assert!(
+            !lower.contains(&MARK.to_lowercase()),
+            "{name} {args} gave the author's text: {given}"
+        );
     }
+}
+
+/// Without the content power a name is not looked up, so a refusal says
+/// nothing of whether the story has it: the same for a name that is there
+/// and one that is not. (SAFE-013)
+#[test]
+fn without_content_a_name_is_no_oracle() {
+    let book = Book::new();
+    let mut agent = book.agent(Powers::default());
+    let (there, _) = given(&mut agent, "read", &json!({ "object": format!("Mira {MARK}") }));
+    let (not_there, _) = given(&mut agent, "read", &json!({ "object": "Nobody at all" }));
+    assert_eq!(there, not_there);
+    let (kind_there, _) = given(&mut agent, "list", &json!({ "kind": format!("{MARK} guild") }));
+    let (kind_not, _) = given(&mut agent, "list", &json!({ "kind": "nothing" }));
+    assert_eq!(kind_there, kind_not);
+}
+
+/// Without the content power, a kind or field the author made is given by
+/// id, and storypnt's own by key, each field with its shape. (AGENT-012)
+#[test]
+fn without_content_kinds_are_ids_and_built_in_keys() {
+    let book = Book::new();
+    let mut agent = book.agent(Powers::default());
+    let kinds = storypnt::toolbox::run(&mut agent, "kinds", &json!({}))
+        .unwrap()
+        .unwrap()
+        .json;
+    let all = kinds["kinds"].as_array().unwrap();
+    let character = all.iter().find(|kind| kind["key"] == "character").unwrap();
+    assert!(
+        character["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|field| field["key"] == "want")
+    );
+    let guild = all.iter().find(|kind| kind["id"] == book.guild.as_str()).unwrap();
+    assert!(guild.get("key").is_none(), "{guild}");
+    // Its own field has no key to give, only its id.
+    let own = guild["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|field| field.get("key").is_none());
+    assert!(own.count() >= 1, "{guild}");
+    // A member's sheet names its own field by the field's id.
+    let read = storypnt::toolbox::run(&mut agent, "read", &json!({ "object": book.member.as_str() }))
+        .unwrap()
+        .unwrap()
+        .json;
+    let fields: Vec<&str> = read["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|field| field["field"].as_str())
+        .collect();
+    assert!(
+        fields.iter().any(|field| field.len() == 16 && *field != "name"),
+        "{read}"
+    );
 }
 
 #[test]
