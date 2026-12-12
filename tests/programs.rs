@@ -781,7 +781,13 @@ fn export_with_typst(mode: &str) -> (String, std::time::Duration, std::path::Pat
     }
     assert!(left.is_empty(), "{left:?}");
     let was_in = std::fs::read_to_string(temporary.join("typst-was-in")).expect("typst was never run");
-    assert!(was_in.starts_with(&*temporary.to_string_lossy()), "{was_in}");
+    // Compared as the system resolves them: on macOS the temporary folder
+    // is under /var, which typst sees as /private/var.
+    let resolved = temporary.canonicalize().unwrap();
+    let was_in_resolved = std::path::Path::new(&was_in)
+        .parent()
+        .map(|parent| parent.canonicalize().unwrap());
+    assert_eq!(was_in_resolved.as_deref(), Some(resolved.as_path()), "{was_in}");
     assert!(!std::path::Path::new(&was_in).exists(), "{was_in} is still there");
     let typst_folders = storypnt::tools::typeset::folders_in(&temporary);
     assert!(typst_folders.is_empty(), "{typst_folders:?}");
