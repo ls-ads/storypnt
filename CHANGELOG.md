@@ -459,6 +459,11 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- When a task is made ready for an agent's own model, its prompt and context come
+  once, in their own fields, and a long context in parts
+  (`context_part`). A batch's `limit` past the most (10 prepared, 50 sent
+  to a model) is refused rather than cut down, and a submitted answer is
+  checked against the whole output schema.
 - `storypnt config ls` and `config rm` are refused, each naming
   `config list` or `config remove`.
 - Without the content power, `check` gives counts alone, and `show`

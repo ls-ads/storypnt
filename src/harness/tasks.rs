@@ -398,39 +398,96 @@ pub fn read(result: &Json) -> Result<reading::Reading, String> {
 /// `result` if it has the task's shape: an object with what the schema
 /// requires and nothing it does not name.
 fn shaped(task: Task, result: &Json) -> Result<&Json, String> {
-    let schema = task.output_schema();
-    let fields = result
-        .as_object()
-        .ok_or_else(|| format!("{}'s result is an object", task.name()))?;
-    let named = schema["properties"].as_object().cloned().unwrap_or_default();
-    for key in fields.keys() {
-        if !named.contains_key(key) {
-            return Err(format!("{}'s result has no field {key}", task.name()));
-        }
-    }
-    for key in schema["required"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Json::as_str)
-    {
-        if !fields.contains_key(key) {
-            return Err(format!("{}'s result needs {key}", task.name()));
-        }
-    }
-    for (key, value) in fields {
-        let wanted = named[key]["type"].as_str().unwrap_or_default();
-        let fits = match wanted {
-            "string" => value.is_string(),
-            "integer" => value.as_i64().is_some_and(|n| n >= 0),
-            "array" => value.is_array(),
-            _ => true,
-        };
-        if !fits {
-            return Err(format!("{}'s result gives {key} as other than a {wanted}", task.name()));
-        }
-    }
+    fits(&task.output_schema(), result, "").map_err(|why| format!("{}'s result {why}", task.name()))?;
     Ok(result)
+}
+
+/// Whether `value` is what `schema` describes, all the way down: each
+/// object's fields named, needed and of their type, each array's items,
+/// each number within its bounds, each choice one of its own. `at` is
+/// where in the result it is, for saying what does not fit. (13.6)
+fn fits(schema: &Json, value: &Json, at: &str) -> Result<(), String> {
+    let here = |what: &str| match at {
+        "" => format!("is given {what}"),
+        _ => format!("gives {at} {what}"),
+    };
+    if let Some(choices) = schema["enum"].as_array()
+        && !choices.contains(value)
+    {
+        return Err(here("as none of its choices"));
+    }
+    let wanted = schema["type"].as_str().unwrap_or_default();
+    match wanted {
+        "object" => {
+            let fields = value.as_object().ok_or_else(|| match at {
+                "" => "is an object".to_string(),
+                _ => here("as other than an object"),
+            })?;
+            let named = schema["properties"].as_object().cloned().unwrap_or_default();
+            let path = |key: &str| match at {
+                "" => key.to_string(),
+                _ => format!("{at}.{key}"),
+            };
+            // Fields it does not name are refused where it says so; the
+            // changes a model asks for are checked as any agent's are.
+            let closed = schema["additionalProperties"] == Json::Bool(false);
+            for key in fields.keys() {
+                if closed && !named.contains_key(key) {
+                    return Err(match at {
+                        "" => format!("has no field {key}"),
+                        _ => format!("gives {at} no field {key}"),
+                    });
+                }
+            }
+            for key in schema["required"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Json::as_str)
+            {
+                if !fields.contains_key(key) {
+                    return Err(format!("needs {}", path(key)));
+                }
+            }
+            for (key, value) in fields {
+                if let Some(field) = named.get(key) {
+                    fits(field, value, &path(key))?;
+                }
+            }
+        }
+        "array" => {
+            let items = value.as_array().ok_or_else(|| here("as other than an array"))?;
+            for (n, item) in items.iter().enumerate() {
+                fits(&schema["items"], item, &format!("{at}[{n}]"))?;
+            }
+        }
+        "string" if !value.is_string() => return Err(here("as other than a string")),
+        "boolean" if !value.is_boolean() => return Err(here("as other than true or false")),
+        "integer" | "number" => {
+            let number = match wanted {
+                "integer" => value.as_i64().map(|n| n as f64),
+                _ => value.as_f64(),
+            }
+            .ok_or_else(|| {
+                here(&format!(
+                    "as other than a{} {wanted}",
+                    if wanted == "integer" { "n" } else { "" }
+                ))
+            })?;
+            // A count or a band is never below nothing, named or not.
+            let least = schema["minimum"].as_f64().unwrap_or(0.0);
+            if number < least {
+                return Err(here(&format!("below {least}")));
+            }
+            if let Some(most) = schema["maximum"].as_f64()
+                && number > most
+            {
+                return Err(here(&format!("above {most}")));
+            }
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -463,6 +520,12 @@ mod tests {
                 .contains("needs against")
         );
         assert!(read(&json!({ "violence": "a lot", "sex": 0, "against": [] })).is_err());
+        // Every level of the schema, not the top alone.
+        let deep = read(&json!({ "violence": 1, "sex": 0, "against": [{ "words": 3, "record": "r" }] }));
+        assert!(deep.unwrap_err().contains("against[0].words as other than a string"));
+        let extra = read(&json!({ "violence": 1, "sex": 0, "against": [{ "words": "w", "record": "r", "why": "x" }] }));
+        assert!(extra.unwrap_err().contains("no field why"));
+        assert!(read(&json!({ "violence": -1, "sex": 0, "against": [] })).is_err());
         let read = read(&json!({ "violence": 2, "sex": 0, "against": [] })).unwrap();
         assert_eq!(read.levels[0], ("violence".to_string(), 2));
     }

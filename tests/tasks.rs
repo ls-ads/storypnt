@@ -1006,3 +1006,55 @@ fn a_routed_scene_reaches_no_agent_by_any_path() {
     );
     assert_ne!(replies[4]["result"]["isError"], true, "{}", replies[4]);
 }
+
+/// A task prepared for the caller gives the prompt and the context once,
+/// in their own fields; a context too long for one answer comes in parts,
+/// ending at paragraphs, and a batch says such a scene is to be prepared
+/// alone. A limit past the most is refused, naming it. (13.9, 13.13)
+#[test]
+fn a_caller_gets_the_context_once_and_a_long_one_in_parts() {
+    let book = Book::new();
+    let mut story = Story::open(&book.path).unwrap();
+    let paragraph = "The lamp turned all night over the water. ".repeat(40);
+    let long = vec![paragraph.trim(); 40].join("\n\n");
+    story.save_prose(&book.stair, &long, AUTHOR, "").unwrap();
+    drop(story);
+    let mut agent = book.agent(true);
+    let scene = book.stair.as_str();
+
+    let first = call(&mut agent, "check_scene", json!({ "scene": scene, "model": "caller" })).unwrap();
+    let said = first["text"].as_str().unwrap();
+    let prompt = first["prompt"].as_str().unwrap();
+    assert!(!said.contains(prompt) && !said.contains("THE PROSE"), "{said}");
+    assert_eq!(first["context_parts"], 2, "{first}");
+    let part = first["context"].as_str().unwrap();
+    assert!(part.ends_with("\n\n") && part.len() <= 40_000, "{}", part.len());
+    let second = call(
+        &mut agent,
+        "check_scene",
+        json!({ "scene": scene, "model": "caller", "context_part": 2 }),
+    )
+    .unwrap();
+    assert_eq!(second["revision"], first["revision"]);
+    assert_eq!(second["context_part"], 2);
+    let past = call(
+        &mut agent,
+        "check_scene",
+        json!({ "scene": scene, "model": "caller", "context_part": 3 }),
+    )
+    .unwrap_err();
+    assert!(past.contains("context_part is from 1 to 2"), "{past}");
+
+    let batch = call(&mut agent, "check_scene", json!({ "model": "caller" })).unwrap();
+    let long_refused =
+        batch["items"].as_array().unwrap().iter().any(|item| {
+            item["status"] == "refused" && item["note"].as_str().unwrap().contains("prepare this scene alone")
+        });
+    assert!(long_refused, "{batch}");
+    assert!(!batch["text"].as_str().unwrap().contains("THE PROSE"));
+
+    let refused = call(&mut agent, "check_scene", json!({ "model": "caller", "limit": 11 })).unwrap_err();
+    assert!(refused.contains("limit is at most 10"), "{refused}");
+    let refused = call(&mut agent, "check_scene", json!({ "model": "local", "limit": 51 })).unwrap_err();
+    assert!(refused.contains("limit is at most 50"), "{refused}");
+}

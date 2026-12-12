@@ -5,7 +5,7 @@
 
 use serde_json::{Value as Json, json};
 
-use super::{Answer, Page, optional, read, required};
+use super::{Answer, Page, optional, read, required, whole};
 use crate::harness::tasks::{self, CALLER, Prepared, Task};
 use crate::model::Id;
 use crate::policy::Agent;
@@ -22,11 +22,13 @@ pub fn manifest() -> Vec<Json> {
     let working =
         json!({ "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true });
     let scene = json!({ "type": "string", "description": "The scene, or the event it tells: name or id." });
-    let scene_or_batch = json!({ "type": "string", "description": "Scene or event, name or id; left out, a batch over the book's scenes." });
-    let pending = json!({ "type": "boolean", "description": "Only scenes that still need it." });
+    let scene_or_batch =
+        json!({ "type": "string", "description": "Scene or event; left out, a batch of the book's scenes." });
+    let pending = json!({ "type": "boolean", "description": "Only scenes needing it." });
     let limit = json!({ "type": "integer", "minimum": 1, "description": "Page size; 10 if left out." });
-    let cursor = json!({ "type": "string", "description": "next_cursor of the page before." });
-    let model = json!({ "type": "string", "description": "An author's model (spend power), or caller: your own, given a prompt for submit_task (content power)." });
+    let part = json!({ "type": "integer", "minimum": 1 });
+    let cursor = json!({ "type": "string" });
+    let model = json!({ "type": "string", "description": "An author's model (spend power), or caller: yours, via submit_task (content power)." });
     let mut tools = vec![
         json!({
             "name": "list_tasks",
@@ -44,7 +46,7 @@ pub fn manifest() -> Vec<Json> {
         }),
     ];
     for task in tasks::TASKS {
-        let mut properties = json!({ "model": model });
+        let mut properties = json!({ "model": model, "context_part": part });
         let needed = vec!["model"];
         if task.of_a_scene() {
             properties["scene"] = scene_or_batch.clone();
@@ -160,23 +162,73 @@ pub fn start(agent: &mut Agent, name: &str, args: &Json) -> Result<Answer, Strin
         prompt,
         context,
     } = prepared;
+    // A long context comes a part at a time, each part asked for by
+    // number, with the same revision. (13.13)
+    let parts = context_parts(&context);
+    let part = whole(args, "context_part")?.unwrap_or(1) as usize;
+    let Some(this) = parts.get(part.wrapping_sub(1)) else {
+        return Err(format!("context_part is from 1 to {}", parts.len()));
+    };
     let mut fields = item;
     fields["status"] = json!("prepared");
     fields["task"] = json!(task.name());
     fields["revision"] = json!(revision);
     fields["prompt"] = json!(prompt);
-    fields["context"] = json!(context);
+    fields["context"] = json!(this);
+    if parts.len() > 1 {
+        fields["context_part"] = json!(part);
+        fields["context_parts"] = json!(parts.len());
+    }
     fields["output_schema"] = task.output_schema();
-    let text = format!(
+    let more = match parts.len() {
+        1 => String::new(),
+        n => format!(" The context comes in {n} parts; this is part {part}: ask for the next with context_part."),
+    };
+    let said = format!(
         "{name} prepared, revision {revision}. Send your model the prompt, then the context; give back its answer, \
-         in the output_schema, with submit_task.\n\n{prompt}\n{context}"
+         in the output_schema, with submit_task.{more}"
     );
-    Ok(Answer::new(Some(read::BRIEF), &text, fields))
+    // The person reads it all as text; a program has the prompt and the
+    // context once, in their own fields, and only this line as text.
+    let mut answer = Answer::new(Some(read::BRIEF), &format!("{said}\n\n{prompt}\n{this}"), fields);
+    answer.json["text"] = json!(said);
+    Ok(answer)
 }
 
-/// Scenes in one batch at most, and when no limit is given.
+/// Scenes in one batch at most: sent to one of the author's models, and
+/// prepared for the caller's, which gets each one's context back; and
+/// how many when no limit is given.
 const MOST: usize = 50;
+const MOST_PREPARED: usize = 10;
 const BATCH: usize = 10;
+
+/// The most of a context one answer gives, in characters: a longer one
+/// comes in parts, each ending at a paragraph's end. (13.13)
+const CONTEXT_PART: usize = 40_000;
+
+/// `context` in parts of at most CONTEXT_PART characters, each ending at
+/// a blank line where there is one, or else at a line's end.
+fn context_parts(context: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut rest = context;
+    while rest.len() > CONTEXT_PART {
+        let mut end = CONTEXT_PART;
+        while !rest.is_char_boundary(end) {
+            end -= 1;
+        }
+        let head = &rest[..end];
+        let cut = head
+            .rfind("\n\n")
+            .map(|at| at + 2)
+            .or_else(|| head.rfind('\n').map(|at| at + 1))
+            .filter(|at| *at > 0)
+            .unwrap_or(end);
+        parts.push(&rest[..cut]);
+        rest = &rest[cut..];
+    }
+    parts.push(rest);
+    parts
+}
 
 /// A scene task over the book's scenes, a page at a time: each scene's
 /// result inline with its own status. For the caller, what every scene
@@ -212,24 +264,38 @@ fn batch(agent: &mut Agent, task: Task, args: &Json, model: &str) -> Result<Answ
     };
     text.push_str(&page.more(wanted.len(), "scenes"));
     match model {
-        CALLER => Ok(Answer::new(
-            Some(read::BRIEF),
-            &format!(
-                "{text}\n\n{}",
-                serde_json::to_string_pretty(&fields).unwrap_or_default()
-            ),
-            fields,
-        )),
+        CALLER => {
+            // As for one scene: the prompt and each context once, in their
+            // fields; the whole as text for the person alone.
+            let mut answer = Answer::new(
+                Some(read::BRIEF),
+                &format!(
+                    "{text}\n\n{}",
+                    serde_json::to_string_pretty(&fields).unwrap_or_default()
+                ),
+                fields,
+            );
+            answer.json["text"] = json!(text);
+            Ok(answer)
+        }
         _ => Ok(Answer::plain(&text, fields)),
     }
 }
 
 fn batch_size(args: &Json) -> Result<Page, String> {
-    let mut page = Page::from(args, BATCH)?;
+    let page = Page::from(args, BATCH)?;
     if page.limit == 0 {
         return Err("limit is at least 1".to_string());
     }
-    page.limit = page.limit.min(MOST);
+    // A limit past the most is refused, saying the most: never cut down
+    // without a word.
+    let (most, for_whom) = match args["model"].as_str() {
+        Some(CALLER) => (MOST_PREPARED, "prepared for caller"),
+        _ => (MOST, "sent to a model"),
+    };
+    if page.limit > most {
+        return Err(format!("limit is at most {most} for a batch {for_whom}"));
+    }
     Ok(page)
 }
 
@@ -273,6 +339,13 @@ fn prepared_batch(agent: &mut Agent, task: Task, scenes: &[Id]) -> Result<Json, 
             None => Err(format!("{} is not a scene in the book", world.name(scene))),
         };
         items.push(match prepared {
+            // Too long to come whole beside others: the scene is prepared
+            // alone, a part at a time. (13.13)
+            Ok(Prepared { context, .. }) if context.len() > CONTEXT_PART => json!({
+                "scene_id": scene.as_str(),
+                "status": "refused",
+                "note": "its context is longer than a batch holds: prepare this scene alone, a part at a time",
+            }),
             Ok(Prepared {
                 revision,
                 prompt,

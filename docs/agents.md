@@ -195,6 +195,15 @@ gives the answer back with `submit_task`. Every prompt needs
 | `check_scene` | `scene`, or nothing | A scene's prose read against its limits and the records. |
 | `find_inconsistencies` | nothing | Every written scene read together for contradictions. |
 
+A prepared task gives the prompt and the context once each, in fields of
+their own. A context past 40,000 characters comes in parts, each ending
+at a paragraph: the answer says `context_parts`, and `context_part` asks
+for the next, with the same `revision`. A batch prepares at most 10 scenes
+at once (50 when sent to one of your models); a larger `limit` is refused,
+naming the most, and a scene too long for a batch is prepared alone. An
+answer given back must fit the task's schema all the way down, not only
+its top level.
+
 ## What an agent can do
 
 - With `--allow-content`, read everything you can see in the story, but for the contact block on

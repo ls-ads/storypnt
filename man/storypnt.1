@@ -555,7 +555,15 @@ says how many,
 goes on from the page before, and
 .B \-\-pending
 takes only the scenes that still need it. Each scene comes back with
-its own status.
+its own status. A limit past 10 for
+.BR caller ,
+or 50 for a model, is refused.
+.IP
+A context past 40,000 characters comes in parts, each ending at a
+paragraph;
+.BI \-\-context\-part " n"
+gives part
+.IR n .
 .TP
 .BI "storypnt task submit" " story task revision " "\-\-model " "model result"
 Give back what your model made for a prepared task, as JSON, or
