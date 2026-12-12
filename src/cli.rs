@@ -86,10 +86,10 @@ quitting. Inside, press ? for the keys.
 
 The commands from outline to task submit are the tools an agent is
 given over MCP, with the same arguments and the same answers; tools lists
-them, and COMMAND --help says what each does. What propose and save-prose
-give is kept as an agent's work, in the name storypnt cli: it waits in
-Review as an agent's would. review apply and review reject decide on what
-waits, as a and x do in the Review view.
+them, and COMMAND --help says what each does. What proposal add and
+save-prose give is kept as an agent's work, in the name storypnt cli: it
+waits in Review as an agent's would. proposal apply and proposal reject
+decide on what waits, as a and x do in the Review view.
 
 mcp gives an agent no power unless it is granted when the server starts,
 and allowed for the story on this machine: --allow-content lets it read
@@ -160,10 +160,10 @@ of each scene, beside the story as STORY.txt unless --out names the file.
 load makes a story file of it again: the same story, with the same ids,
 named for the text less its .txt unless --out names it. It never
 replaces a file. Neither carries the history, the older versions of the
-prose, or the numbered versions and drafts.
+prose, or the numbered states and drafts.
 
 A story file whose name is a command word or starts with a dash is opened
-with its folder in front: storypnt ./new";
+with its folder in front, storypnt ./new, or with view: storypnt view new";
 
 /// The format `export` takes for the story bible, which is no book.
 pub const BIBLE: &str = "bible";
