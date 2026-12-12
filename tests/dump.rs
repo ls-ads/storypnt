@@ -202,7 +202,7 @@ fn the_text_reads_as_the_story_it_is() {
     let story = varied_story(&folder.file("tides.storypnt"));
     let text = story.dump().unwrap();
     let mut lines = text.lines().filter(|line| !line.starts_with('#') && !line.is_empty());
-    assert_eq!(lines.next(), Some("format 4"));
+    assert_eq!(lines.next(), Some("format 5"));
     assert!(lines.next().unwrap().starts_with("story "));
     // Values are named by their fields' keys; options by their labels; a
     // field held as a value by its kind and key; each way by its side.
@@ -286,9 +286,9 @@ fn text_edited_by_hand_reads_back_or_is_refused_with_its_line() {
     );
     assert!(!folder.file("typo.storypnt").exists(), "nothing is left behind");
     assert!(
-        refused(text.replacen("format 4", "format 9", 1), "newer.storypnt").contains("written by a newer storypnt")
+        refused(text.replacen("format 5", "format 9", 1), "newer.storypnt").contains("written by a newer storypnt")
     );
-    assert!(refused(text.replacen("format 4", "", 1), "none.storypnt").contains("does not begin with its format"));
+    assert!(refused(text.replacen("format 5", "", 1), "none.storypnt").contains("does not begin with its format"));
     assert!(refused(format!("{text}\nmystery 12\n"), "odd.storypnt").contains("a story holds nothing called mystery"));
     // An object of a kind the text does not hold is refused whole.
     let kind_line = text.lines().find(|line| line.starts_with("kind ")).unwrap().to_string();
@@ -358,4 +358,45 @@ fn an_option_whose_label_another_shares_is_written_by_its_id() {
         .unwrap();
     let sql = "SELECT * FROM value ORDER BY object_id, field_id, side";
     assert_eq!(rows(&folder.file("again.storypnt"), sql), rows(&path, sql));
+}
+
+/// Text written out in the format before this one loads, and gains what
+/// that format lacked: a character's alive field. (D-040)
+#[test]
+fn text_of_the_format_before_loads_and_gains_what_it_lacked() {
+    let folder = Folder::new();
+    let story = varied_story(&folder.file("tides.storypnt"));
+    let text = story.dump().unwrap();
+    story.close().unwrap();
+    // The field's record, its options' and each character's value in it
+    // are taken out, as the storypnt before wrote none of them.
+    let text = text.replace("\r\n", "\n").replacen("format 5", "format 4", 1);
+    let records: Vec<&str> = text.split("\n\n").collect();
+    let field = records
+        .iter()
+        .find(|record| record.starts_with("field ") && record.contains("\n  key: alive\n"))
+        .and_then(|record| record.lines().next())
+        .and_then(|line| line.strip_prefix("field "))
+        .unwrap()
+        .to_string();
+    let older: String = records
+        .iter()
+        .filter(|record| {
+            !record.starts_with(&format!("field {field}")) && !record.contains(&format!("field_id: {field}"))
+        })
+        .map(|record| {
+            record
+                .lines()
+                .filter(|line| !line.starts_with("  alive:"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let path = folder.file("older.storypnt");
+    let mut loaded = Story::load(&older, &path).unwrap();
+    let world = loaded.world().unwrap();
+    let kind = world.kind_by_key("character").unwrap();
+    assert!(world.field_by_key(&kind.id, "alive").is_some());
+    loaded.close().unwrap();
 }

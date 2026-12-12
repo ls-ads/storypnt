@@ -846,3 +846,45 @@ fn markdown_marks_storypnt_does_not_read_are_found() {
     assert!(stray[1].starts_with("a heading (#) in the prose"), "{stray:#?}");
     assert!(stray[1].contains("First: \"## The Haul\""), "{stray:#?}");
 }
+
+/// A character an event kills is dead from the next event on: one an
+/// event has with it after that, or who speaks in a scene told after it,
+/// is a finding. At the event of the death they are there. (CHECK-011,
+/// D-040)
+#[test]
+fn a_character_dead_by_an_event_is_found_where_the_story_still_has_them() {
+    let mut book = Book::new();
+    let ada = book.add("character", "Ada Vale");
+    book.set(&ada, "over_time", "dynamic");
+    let cora = book.add("character", "Cora");
+    let fall = book.event("Ada falls from the quay", &[("who", "Ada Vale")]);
+    let funeral = book.event("The funeral", &[("who", "Cora")]);
+    let wake = book.event("The wake", &[("who", "Ada Vale, Cora")]);
+    let impact = book
+        .story
+        .add_joined("impact", &[("event", &fall), ("target", &ada)])
+        .unwrap();
+    let alive = book.field(&ada, "alive");
+    let on = book.field(&impact, "field");
+    book.story
+        .set_value(&impact, &on, Side::Both, Some(Value::Text(alive.0.clone())))
+        .unwrap();
+    book.set(&impact, "change", "no");
+
+    let dead = found(&mut book, Check::Dead);
+    assert_eq!(
+        dead,
+        vec!["\"Ada Vale\" is in the event \"The wake\", but has died before it.".to_string()]
+    );
+
+    // Speaking in a scene told after the death.
+    book.scene(
+        "At the grave",
+        &[("tells", "The funeral")],
+        Some("“Cora,” Ada Vale said. The rain came on."),
+    );
+    let spoke = found(&mut book, Check::DeadSpeaks);
+    assert_eq!(spoke.len(), 1, "{spoke:?}");
+    assert!(spoke[0].starts_with("Ada Vale speaks here"), "{spoke:?}");
+    let _ = (cora, funeral, wake);
+}

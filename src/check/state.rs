@@ -34,7 +34,33 @@ pub fn state(book: &Book) -> Vec<Finding> {
     techniques(book, &told, &time, &mut found);
     seeing(book, &telling, &mut found);
     arcs(book, &mut found);
+    dead(book, &telling, &mut found);
     found
+}
+
+/// A character an event has with it, in its `who`, who is dead before it
+/// begins. (CHECK-011, D-040)
+fn dead(book: &Book, telling: &[Id], found: &mut Vec<Finding>) {
+    let world = book.world();
+    let lives = super::alive::Lives::new(world, telling);
+    for event in telling {
+        for character in world.references(event, "who") {
+            if !lives.dead_at(&character, event) {
+                continue;
+            }
+            found.push(Finding {
+                check: Check::Dead,
+                scene: scene_of(book, event),
+                place: None,
+                about: vec![event.clone(), character.clone()],
+                text: format!(
+                    "{} is in the event {}, but has died before it.",
+                    quoted(world, &character),
+                    quoted(world, event)
+                ),
+            });
+        }
+    }
 }
 
 /// The scene an event is told in, by its place in reading order.

@@ -9,6 +9,7 @@
 //! findings in the same order, so the tests can pin them down (ENG-011).
 
 mod accents;
+mod alive;
 mod draft;
 mod markup;
 mod measure;
@@ -61,6 +62,8 @@ pub enum Check {
     Seeing,
     /// An arc that does not end on the page.
     Arc,
+    /// A character in an event's `who` who is dead by then. (CHECK-011)
+    Dead,
     /// A name found nowhere in the story. (CHECK-001)
     Name,
     /// A draft's length against its target.
@@ -81,6 +84,8 @@ pub enum Check {
     Viewpoint,
     /// A character who speaks in a scene whose events do not have them.
     Speaker,
+    /// A character who speaks in a scene though dead by then. (CHECK-011)
+    DeadSpeaks,
     /// A phrase that comes again and again in one scene.
     Repeated,
     /// A mark the prose may not carry, such as Markdown's bold or a
@@ -104,6 +109,7 @@ impl Check {
             Check::Withheld => "irony kept from the reader",
             Check::Seeing => "changed while away",
             Check::Arc => "arc with no ending",
+            Check::Dead => "dead but there",
             Check::Name => "name not in the story",
             Check::Length => "length",
             Check::Sentences => "sentences",
@@ -114,6 +120,7 @@ impl Check {
             Check::Person => "person",
             Check::Viewpoint => "point of view",
             Check::Speaker => "speaker not in the scene",
+            Check::DeadSpeaks => "dead but speaks",
             Check::Repeated => "repeated phrase",
             Check::Markup => "stray mark",
             Check::Read => "read by a model",

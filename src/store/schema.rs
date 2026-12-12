@@ -1,4 +1,4 @@
-//! The tables of a story file, format 4.
+//! The tables of a story file, format 5.
 //!
 //! The format is meant to be read by other programs too, so it is kept plain:
 //! every table is `STRICT`, which makes SQLite turn away a value of the wrong
@@ -9,7 +9,7 @@
 /// The number stored in the file's `user_version`. It rises whenever what
 /// a story file holds changes, its tables or its built-in kinds, and a file
 /// with a higher number is refused. (FILE-003)
-pub const FORMAT: i32 = 4;
+pub const FORMAT: i32 = 5;
 
 /// Stored in the file's `application_id`, so a story can be told from any
 /// other SQLite database: the four letters `spnt`.

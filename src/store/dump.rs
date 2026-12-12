@@ -3,7 +3,7 @@
 //! of the text are `crate::dump`; this is what goes in them.
 //!
 //! What a dump holds, in this order:
-//! - `format 4`, the story file's format, and `story ID`: the story's
+//! - `format 5`, the story file's format, and `story ID`: the story's
 //!   own id, which every copy of it keeps (FILE-002), so the story read
 //!   back is the same story;
 //! - every object, the deleted ones too, kind by kind under the kind's
@@ -444,7 +444,7 @@ impl Store {
         let Some((first, rest)) = records.split_first() else {
             return Err("there is nothing in it".to_string());
         };
-        check_format(first)?;
+        let older = check_format(first)?;
         let mut story = None;
         let (mut definitions, mut objects, mut versions) = (Vec::new(), Vec::new(), Vec::new());
         for record in rest {
@@ -480,6 +480,11 @@ impl Store {
         }
         for record in versions {
             self.load_row("version", record)?;
+        }
+        // A story written out by the storypnt before gets what this one
+        // seeds, as an upgrade would give it.
+        if older {
+            self.seed_built_in("")?;
         }
         self.check_references()
     }
@@ -727,19 +732,23 @@ fn write_row(out: &mut Writer, table: &str, row: &Row, columns: &[Column]) -> Re
 }
 
 /// The first record says which format the text is in.
-fn check_format(first: &Record) -> Result<(), String> {
+/// Whether the text can be loaded, and if so whether it is of the format
+/// before this one, which needs only what the seed adds.
+fn check_format(first: &Record) -> Result<bool, String> {
     let format = match first.words.as_slice() {
         [word, number] if word == "format" => number.parse::<i32>().ok(),
         _ => None,
     };
     match format {
-        Some(format) if format == FORMAT => Ok(()),
+        Some(format) if format == FORMAT => Ok(false),
+        Some(format) if format == FORMAT - 1 => Ok(true),
         Some(format) if format > FORMAT => Err(format!(
             "it was written by a newer storypnt (story format {format}; this one reads {FORMAT}). \
              Update storypnt to load it."
         )),
         Some(format) => Err(format!(
-            "it is in story format {format}, and this storypnt reads only format {FORMAT}"
+            "it is in story format {format}, and this storypnt reads only formats {} and {FORMAT}",
+            FORMAT - 1
         )),
         None => Err("it is not a story written out by storypnt dump: it does not begin with its format".to_string()),
     }

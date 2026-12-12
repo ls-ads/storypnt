@@ -138,14 +138,18 @@ fn a_sheet_lists_every_field_of_the_kind_and_starts_unset() {
     assert!(sheet.rows.iter().any(|row| matches!(row.field.shape, Shape::Dial(_))));
     assert!(sheet.rows.iter().any(|row| matches!(row.field.shape, Shape::Choice(_))));
     // Only the name has been said so far, and that a character starts
-    // static: no event changes one until the author says so. (D-030)
+    // static: no event changes one until the author says so (D-030),
     let set: Vec<(&str, &str)> = sheet
         .rows
         .iter()
         .filter(|row| row.value.is_some())
         .map(|row| (row.field.key.as_str(), row.shown.as_str()))
         .collect();
-    assert_eq!(set, [("name", "Mira Castellan"), ("over_time", "static")]);
+    // and is alive. (D-040)
+    assert_eq!(
+        set,
+        [("name", "Mira Castellan"), ("over_time", "static"), ("alive", "yes")]
+    );
 }
 
 #[test]
@@ -497,7 +501,7 @@ fn the_file_says_what_it_is_and_which_format() {
     // The four letters `spnt`.
     assert_eq!(count(&conn, "PRAGMA application_id"), 0x7370_6E74);
     assert_eq!(count(&conn, "PRAGMA user_version"), i64::from(FORMAT));
-    assert_eq!(FORMAT, 4);
+    assert_eq!(FORMAT, 5);
 }
 
 #[test]

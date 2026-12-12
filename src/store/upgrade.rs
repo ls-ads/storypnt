@@ -91,7 +91,10 @@ impl Store {
             if format <= 2 {
                 store.up_from_format_2(title)?;
             }
-            store.up_from_format_3(title)?;
+            if format <= 3 {
+                store.up_from_format_3(title)?;
+            }
+            store.up_from_format_4(title)?;
             let broken = store.list("PRAGMA foreign_key_check", [], |row| row.get::<_, String>(0))?;
             if !broken.is_empty() {
                 return Err(format!(
@@ -179,6 +182,13 @@ impl Store {
     /// every book it exports (OUT-005). Nothing is changed but what the
     /// seed adds: the kind, and its one object.
     fn up_from_format_3(&self, title: &str) -> Result<(), String> {
+        self.seed_built_in(title)
+    }
+
+    /// Format 4 to 5: a character has the built-in `alive` field (D-040).
+    /// Nothing is changed but what the seed adds; a character with no
+    /// value in it is alive.
+    fn up_from_format_4(&self, title: &str) -> Result<(), String> {
         self.seed_built_in(title)
     }
 

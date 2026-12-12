@@ -71,7 +71,7 @@ fn a_format_1_story_is_upgraded_with_its_old_self_kept_and_nothing_lost() {
     let mut story = Story::open(&path).unwrap();
     assert_eq!(
         story.take_notice().as_deref(),
-        Some("upgraded to story format 4; the file as it was is kept as carried.format-1.storypnt")
+        Some("upgraded to story format 5; the file as it was is kept as carried.format-1.storypnt")
     );
     // Said once.
     assert_eq!(story.take_notice(), None);
@@ -113,7 +113,7 @@ fn a_format_1_story_is_upgraded_with_its_old_self_kept_and_nothing_lost() {
     // The copy is the story as it was, still format 1; the story is format 4
     // and opens again without another upgrade.
     assert_eq!(format_of(&folder.file("carried.format-1.storypnt")), 1);
-    assert_eq!(format_of(&path), 4);
+    assert_eq!(format_of(&path), 5);
     let mut again = Story::open(&path).unwrap();
     assert_eq!(again.take_notice(), None);
     again.close().unwrap();
@@ -128,7 +128,7 @@ fn a_format_2_story_is_upgraded_with_its_old_self_kept_and_nothing_lost() {
     let mut story = Story::open(&path).unwrap();
     assert_eq!(
         story.take_notice().as_deref(),
-        Some("upgraded to story format 4; the file as it was is kept as carried.format-2.storypnt")
+        Some("upgraded to story format 5; the file as it was is kept as carried.format-2.storypnt")
     );
 
     // What format 3 added: a scene can say which model writes it, and a
@@ -165,7 +165,7 @@ fn a_format_2_story_is_upgraded_with_its_old_self_kept_and_nothing_lost() {
     story.close().unwrap();
     assert_eq!(folder.names(), ["carried.format-2.storypnt", "carried.storypnt"]);
     assert_eq!(format_of(&folder.file("carried.format-2.storypnt")), 2);
-    assert_eq!(format_of(&path), 4);
+    assert_eq!(format_of(&path), 5);
 }
 
 #[test]
@@ -176,7 +176,7 @@ fn a_format_3_story_is_upgraded_with_its_old_self_kept_and_nothing_lost() {
     let mut story = Story::open(&path).unwrap();
     assert_eq!(
         story.take_notice().as_deref(),
-        Some("upgraded to story format 4; the file as it was is kept as carried.format-3.storypnt")
+        Some("upgraded to story format 5; the file as it was is kept as carried.format-3.storypnt")
     );
     has_its_publishing_sheet(&mut story);
     holds_what_format_3_made(&mut story);
@@ -184,7 +184,7 @@ fn a_format_3_story_is_upgraded_with_its_old_self_kept_and_nothing_lost() {
     story.close().unwrap();
     assert_eq!(folder.names(), ["carried.format-3.storypnt", "carried.storypnt"]);
     assert_eq!(format_of(&folder.file("carried.format-3.storypnt")), 3);
-    assert_eq!(format_of(&path), 4);
+    assert_eq!(format_of(&path), 5);
 }
 
 /// The sheet format 4 adds, with nothing set on it but what a new one
@@ -206,7 +206,11 @@ fn a_story_made_on_another_machine_opens_here_with_nothing_lost() {
     let path = folder.file("carried.storypnt");
     std::fs::copy(FORMAT_4, &path).unwrap();
     let mut story = Story::open(&path).unwrap();
-    assert_eq!(story.take_notice(), None);
+    // Format 4 gains only the character's alive field. (D-040)
+    assert_eq!(
+        story.take_notice().as_deref(),
+        Some("upgraded to story format 5; the file as it was is kept as carried.format-4.storypnt")
+    );
 
     // The book's publishing details.
     let world = story.world().unwrap();
@@ -220,7 +224,7 @@ fn a_story_made_on_another_machine_opens_here_with_nothing_lost() {
     holds_what_format_3_made(&mut story);
     holds_what_the_fixture_made(&mut story);
     story.close().unwrap();
-    assert_eq!(folder.names(), ["carried.storypnt"]);
+    assert_eq!(folder.names(), ["carried.format-4.storypnt", "carried.storypnt"]);
 }
 
 /// What format 3 added, as the fixtures from format 3 on hold it.

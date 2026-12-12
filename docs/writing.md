@@ -237,6 +237,7 @@ What the checks find in the plan:
 | irony kept from the reader | For dramatic irony the reader must know a fact where the irony starts, and the book has not told them. |
 | changed while away | An event changes how one character sees another while the first is absent from it. |
 | arc with no ending | The book tells an arc in fewer than two events, so it never both starts and ends on the page. |
+| dead but there | An event has a character in its `who` whom an earlier event, in story time, left with `alive` at no. The event of the death itself is not one: they are there for it. A static character is never changed by an event, so one who dies must be dynamic. |
 
 What the checks find in a draft:
 
@@ -251,6 +252,7 @@ What the checks find in a draft:
 | person | "I" in narration more than four times in a book told in the third person; or, in 200 words of narration or more, "I" once or never in a book told in the first person, or "you" in one told in the second. |
 | point of view | The scene is seen through a character's eyes and never names them. |
 | speaker not in the scene | Someone speaks who is in none of the events the scene tells. |
+| dead but speaks | Someone speaks who is dead when the scene begins. |
 | repeated phrase | A phrase of four words that comes three times or more in the scene. |
 | stray mark | A mark the prose may not carry, which the book would print as it is: bold (`**`) or underscores (`__`), a heading line starting with `#`, or backticks. A scene's own marks are `*words*` for emphasis, `***` alone on a line for a break, `>` for a quoted block and `|` for verse. |
 

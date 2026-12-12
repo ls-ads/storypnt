@@ -448,6 +448,10 @@ This project follows [Semantic Versioning](https://semver.org/).
   `--offset` (`offset`) to start a read at a paragraph, or a chapter's
   scene. A task in caller mode is refused for a scene that only one of the
   author's models may take, and that scene is refused in a batch.
+- A character has an `alive` field, yes until an impact makes it no. The
+  checks flag a dead character still in an event, or speaking in a scene
+  told after the death. Stories move to format 5 as they open; dump text
+  of format 4 still loads.
 - `--json` works on every command but the terminal view and `mcp`:
   `new`, `load`, `dump`, `export` and `import` say what they made, `plan`
   gives its steps and cost, `run` how it ended, and `config` its models.

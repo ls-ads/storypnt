@@ -69,18 +69,18 @@ The file's `user_version` is its story format, and storypnt reads every
 format up to its own.
 
 **A newer format** is refused, and the file is left exactly as it is:
-"mybook.storypnt was made by a newer storypnt (story format 5; this one
-reads up to 4). Update storypnt to open it."
+"mybook.storypnt was made by a newer storypnt (story format 6; this one
+reads up to 5). Update storypnt to open it."
 
 **An older format** is upgraded as the story opens:
 
 1. storypnt keeps a copy of the file as it was, beside it and named for its
    format: `mybook.format-3.storypnt`, or `mybook.format-3-2.storypnt` and
    so on if that name is taken.
-2. It brings the story up to format 4 in one transaction, through every
+2. It brings the story up to format 5 in one transaction, through every
    format between, and adds any built-in kind or field the story lacks. The
    upgrade finishes, or the file is left as it was and the copy is removed.
-3. It tells you where the copy is: "upgraded to story format 4; the file as
+3. It tells you where the copy is: "upgraded to story format 5; the file as
    it was is kept as mybook.format-3.storypnt".
 
 An older storypnt cannot open the upgraded story, but it can open the copy.
@@ -96,6 +96,7 @@ every change the moment it is made.
 | 2 | The history as a tree, in `change` and `edit`; values held each way; an object for the story itself; the other field types; fields held static, in `held`; and the tables for prose versions, state versions, drafts, proposals and runs. |
 | 3 | A step of a run can end `stopped`, and a scene can name the model that writes it, in its `model` field. |
 | 4 | No table changed. The built-in `publishing` kind arrived, with its one object. |
+| 5 | No table changed. A character has the built-in `alive` field, yes or no, which an impact changes like any other. A character with no value in it is alive. Text that `storypnt dump` wrote in format 4 still loads, and gains the field. |
 
 ## How a story is kept
 
@@ -149,6 +150,10 @@ A dial's settings are described in words, a stretch at a time, in `band`:
 `each_way`, such as a relationship's trust, is held twice: side `ab` runs
 from the relationship's first character, its `a`, to its second, its `b`,
 and side `ba` the other way. Every other value has an empty side.
+
+A character's `alive` is yes until an impact on an event makes it no: from
+the next event on, in story time, they are dead, and the checks flag them
+where the story still has them.
 
 A character's or a relationship's `over_time` says whether it is static or
 dynamic, and events change only a dynamic one; a row of `held` keeps one field

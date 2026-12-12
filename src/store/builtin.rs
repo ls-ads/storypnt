@@ -491,6 +491,17 @@ pub const KINDS: &[KindSeed] = &[
                     (9, 10, "jokes about everything"),
                 ],
             ),
+            // Whether they live, as an event's impact leaves it: the checks
+            // flag a character who is dead and yet in a scene. (D-040)
+            starting(
+                seed(
+                    "alive",
+                    "alive",
+                    "yes; an impact on the event of their death makes it no",
+                    ShapeSeed::Choice(&["yes", "no"]),
+                ),
+                0,
+            ),
         ],
         lengths: false,
         levels: true,

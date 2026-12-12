@@ -142,8 +142,29 @@ pub fn check(book: &Book, at: usize, text: &str) -> Vec<Finding> {
         .flat_map(|event| world.references(event, "who"))
         .chain(pov)
         .collect();
+    // Who speaks though dead when the scene begins. (CHECK-011)
+    let lives = super::alive::Lives::new(world, &crate::plot::telling(world));
+    let spoken = speakers(&cast(world), &pieces);
+    let mut speaking: Vec<Id> = Vec::new();
+    for (speaker, _) in &spoken {
+        if !speaking.contains(speaker) {
+            speaking.push(speaker.clone());
+        }
+    }
+    for dead in lives.dead_among(&speaking, &slot.events) {
+        let around = spoken
+            .iter()
+            .find(|(speaker, _)| *speaker == dead)
+            .map(|(_, around)| around.clone())
+            .unwrap_or_default();
+        let said = format!(
+            "{} speaks here, \"…{around}…\", but has died before the scene.",
+            world.name(&dead)
+        );
+        found.push(finding(Check::DeadSpeaks, vec![dead], said, Some(around)));
+    }
     if !present.is_empty() {
-        for (speaker, around) in speakers(&cast(world), &pieces) {
+        for (speaker, around) in spoken {
             if present.contains(&speaker) {
                 continue;
             }
