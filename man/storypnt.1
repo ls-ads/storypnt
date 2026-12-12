@@ -117,6 +117,39 @@ command such as a password manager's, every time it calls the model.
 .BI storypnt " story"
 Open the story in the terminal view.
 .TP
+.BI "storypnt view" " story"
+Open the story in the terminal view, as
+.B storypnt
+.I story
+does.
+.TP
+.BI "storypnt status" " story"
+The story at a glance, from the file alone: scenes written and stale,
+what waits in Review, and runs by how they stand.
+.TP
+.BI "storypnt settings show" " story"
+The story's own settings: title, logline, genre, tense and the rest.
+.TP
+.BI "storypnt settings set" " story key value"
+Set one of them; an empty
+.I value
+clears it.
+.TP
+.BI "storypnt install" " target story " \fR[\fB\-\-allow\fR \fIpowers\fR] [\fB\-\-run\fR]
+Print how to register
+.B storypnt mcp
+for the story with
+.B mcp\-claude\-code
+or
+.BR mcp\-opencode .
+.B \-\-allow
+.I content,direct,spend
+adds the flags and the
+.B storypnt config set
+line each power needs;
+.B \-\-run
+registers it.
+.TP
 .BI "storypnt new" " story"
 Make a new, empty story file, adding the
 .I .storypnt

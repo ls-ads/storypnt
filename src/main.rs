@@ -39,6 +39,7 @@ fn main() -> ExitCode {
         Command::Config(args) => configure(&args),
         Command::Run(request) => run_story(&request),
         Command::Plan(request) => storypnt::run_cli::plan(&request, &mut std::io::stdout()),
+        Command::Standard(standard, json) => standard_command(standard, json),
         Command::HelpFor(command) => {
             println!("{}", cli::help_for(&command));
             Ok(())
@@ -63,6 +64,50 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// The family's standard commands: what each says, in words or, with
+/// `--json`, as one object. (CLI-016)
+fn standard_command(standard: cli::Standard, json: bool) -> Result<(), String> {
+    use storypnt::status_cli::Told;
+    let told = match standard {
+        cli::Standard::View(path) => return open_story(&path),
+        cli::Standard::Status(path) => storypnt::status_cli::status(&path)?,
+        cli::Standard::Settings { story, set: None } => storypnt::status_cli::settings_show(&story)?,
+        cli::Standard::Settings {
+            story,
+            set: Some((key, value)),
+        } => storypnt::status_cli::settings_set(&story, &key, &value)?,
+        cli::Standard::Install {
+            target,
+            story,
+            allow,
+            run,
+        } => {
+            let snippet = storypnt::install::snippet(&target, &story, &allow)?;
+            match run {
+                true => {
+                    let folder = std::env::current_dir().map_err(|error| format!("cannot tell the folder: {error}"))?;
+                    let done = storypnt::install::run(&snippet, &folder)?;
+                    let text = format!(
+                        "registered {} with {}",
+                        done["registered"].as_str().unwrap_or_default(),
+                        done["target"].as_str().unwrap_or_default()
+                    );
+                    Told { text, json: done }
+                }
+                false => Told {
+                    text: storypnt::install::as_text(&snippet).trim_end().to_string(),
+                    json: snippet,
+                },
+            }
+        }
+    };
+    match json {
+        true => println!("{}", told.json),
+        false => println!("{}", told.text),
+    }
+    Ok(())
 }
 
 /// `storypnt config`: questions are asked only of a person at a terminal.

@@ -12,6 +12,10 @@
 //!   `providers.ini`, and `storypnt config`, which looks after them.
 //! - `run_cli` — `storypnt run` and `storypnt plan`: a model run with no
 //!   terminal view, and the plan for one.
+//! - `status_cli` — `storypnt status` and `storypnt settings`: the story
+//!   at a glance from local state, and its own settings.
+//! - `install` — `storypnt install`: how to register `storypnt mcp` with
+//!   an agent harness.
 //! - `tui` — the terminal view. A face: it shows a story and turns keys into
 //!   calls on `tools`. It never touches the story file itself.
 //! - `mcp` — `storypnt mcp`, the face an agent the author runs talks to. It
@@ -98,6 +102,7 @@ pub mod folders;
 pub mod harness;
 pub mod history;
 pub mod inflate;
+pub mod install;
 pub mod language;
 pub mod manuscript;
 pub mod mcp;
@@ -110,6 +115,7 @@ pub mod prose;
 pub mod provider;
 pub mod run_cli;
 pub mod shape;
+pub mod status_cli;
 pub mod store;
 pub mod targets;
 pub mod tool_cli;

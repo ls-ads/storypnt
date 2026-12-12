@@ -870,3 +870,49 @@ fn an_old_command_name_is_refused_naming_the_new() {
         assert_eq!(text(&output.stderr), format!("storypnt: {now}\n"), "{old:?}");
     }
 }
+
+/// The family's standard commands: `status` and `settings` read the story
+/// file alone, `--json` gives one object, and `install` prints the
+/// registration and the allowance its powers need, registering nothing
+/// without `--run`. (CLI-016)
+#[test]
+fn the_standard_commands_status_settings_and_install_answer() {
+    let folder = Folder::new();
+    let story = folder.path().join("tides.storypnt");
+    let story = story.to_str().unwrap();
+    assert!(storypnt(&["new", story]).status.success());
+
+    let status = storypnt(&["status", story]);
+    assert!(status.status.success());
+    let said = text(&status.stdout);
+    assert!(said.contains("0 waiting in Review."), "{said}");
+    assert!(said.contains("Runs: no runs."), "{said}");
+    let json: serde_json::Value = serde_json::from_slice(&storypnt(&["--json", "status", story]).stdout).unwrap();
+    assert_eq!(json["waiting"], 0);
+    assert!(json.get("runs").is_none(), "nothing empty is sent");
+
+    let set = storypnt(&["settings", "set", story, "genre", "sea fantasy"]);
+    assert!(set.status.success(), "{}", text(&set.stderr));
+    let shown = text(&storypnt(&["settings", "show", story]).stdout);
+    assert!(shown.lines().any(|line| line == "genre: sea fantasy"), "{shown}");
+    assert_one_line_error(
+        &storypnt(&["settings", "set", story, "colour", "blue"]),
+        "no setting called colour",
+    );
+
+    let plain = text(&storypnt(&["install", "mcp-claude-code", story]).stdout);
+    assert!(
+        plain.contains("claude mcp add storypnt-tides -- storypnt mcp"),
+        "{plain}"
+    );
+    assert!(!plain.contains("--allow-"), "{plain}");
+    let powered: serde_json::Value = serde_json::from_slice(
+        &storypnt(&["install", "mcp-opencode", story, "--allow", "content,direct", "--json"]).stdout,
+    )
+    .unwrap();
+    let launch = &powered["register"]["config"]["mcp"]["storypnt-tides"]["command"];
+    assert_eq!(launch[3], "--allow-content");
+    assert_eq!(powered["allowance"]["command"][5], "content,direct");
+    assert!(!folder.path().join("opencode.json").exists());
+    assert_one_line_error(&storypnt(&["install", "mcp-nowhere", story]), "no install target");
+}

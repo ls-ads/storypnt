@@ -15,7 +15,15 @@ storypnt — a story-writing harness for the terminal
 
 Usage:
   storypnt STORY          open a story
+  storypnt view STORY     the same, for a story named as a command is
   storypnt new STORY      make a new, empty story file
+  storypnt status STORY   the story at a glance: scenes, Review, runs
+  storypnt settings show STORY
+  storypnt settings set STORY KEY VALUE
+                          the story's own settings: title, genre, tense...
+  storypnt install TARGET STORY [--allow POWERS] [--run]
+                          how to register storypnt mcp with mcp-claude-code
+                          or mcp-opencode; --run registers it
   storypnt export STORY [-f|--format FORMAT] [-o|--out PLACE]
         [--chapter NAME | --part NAME]
                           write the book as markdown, chapters, text, html,
@@ -210,6 +218,9 @@ pub enum Command {
     Run(Run),
     /// `plan STORY [WHAT] [flags]`: what `run` would do, and nothing sent.
     Plan(Run),
+    /// The standard commands every datapnt tool has, and whether `--json`
+    /// asked for the answer as JSON. (CLI-016)
+    Standard(Standard, bool),
     /// Anything else, or nothing at all: print the usage as an error.
     Usage,
     /// A command whose words were read but a value in them cannot be:
@@ -238,6 +249,59 @@ pub struct Run {
     pub no_check: bool,
 }
 
+/// The family's standard commands. (CLI-016; convention 4)
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Standard {
+    /// `view STORY`: open the story in the terminal view, as `storypnt
+    /// STORY` does, for a story whose name is a command's.
+    View(PathBuf),
+    /// `status STORY`: the story at a glance, from local state.
+    Status(PathBuf),
+    /// `settings show STORY`, or `settings set STORY KEY VALUE`.
+    Settings {
+        story: PathBuf,
+        set: Option<(String, String)>,
+    },
+    /// `install TARGET STORY [--allow POWERS] [--run]`.
+    Install {
+        target: String,
+        story: PathBuf,
+        allow: Vec<String>,
+        run: bool,
+    },
+}
+
+/// What follows `install`: the target and the story, then `--allow` and
+/// `--run` in any order.
+fn parse_install(args: &[OsString]) -> Option<Standard> {
+    let mut words = Vec::new();
+    let mut allow = Vec::new();
+    let mut run = false;
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        let arg = arg.to_str()?;
+        match arg {
+            "--run" => run = true,
+            "--allow" => allow = rest.next()?.to_str()?.split(',').map(str::to_string).collect(),
+            flag if flag.starts_with("--allow=") => {
+                allow = flag["--allow=".len()..].split(',').map(str::to_string).collect()
+            }
+            flag if flag.starts_with('-') => return None,
+            word => words.push(word.to_string()),
+        }
+    }
+    allow.retain(|power| !power.is_empty() && power != "none");
+    match words.as_slice() {
+        [target, story] => Some(Standard::Install {
+            target: target.clone(),
+            story: PathBuf::from(story),
+            allow,
+            run,
+        }),
+        _ => None,
+    }
+}
+
 /// Read the arguments that follow the program's name. They are taken as the
 /// operating system gives them, not as text: a file's name need not be valid
 /// Unicode, and storypnt must still be able to open it.
@@ -248,6 +312,7 @@ pub fn parse(args: &[OsString]) -> Command {
         let rest: Vec<OsString> = args.iter().filter(|arg| *arg != "--json").cloned().collect();
         return match parse(&rest) {
             Command::Tool(call) => Command::Tool(crate::tool_cli::Call { json: true, ..call }),
+            Command::Standard(standard, _) => Command::Standard(standard, true),
             _ => Command::Usage,
         };
     }
@@ -278,6 +343,34 @@ pub fn parse(args: &[OsString]) -> Command {
             parse_mcp(rest).map_or(Command::Usage, |(story, powers)| Command::Mcp { story, powers })
         }
         [word] if word == "tools" => Command::Tools,
+        [word, story] if word == "view" && !is_flag(story) => {
+            Command::Standard(Standard::View(PathBuf::from(story)), false)
+        }
+        [word, story] if word == "status" && !is_flag(story) => {
+            Command::Standard(Standard::Status(PathBuf::from(story)), false)
+        }
+        [word, how, story] if word == "settings" && how == "show" && !is_flag(story) => Command::Standard(
+            Standard::Settings {
+                story: PathBuf::from(story),
+                set: None,
+            },
+            false,
+        ),
+        [word, how, story, key, value] if word == "settings" && how == "set" && !is_flag(story) => {
+            match (key.to_str(), value.to_str()) {
+                (Some(key), Some(value)) => Command::Standard(
+                    Standard::Settings {
+                        story: PathBuf::from(story),
+                        set: Some((key.to_string(), value.to_string())),
+                    },
+                    false,
+                ),
+                _ => Command::Usage,
+            }
+        }
+        [word, rest @ ..] if word == "install" => {
+            parse_install(rest).map_or(Command::Usage, |install| Command::Standard(install, false))
+        }
         [group, what, rest @ ..] if is_group_command(group, what) => {
             let command = format!("{} {}", group.to_string_lossy(), what.to_string_lossy());
             crate::tool_cli::parse(&command, rest).map_or(Command::Usage, Command::Tool)
@@ -364,8 +457,8 @@ fn is_group_command(group: &OsStr, what: &OsStr) -> bool {
 /// `./new`, as the usage says.
 fn is_command(arg: &OsStr) -> bool {
     [
-        "new", "mcp", "proposal", "version", "review", "propose", "read", "versions", "task", "scene", "tools",
-        "import", "export", "dump", "load", "config", "run", "plan",
+        "new", "mcp", "view", "status", "settings", "install", "proposal", "version", "review", "propose", "read",
+        "versions", "task", "scene", "tools", "import", "export", "dump", "load", "config", "run", "plan",
     ]
     .iter()
     .any(|word| arg == *word)

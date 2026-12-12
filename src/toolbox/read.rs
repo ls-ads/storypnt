@@ -191,7 +191,7 @@ pub fn object(world: &World, id: &Id, at: Option<&Id>) -> String {
 
 /// A value as words: a dial with the words for its setting, and long text
 /// cut short.
-fn value_words(field: &Field, value: &Value, shown: &str) -> String {
+pub(crate) fn value_words(field: &Field, value: &Value, shown: &str) -> String {
     let words = match (&field.shape, value) {
         (Shape::Dial(dial), Value::Number(n)) if !dial.words(*n).is_empty() => format!("{n} ({})", dial.words(*n)),
         _ => shown.to_string(),

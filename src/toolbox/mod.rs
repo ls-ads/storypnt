@@ -469,6 +469,7 @@ pub fn is_task(name: &str) -> bool {
     tasks::is_task(name)
 }
 
+pub(crate) use read::value_words;
 pub use tasks::batch_page;
 
 /// The thing a name or id stands for in the story, as the tools find it.

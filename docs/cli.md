@@ -10,7 +10,12 @@ the terminal view are in [keys.md](keys.md).
 
 ```sh
 storypnt STORY
+storypnt view STORY
 storypnt new STORY
+storypnt status STORY
+storypnt settings show STORY
+storypnt settings set STORY KEY VALUE
+storypnt install TARGET STORY [--allow POWERS] [--run]
 storypnt check STORY [--scene SCENE]
 storypnt authorship STORY [--scene SCENE]
 storypnt export STORY [--format FORMAT] [--out PLACE] [--chapter NAME | --part NAME]
@@ -80,7 +85,12 @@ calls the model.
 | Command | What it does |
 |---|---|
 | `storypnt` STORY | Open the story in the terminal view. |
+| `storypnt view` STORY | Open the story in the terminal view, as `storypnt` STORY does. |
 | `storypnt new` STORY | Make a new, empty story file. |
+| `storypnt status` STORY | The story at a glance, from the file alone: scenes written and stale, what waits in Review, and runs by how they stand. |
+| `storypnt settings show` STORY | The story's own settings: title, logline, genre, tense and the rest. |
+| `storypnt settings set` STORY KEY VALUE | Set one of them, as `settings show` names it; an empty VALUE clears it. |
+| `storypnt install` TARGET STORY | Print how to register `storypnt mcp` for the story with `mcp-claude-code` or `mcp-opencode`. `--allow` POWERS (`content,direct,spend`) adds the flags and the `storypnt config set` line each power needs; `--run` registers it. |
 | `storypnt check` STORY | Check the plan and the drafts against the story, and print what it finds. |
 | `storypnt authorship` STORY | Print who wrote the book, or one scene: you, a model or an agent. |
 | `storypnt tools` | List the commands that are an agent's tools too, from `outline` to `task submit`. |
@@ -113,7 +123,8 @@ elsewhere, storypnt stops and says "showing a story needs a terminal, and
 this is not one".
 
 A story file whose name is a command word, such as `new` or `export`, or
-starts with a dash, is opened with its folder in front: `storypnt ./new`.
+starts with a dash, is opened with its folder in front, `storypnt ./new`,
+or with `storypnt view new`.
 
 ## storypnt new
 
