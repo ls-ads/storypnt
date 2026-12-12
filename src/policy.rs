@@ -370,6 +370,8 @@ impl Trust {
 /// An agent at work on one story.
 pub struct Agent {
     story: Story,
+    /// Where the story is, for a run a task starts, which opens it anew.
+    path: std::path::PathBuf,
     name: String,
     key: StoryKey,
     trust: Trust,
@@ -392,6 +394,7 @@ impl Agent {
         );
         Ok(Agent {
             story,
+            path: path.to_path_buf(),
             name,
             key,
             trust,
@@ -615,6 +618,30 @@ impl Agent {
     pub fn save_submitted_prose(&mut self, model: &str, target: &Id, text: &str) -> Result<Option<SavedProse>, String> {
         let who = self.submitted_by(model);
         self.story.save_agent_prose(&who, target, text)
+    }
+
+    /// The run a task on one of the author's profiles would be. (13.4)
+    pub fn plan_task(
+        &mut self,
+        task: crate::harness::tasks::Task,
+        target: Option<&Id>,
+        models: &[crate::config::Configured],
+        model: &str,
+    ) -> Result<crate::harness::Plan, String> {
+        crate::harness::tasks::plan_task(&mut self.story, task, target, models, model)
+    }
+
+    /// Start a task's planned run and work it through to its end, as this
+    /// agent. Gives back how it ended and its steps.
+    pub fn run_task(
+        &mut self,
+        plan: &crate::harness::Plan,
+        models: &[crate::config::Configured],
+    ) -> Result<(crate::harness::tasks::Ran, Vec<crate::store::StepRow>), String> {
+        let run = crate::harness::start(&mut self.story, plan)?;
+        let ran = crate::harness::tasks::work_task(&self.path, run, models)?;
+        let steps = self.story.run_steps(run)?;
+        Ok((ran, steps))
     }
 
     /// Keep what the agent's model read in a scene's prose, beside the

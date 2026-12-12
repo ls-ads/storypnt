@@ -11,9 +11,15 @@
 
 use serde_json::{Value as Json, json};
 
-use super::{premise, reading};
+use std::path::Path;
+
+use super::{Action, Plan, Report, Scope, premise, reading};
 use crate::compile::Brief;
+use crate::config::Configured;
+use crate::model::Id;
 use crate::policy::Asked;
+use crate::provider::{self, Stop};
+use crate::tools::Story;
 use crate::world::World;
 pub use reading::{Reading, reported};
 
@@ -168,6 +174,83 @@ pub fn prepare_story(world: &World) -> Result<Prepared, String> {
         prompt: ask.stable,
         context: ask.varying,
     })
+}
+
+/// The run a task on one of the author's profiles is: the run `storypnt
+/// run` would plan for the scene, or for the premise, with only the
+/// task's own steps left in. A scene whose content level sends it to
+/// another profile is refused, naming that profile. (13.4, 13.12)
+pub fn plan_task(
+    story: &mut Story,
+    task: Task,
+    target: Option<&Id>,
+    models: &[Configured],
+    model: &str,
+) -> Result<Plan, String> {
+    let scope = match (task, target) {
+        (Task::WorldFromPremise, _) => Scope::Premise,
+        (_, Some(target)) => Scope::Scene(target.clone()),
+        (_, None) => return Err(format!("{} needs a scene", task.name())),
+    };
+    let mut plan = super::plan(story, scope, models, Some(model))?;
+    let wanted = |action: Action| match task {
+        Task::WorldFromPremise => action == Action::Outline,
+        Task::DraftScene => action != Action::Outline && !Action::READINGS.contains(&action),
+        Task::Extract => action == Action::Extract,
+        Task::CheckScene => action == Action::Check,
+    };
+    plan.steps.retain(|step| wanted(step.action));
+    let Some(first) = plan.steps.first() else {
+        return Err(format!("{} has nothing to do here as the story stands", task.name()));
+    };
+    if first.model != model {
+        return Err(format!(
+            "{} goes to the profile {} for its content level, and {model} may not take it",
+            first.title, first.model
+        ));
+    }
+    plan.estimate_again(story, models)?;
+    Ok(plan)
+}
+
+/// How a task's run ended: its own step's state and note, and what the
+/// run spent in tokens and millionths of a dollar.
+#[derive(Debug, Default)]
+pub struct Ran {
+    pub run: i64,
+    pub state: String,
+    pub note: String,
+    pub tokens: u64,
+    pub cost: u64,
+}
+
+/// Work a task's run through to its end, here and now.
+pub fn work_task(path: &Path, run: i64, models: &[Configured]) -> Result<Ran, String> {
+    let mut ran = Ran { run, ..Ran::default() };
+    super::work(
+        path,
+        run,
+        models,
+        &Stop::new(),
+        provider::WAIT,
+        &mut |report| match report {
+            Report::Ended { state, note, .. } => {
+                ran.state = state;
+                ran.note = note;
+            }
+            Report::Done {
+                state, tokens, cost, ..
+            } => {
+                if ran.state.is_empty() {
+                    ran.state = state;
+                }
+                ran.tokens = tokens;
+                ran.cost = cost;
+            }
+            _ => {}
+        },
+    )?;
+    Ok(ran)
 }
 
 /// The text of a draft_scene result.

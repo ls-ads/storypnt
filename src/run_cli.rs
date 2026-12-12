@@ -35,7 +35,7 @@ pub fn plan(request: &Run, out: &mut dyn std::io::Write) -> Result<(), String> {
 }
 
 /// The plan as both commands print it: what it costs, then its steps.
-fn show(plan: &Plan, models: &[Configured], out: &mut dyn std::io::Write) -> Result<(), String> {
+pub(crate) fn show(plan: &Plan, models: &[Configured], out: &mut dyn std::io::Write) -> Result<(), String> {
     for line in harness::summary(plan, models) {
         writeln!(out, "{line}").map_err(shown)?;
     }

@@ -422,8 +422,11 @@ This project follows [Semantic Versioning](https://semver.org/).
   `scene draft`, `extract` and `scene check` with `--model caller` call no
   model and give what to send one, with a revision; `task submit` takes
   the answer back while the story still holds what it was made from, and
-  keeps it as storypnt keeps its own model's work. The same tools over
-  MCP need the content power.
+  keeps it as storypnt keeps its own model's work. With `--model` NAME
+  the task goes to a model set up in `config`, after a yes as `run` asks
+  for. The same tools over MCP need the content power for `caller`, and
+  `--allow-spend --budget` for a model of the author's: the answer then
+  gives ids and counts only, unless content is granted too.
 
 ### Changed
 

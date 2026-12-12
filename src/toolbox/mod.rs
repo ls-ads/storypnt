@@ -326,6 +326,16 @@ pub fn run(agent: &mut Agent, name: &str, args: &Json) -> Option<Result<Answer, 
     Some(answer(agent, name, args))
 }
 
+/// Whether a tool is a model task. (AGENT-020)
+pub fn is_task(name: &str) -> bool {
+    tasks::is_task(name)
+}
+
+/// The thing a name or id stands for in the story, as the tools find it.
+pub fn find(world: &World, given: &str) -> Result<crate::model::Id, String> {
+    read::find(world, given)
+}
+
 /// The answer of a tool that reads nothing of the story: what the tasks
 /// are is storypnt's own words, whatever the powers. `None` for the rest.
 pub fn without_story(name: &str, args: &Json) -> Option<Result<Answer, String>> {
@@ -477,7 +487,7 @@ const ONLY_CONTENT: [&str; 2] = ["brief", "prose"];
 fn without_content(agent: &mut Agent, name: &str, args: &Json) -> Result<Answer, String> {
     // A task for the caller's model hands it the story to work from, and
     // takes back work made from it. (Convention 13.5)
-    if ONLY_CONTENT.contains(&name) || name == "submit_task" || tasks::is_task(name) {
+    if ONLY_CONTENT.contains(&name) || tasks::needs_content(name, args) {
         return Err(crate::policy::needs(name, crate::policy::Power::Content));
     }
     if name == "list" && optional(args, "query")?.is_some() {
@@ -602,13 +612,13 @@ enum Passes {
 fn passes(key: &str) -> Option<Passes> {
     Some(match key {
         "id" | "object" | "scene" | "event" | "chapter" | "part" | "proposal" | "story" | "told_in" | "about"
-        | "applied" | "rejected" => Passes::Id,
+        | "applied" | "rejected" | "scene_id" | "story_id" | "version_id" | "proposal_id" | "run_id" => Passes::Id,
         "kind" | "kinds" | "field" => Passes::Key,
         "count" | "words" | "scenes" | "chapters" | "position" | "number" | "version" | "written" | "drafted"
         | "waiting" | "set" | "current" | "final" | "kept" | "branched" | "stale" | "findings" | "readings"
-        | "impacts" | "versions" => Passes::Count,
+        | "impacts" | "versions" | "tokens" | "cost" | "offered" => Passes::Count,
         "writer" | "who" | "status" | "order" | "stale_in" | "unwritten_as" | "check" | "change" | "at"
-        | "next_cursor" => Passes::Code,
+        | "next_cursor" | "task" => Passes::Code,
         "items" | "changed" | "refused" | "fields" | "shares" | "changes" | "proposals" => Passes::Holds,
         _ => return None,
     })

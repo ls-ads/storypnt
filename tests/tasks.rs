@@ -4,12 +4,17 @@
 
 mod common;
 
+mod standin;
+
+use std::io::Write;
 use std::path::PathBuf;
+use std::process::{Command, Stdio};
 
 use common::Folder;
 use serde_json::{Value as Json, json};
+use standin::{Standin, answer};
 use storypnt::model::{Id, Side};
-use storypnt::policy::{Agent, Powers, Trust};
+use storypnt::policy::{Agent, Power, Powers, StoryKey, Trust};
 use storypnt::toolbox;
 use storypnt::tools::{AUTHOR, Story};
 
@@ -156,7 +161,7 @@ fn a_reading_and_what_the_prose_adds_are_kept_as_storypnts_own_models_would_be()
                 "result": { "changes": [{ "add": "place", "name": "The lighthouse" }] } }),
     )
     .unwrap();
-    assert_eq!(offered["changes"], 1);
+    assert_eq!(offered["offered"], 1);
     let waiting = call(&mut agent, "review_list", json!({})).unwrap();
     assert!(waiting.to_string().contains("qwen3, from claude-code"), "{waiting}");
 }
@@ -176,7 +181,7 @@ fn a_starting_state_from_the_premise_waits_in_review() {
     )
     .unwrap();
     assert_eq!(offered["status"], "recorded");
-    assert_eq!(offered["changes"], 2);
+    assert_eq!(offered["offered"], 2);
 }
 
 #[test]
@@ -204,7 +209,7 @@ fn without_the_content_power_a_task_is_refused_but_the_tasks_are_listed() {
 }
 
 #[test]
-fn a_profile_is_not_yet_sent_a_task() {
+fn without_the_spend_power_a_task_is_not_sent_to_a_profile() {
     let book = Book::new();
     let mut agent = book.agent(true);
     let refused = call(
@@ -212,5 +217,130 @@ fn a_profile_is_not_yet_sent_a_task() {
         "draft_scene",
         json!({ "scene": book.stair.as_str(), "model": "local" }),
     );
-    assert!(refused.unwrap_err().contains("model caller"));
+    assert_eq!(
+        refused.unwrap_err(),
+        "draft_scene needs --allow-spend, which the person grants when starting storypnt mcp and allows for this \
+         story with storypnt config set"
+    );
+}
+
+// ---- on a profile, against a stand-in vendor on this machine ----
+
+/// The book, with `providers.ini` holding one model on the stand-in.
+fn bench(standin: &Standin) -> Book {
+    let book = Book::new();
+    let config = book.folder.path().join("storypnt");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(
+        config.join("providers.ini"),
+        format!(
+            "[local]\napi = compatible\nmodel = llama3.3\nurl = {}/v1\n",
+            standin.url
+        ),
+    )
+    .unwrap();
+    book
+}
+
+fn storypnt(book: &Book, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_storypnt"));
+    command
+        .args(args)
+        .env("APPDATA", book.folder.path())
+        .env("XDG_CONFIG_HOME", book.folder.path())
+        .env("STORYPNT_TEST_OWN_FOLDER", book.folder.file("state"))
+        .stdin(Stdio::null());
+    for proxy in [
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "all_proxy",
+    ] {
+        command.env_remove(proxy);
+    }
+    command
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).replace("\r\n", "\n")
+}
+
+#[test]
+fn on_the_command_line_a_task_sent_to_a_model_waits_for_a_yes() {
+    let standin = Standin::start(vec![answer(&["The letter was under the step."], "stop")]);
+    let book = bench(&standin);
+    let path = book.path.to_str().unwrap();
+    let scene = book.letter.as_str();
+
+    let unasked = storypnt(&book, &["scene", "draft", path, scene, "--model", "local"])
+        .output()
+        .unwrap();
+    assert!(!unasked.status.success());
+    assert!(text(&unasked.stderr).contains("add --yes"), "{}", text(&unasked.stderr));
+    assert!(standin.requests().iter().all(|seen| seen.method != "POST"));
+
+    let done = storypnt(
+        &book,
+        &["--json", "scene", "draft", path, scene, "--model", "local", "--yes"],
+    )
+    .output()
+    .unwrap();
+    assert!(done.status.success(), "{}", text(&done.stderr));
+    let answer: Json = serde_json::from_str(text(&done.stdout).trim()).unwrap();
+    assert_eq!(answer["status"], "recorded", "{answer}");
+    assert_eq!(answer["scene_id"], scene);
+    assert!(answer["version_id"].is_string());
+    let mut story = Story::open(&book.path).unwrap();
+    let (version, prose) = story.prose(&book.letter).unwrap().unwrap();
+    assert_eq!(prose, "The letter was under the step.");
+    assert_eq!(version.writer, "model");
+}
+
+#[test]
+fn over_mcp_a_task_on_a_profile_spends_within_the_grant_and_says_only_ids_without_content() {
+    let standin = Standin::start(vec![answer(&["The letter was under the step."], "stop")]);
+    let book = bench(&standin);
+    let story = Story::open(&book.path).unwrap();
+    let key = StoryKey::of(&story, &book.path).unwrap();
+    drop(story);
+    Trust::at(book.folder.file("state")).set(&key, &[Power::Spend]).unwrap();
+
+    let requests = [
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "tester", "version": "1" } } }),
+        json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
+        json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
+            "name": "draft_scene", "arguments": { "scene": book.letter.as_str(), "model": "local" } } }),
+    ];
+    let mut child = storypnt(
+        &book,
+        &["mcp", book.path.to_str().unwrap(), "--allow-spend", "--budget", "1"],
+    )
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped())
+    .spawn()
+    .unwrap();
+    {
+        let mut input = child.stdin.take().unwrap();
+        for request in &requests {
+            writeln!(input, "{request}").unwrap();
+        }
+    }
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let reply: Json = text(&output.stdout)
+        .lines()
+        .map(|line| serde_json::from_str::<Json>(line).unwrap())
+        .find(|reply| reply["id"] == 2)
+        .unwrap();
+    assert_eq!(reply["result"]["isError"], false, "{reply}");
+    let answer: Json = serde_json::from_str(reply["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(answer["status"], "recorded", "{answer}");
+    assert!(answer["run_id"].is_number());
+    // Without the content power: ids, counts and storypnt's own words only.
+    assert_eq!(answer["note"], json!(null), "{answer}");
+    assert!(!answer.to_string().contains("under the step"), "{answer}");
 }

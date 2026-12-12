@@ -344,13 +344,15 @@ for `_`.
 | `storypnt scene check` STORY SCENE `--model caller` | Prepare a reading of a scene's prose against the records. |
 | `storypnt task submit` STORY TASK REVISION `--model` MODEL RESULT | Give back what your model made for a prepared task; RESULT as `-` reads standard input. |
 
-The task commands are the same work `storypnt run` gives storypnt's own
-model, done by yours: with `--model caller`, storypnt calls no model and
-prints what to send it, with a revision. `task submit` takes the answer
-back, only while the story still holds what it was made from, and keeps
-it as storypnt keeps its own model's: a draft as a version that never
-replaces yours, and changes in Review. Sending a task to a model you
-registered with `config` comes later; until then use `run`.
+The task commands are the work `storypnt run` gives a model, one task at
+a time. With `--model` NAME, a model you set up with `storypnt config`,
+storypnt shows what it would send, to which model and at what cost, and
+waits for your yes, as `run` does; `--yes` starts it without asking. With
+`--model caller`, storypnt calls no model: it prints what to send your
+own, with a revision, and `task submit` takes the answer back, only while
+the story still holds what it was made from. Either way the work is kept
+alike: a draft as a version that never replaces yours, changes in Review,
+a reading beside the checks' findings.
 
 With `--json`, anywhere on the line, a command prints the answer exactly
 as an agent is sent it: one JSON object on one line, and nothing else.

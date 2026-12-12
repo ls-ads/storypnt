@@ -101,15 +101,20 @@ pub fn show(args: &Json) -> Result<Answer, String> {
     ))
 }
 
-/// A task called: prepared for the caller's model. A profile of
-/// storypnt's own is not sent tasks yet.
+/// Whether a call of `name` with `args` hands the agent the story's text
+/// or takes text back: a task prepared for the caller, and its answer.
+/// A task sent to one of the author's profiles does neither. (13.4, 13.5)
+pub fn needs_content(name: &str, args: &Json) -> bool {
+    name == "submit_task" || (is_task(name) && args["model"] == CALLER)
+}
+
+/// A task called: sent to one of the author's profiles and recorded, or
+/// prepared for the caller's model.
 pub fn start(agent: &mut Agent, name: &str, args: &Json) -> Result<Answer, String> {
     let task = Task::named(name).ok_or_else(|| Task::unknown(name))?;
     let model = required(args, "model")?;
     if model != CALLER {
-        return Err(format!(
-            "{name} is sent to the caller's model only, for now: give model caller, or use storypnt run for storypnt's own"
-        ));
+        return on_a_profile(agent, task, args, model);
     }
     let world = agent.world()?;
     let (item, prepared) = if task.of_a_scene() {
@@ -144,6 +149,79 @@ pub fn start(agent: &mut Agent, name: &str, args: &Json) -> Result<Answer, Strin
     Ok(Answer::new(Some(read::BRIEF), &text, fields))
 }
 
+/// A task sent to one of the author's profiles: planned as `storypnt run`
+/// plans, held to the spend power's budget, worked through, and recorded.
+/// The person at the command line has said yes already. (13.4, SAFE-015)
+fn on_a_profile(agent: &mut Agent, task: Task, args: &Json, model: &str) -> Result<Answer, String> {
+    let name = task.name();
+    let powers = agent.powers();
+    if !powers.person && powers.spend.is_none() {
+        return Err(crate::policy::needs(name, crate::policy::Power::Spend));
+    }
+    let scene = match task.of_a_scene() {
+        true => Some(scene_of(agent, required(args, "scene")?)?),
+        false => None,
+    };
+    let mut models = crate::config::load()?;
+    crate::harness::ask_vendors(&mut models);
+    let mut plan = agent.plan_task(task, scene.as_ref(), &models, model)?;
+    if !plan.problems.is_empty() {
+        return Err(format!("{name} cannot start: {}", plan.problems.join("; ")));
+    }
+    if let Some(budget) = powers.spend {
+        let budget = budget.max(0) as u64;
+        if let Some(cost) = plan.cost()
+            && cost > budget
+        {
+            return Err(format!(
+                "{name} is estimated at {}, more than the {} granted with --budget",
+                crate::provider::prices::money(cost),
+                crate::provider::prices::money(budget)
+            ));
+        }
+        // The run stops at the budget, whatever it was estimated at.
+        if plan.limit_cost == 0 || plan.limit_cost > budget {
+            plan.limit_cost = budget;
+        }
+    }
+    let (ran, steps) = agent.run_task(&plan, &models)?;
+    let step = steps.first();
+    let version = step.and_then(|step| step.version.clone());
+    let recorded = match ran.state.as_str() {
+        "done" => "recorded",
+        other => other,
+    };
+    let mut fields = json!({
+        "status": recorded,
+        "task": name,
+        "run_id": ran.run,
+        "version_id": version,
+        "tokens": ran.tokens,
+        "cost": ran.cost,
+    });
+    match &scene {
+        Some(scene) => fields["scene_id"] = json!(scene.as_str()),
+        None => fields["story_id"] = json!(agent.world()?.story().map(|story| story.id.as_str().to_string())),
+    }
+    // What the step found is in the story's words: given with content only.
+    let note = match agent.content() {
+        true => ran.note.clone(),
+        false => String::new(),
+    };
+    fields["note"] = json!(note);
+    let text = format!(
+        "{name} on {model}: {recorded}, run {}, {} tokens, {}.{}",
+        ran.run,
+        ran.tokens,
+        crate::provider::prices::money(ran.cost),
+        match note.is_empty() {
+            true => String::new(),
+            false => format!("\n{note}"),
+        }
+    );
+    Ok(Answer::plain(&text, fields))
+}
+
 /// `submit_task`: the caller's answer, kept if it is still for what the
 /// story holds now and has the task's shape.
 pub fn submit(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
@@ -171,7 +249,7 @@ pub fn submit(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
         let proposed = agent.offer(model, Some("from the premise"), &asked)?;
         return Ok(Answer::plain(
             &format!("Offered in Review as one proposal of {} changes.", proposed.lines.len()),
-            json!({ "status": "recorded", "proposal_id": proposed.id.as_str(), "changes": proposed.lines.len() }),
+            json!({ "status": "recorded", "proposal_id": proposed.id.as_str(), "offered": proposed.lines.len() }),
         ));
     }
 
@@ -223,7 +301,7 @@ pub fn submit(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
                     "status": "recorded",
                     "scene_id": scene.as_str(),
                     "proposal_id": proposed.id.as_str(),
-                    "changes": proposed.lines.len(),
+                    "offered": proposed.lines.len(),
                 }),
             ))
         }

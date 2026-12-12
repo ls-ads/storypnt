@@ -593,8 +593,8 @@ fn an_export_refused_at_its_own_place_leaves_no_draft_behind() {
 
 /// A power granted at launch that this machine does not allow for the
 /// story stops the server before it answers anything, and says both
-/// halves; spending, which no tool does yet, is refused, not dropped.
-/// (AGENT-011)
+/// halves; spending as much as content, and it is never dropped.
+/// (AGENT-017)
 #[test]
 fn mcp_stops_for_a_grant_this_machine_withholds() {
     let folder = Folder::new();

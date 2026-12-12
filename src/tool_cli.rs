@@ -26,6 +26,8 @@ pub struct Call {
     pub args: Json,
     /// Print the answer as an agent is sent it, with `--json`.
     pub json: bool,
+    /// A task sent to a model starts without asking, with `--yes`.
+    pub yes: bool,
 }
 
 /// Tools in a group, named `GROUP_WHAT`, are the command `GROUP WHAT`:
@@ -161,6 +163,12 @@ pub fn help(command: &str) -> Option<String> {
     if command == "save-prose" {
         help.push_str("\n\nGive TEXT as - to read it from standard input.");
     }
+    if toolbox::is_task(tool["name"].as_str().unwrap_or_default()) {
+        help.push_str(
+            "\n\nWith MODEL a model of yours from storypnt config, it shows what it would send, to which \
+             model and at what cost, and waits for your yes, as run does; --yes starts it without asking.",
+        );
+    }
     if command == "task submit" {
         help.push_str("\n\nRESULT is the answer as a JSON object, or - to read it from standard input.");
     }
@@ -176,6 +184,13 @@ pub fn parse(command: &str, args: &[OsString]) -> Option<Call> {
     let tool = tool_of(command)?;
     let (required, properties) = arguments(&tool);
     let mut story: Option<PathBuf> = storyless(&tool).then(PathBuf::new);
+    // A task sent to a model spends, so it asks first, unless told not to.
+    let task = tool["name"].as_str().is_some_and(toolbox::is_task);
+    let yes = task && args.iter().any(|arg| arg == "--yes" || arg == "-y");
+    let args: Vec<&OsString> = args
+        .iter()
+        .filter(|arg| !(task && (*arg == "--yes" || *arg == "-y")))
+        .collect();
     let mut given = Map::new();
     let mut positional = required.iter().filter(|name| !FLAGGED.contains(&name.as_str()));
     // A list of words takes every word after it.
@@ -241,6 +256,7 @@ pub fn parse(command: &str, args: &[OsString]) -> Option<Call> {
         story: story?,
         args: Json::Object(given),
         json: false,
+        yes,
     })
 }
 
@@ -295,6 +311,9 @@ pub fn run(call: &Call, input: &mut dyn std::io::Read, out: &mut dyn std::io::Wr
             _ => Json::String(text),
         };
     }
+    if toolbox::is_task(&call.tool) && args["model"] != "caller" && !call.yes {
+        confirm(call, input)?;
+    }
     let answer = match toolbox::without_story(&call.tool, &args) {
         Some(answer) => answer?,
         None => {
@@ -313,6 +332,43 @@ pub fn run(call: &Call, input: &mut dyn std::io::Read, out: &mut dyn std::io::Wr
     };
     writeln!(out, "{shown}").map_err(|error| format!("cannot write to the terminal: {error}"))?;
     Ok(answer.found)
+}
+
+/// Show what a task sent to a model would send, and to which, at what
+/// cost, and wait for the person's yes, as `storypnt run` does. Without a
+/// person at a terminal it needs `--yes`. (SAFE-015)
+fn confirm(call: &Call, input: &mut dyn std::io::Read) -> Result<(), String> {
+    use std::io::{IsTerminal, Write};
+    let task = crate::harness::tasks::Task::named(&call.tool).ok_or("no such task")?;
+    let model = call.args["model"].as_str().unwrap_or_default();
+    let mut models = crate::config::load()?;
+    crate::harness::ask_vendors(&mut models);
+    let mut story = crate::tools::Story::open(&call.story)?;
+    let target = match call.args["scene"].as_str() {
+        Some(scene) => Some(crate::toolbox::find(&*story.world()?, scene)?),
+        None => None,
+    };
+    let plan = crate::harness::tasks::plan_task(&mut story, task, target.as_ref(), &models, model)?;
+    story.close()?;
+    let mut ask = std::io::stderr();
+    crate::run_cli::show(&plan, &models, &mut ask)?;
+    if !plan.problems.is_empty() {
+        return Err(format!("cannot start: {}", plan.problems.join("; ")));
+    }
+    if !std::io::stdin().is_terminal() {
+        return Err("a task sent to a model waits for your yes: add --yes to start it without being asked".to_string());
+    }
+    write!(ask, "Start? [y/N] ").map_err(|error| error.to_string())?;
+    ask.flush().map_err(|error| error.to_string())?;
+    let mut answer = String::new();
+    let mut byte = [0u8; 1];
+    while input.read(&mut byte).map_err(|error| error.to_string())? == 1 && byte[0] != b'\n' {
+        answer.push(byte[0] as char);
+    }
+    match matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
+        true => Ok(()),
+        false => Err("not started".to_string()),
+    }
 }
 
 #[cfg(test)]

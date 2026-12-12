@@ -52,11 +52,6 @@ const UNSUPPORTED_VERSION: i64 = -32022;
 /// input ends. Each power must be allowed for the story on this machine
 /// as well, or nothing is served. (AGENT-011)
 pub fn run(path: &Path, powers: Powers) -> Result<(), String> {
-    if powers.spend.is_some() {
-        // A grant is never dropped without a word: no tool spends yet, so
-        // the server says so rather than start as if it could.
-        return Err("--allow-spend cannot apply: storypnt's agent tools do not start runs yet".to_string());
-    }
     let agent = Agent::open_granted(path, Trust::here(), powers)?;
     let mut server = Server::new(agent);
     let stdin = io::stdin();

@@ -872,6 +872,7 @@ mod tests {
                 story: story.clone(),
                 args: json!({}),
                 json: false,
+                yes: false,
             })
         );
         assert_eq!(
@@ -881,6 +882,7 @@ mod tests {
                 story,
                 args: json!({ "scene": "The stair" }),
                 json: false,
+                yes: false,
             })
         );
         for word in ["check", "authorship"] {

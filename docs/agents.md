@@ -58,7 +58,7 @@ command line, and you allow it for the story on this machine too:
 |---|---|
 | `--allow-content` | Read your text: names, values, briefs and prose. `brief`, `prose`, a `list` search and the prompts that draft or read prose need it. |
 | `--allow-direct` | Have its changes made at once, and apply and reject what waits in Review. |
-| `--allow-spend` `--budget` DOLLARS | Start runs within the budget. No tool starts one yet, so the server refuses this flag rather than start as if it could. |
+| `--allow-spend` `--budget` DOLLARS | Send a task (`draft_scene`, `check_scene` and the rest) to one of your models, when its estimate is within the budget; the run stops at the budget whatever the estimate. |
 
 ```sh
 storypnt config set /path/to/book.storypnt --allow content
