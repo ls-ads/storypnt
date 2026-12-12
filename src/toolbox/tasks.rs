@@ -324,7 +324,10 @@ fn recorded_batch(agent: &mut Agent, task: Task, scenes: &[Id], model: &str) -> 
         };
         let mut item = json!({ "scene_id": scene.as_str(), "status": status, "version_id": step.and_then(|step| step.version.clone()) });
         if content {
-            item["note"] = json!(step.map(|step| step.note.clone()).unwrap_or_default());
+            item["note"] = json!(
+                step.map(|step| step_note(agent, &step.state, &step.note))
+                    .unwrap_or_default()
+            );
         }
         items.push(item);
     }
@@ -356,6 +359,16 @@ fn set_up(agent: &Agent, why: String) -> String {
         false => "the author's model set-up cannot be used for this now; storypnt plan or storypnt config check, \
                   on the author's terminal, says why"
             .to_string(),
+    }
+}
+
+/// How a step ended, for whoever asked: the person whole, an agent
+/// without the machine's set-up. (SAFE-017)
+fn step_note(agent: &Agent, state: &str, note: &str) -> String {
+    match (agent.powers().person, state) {
+        (true, _) => note.to_string(),
+        (false, "done") => note.to_string(),
+        (false, _) => crate::policy::told_to_agents(state, note),
     }
 }
 
@@ -458,7 +471,7 @@ fn on_a_profile(agent: &mut Agent, task: Task, args: &Json, model: &str) -> Resu
     }
     // What the step found is in the story's words: given with content only.
     let note = match agent.content() {
-        true => ran.note.clone(),
+        true => step_note(agent, &ran.state, &ran.note),
         false => String::new(),
     };
     fields["note"] = json!(note);

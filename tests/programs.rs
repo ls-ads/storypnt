@@ -125,8 +125,10 @@ impl Bench {
             .args(args)
             .env("APPDATA", self.folder.path())
             .env("XDG_CONFIG_HOME", self.folder.path())
-            // A key the program must never be handed.
+            // A key the program must never be handed, and one under a name
+            // of the author's own, which no list of known names holds.
             .env("ANTHROPIC_API_KEY", "sk-ant-stand-in-not-a-key")
+            .env("STORYPNT_TEST_OWN_KEY", "not-a-key-either")
             .stdin(Stdio::null())
             .output()
             .expect("storypnt should start")
@@ -524,6 +526,7 @@ fn play(mode: &str, report: &str) {
         "OPENAI_API_KEY",
         "GEMINI_API_KEY",
         "GOOGLE_API_KEY",
+        "STORYPNT_TEST_OWN_KEY",
     ]
     .into_iter()
     .filter(|key| std::env::var_os(key).is_some())

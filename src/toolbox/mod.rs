@@ -989,10 +989,11 @@ fn outline(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
     let page = Page::from(args, 80)?;
     let world = agent.world()?;
     let scenes = agent.scene_lines()?;
+    let person = agent.powers().person;
     let (from, to) = page.range(scenes.len())?;
     let shown = &scenes[from..to];
     let mut text = read::story_head(&world, &scenes);
-    text.push_str(&read::outline_lines(&world, shown, from).join("\n"));
+    text.push_str(&read::outline_lines(&world, shown, from, person).join("\n"));
     text.push_str(&page.more(scenes.len(), "scenes"));
     let items: Vec<Json> = shown
         .iter()
@@ -1011,7 +1012,10 @@ fn outline(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
                 // story's: the brief's sections that changed, and how the
                 // last run of it ended. (AGENT-012)
                 "stale_in": line.stale.iter().map(|change| change.heading).collect::<Vec<_>>(),
-                "unwritten": line.unwritten.as_ref().map(|unwritten| unwritten.described()),
+                "unwritten": line.unwritten.as_ref().map(|unwritten| match person {
+                    true => unwritten.described(),
+                    false => unwritten.described_for_agents(),
+                }),
                 "unwritten_as": line.unwritten.as_ref().map(|unwritten| unwritten.word()),
             }))
         })

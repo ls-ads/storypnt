@@ -459,6 +459,14 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- An agent program run as a model is given only the variables it needs to
+  start, find its sign-in and reach the network, not your whole
+  environment less a list of known key names.
+- An agent told how a run ended hears why when it is about the model's
+  answer (a refusal, a cut-off, an answer not kept), and otherwise only
+  that the call failed, in the task tools and in the outline, even with
+  the content power: a key's variable, a file or an address stays on
+  your machine.
 - Every undo, redo and revert is recorded in the story's history with who
   moved, why (`revert --message`) and the changes left and reached, and an
   agent's `story_version` now rises with each, so an edit made on what was

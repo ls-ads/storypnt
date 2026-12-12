@@ -57,7 +57,8 @@ const LEAVING: Duration = Duration::from_secs(2);
 /// The variables under which a vendor's program charges by the token, not
 /// the author's sign-in, out of storypnt's sight: API keys and
 /// tokens, and the switches that send a program to a cloud account
-/// (Bedrock, Vertex AI, Foundry). They are kept from it.
+/// (Bedrock, Vertex AI, Foundry). None is in PASSED, so none reaches it.
+#[cfg(test)]
 const BILLED: [&str; 12] = [
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_AUTH_TOKEN",
@@ -71,6 +72,65 @@ const BILLED: [&str; 12] = [
     "GOOGLE_API_KEY",
     "GOOGLE_GENAI_USE_VERTEXAI",
     "GOOGLE_GENAI_USE_GCA",
+];
+
+/// The only variables a program keeps of those it inherits: what a program needs to start, find its
+/// own sign-in and reach the network. Anything else the author keeps in
+/// the environment, a key under a name of their own above all, never
+/// reaches it; nor does any name in BILLED, which is not here.
+/// (SAFE-017)
+const PASSED: [&str; 45] = [
+    // Where programs and the author's own files are.
+    "PATH",
+    "PATHEXT",
+    "HOME",
+    "USER",
+    "USERNAME",
+    "LOGNAME",
+    "SHELL",
+    "USERPROFILE",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "XDG_CACHE_HOME",
+    "XDG_STATE_HOME",
+    "XDG_RUNTIME_DIR",
+    // What Windows needs to start a program at all.
+    "SYSTEMROOT",
+    "SYSTEMDRIVE",
+    "WINDIR",
+    "COMSPEC",
+    "PROGRAMDATA",
+    "PROGRAMFILES",
+    "PROGRAMFILES(X86)",
+    "COMMONPROGRAMFILES",
+    "NUMBER_OF_PROCESSORS",
+    "PROCESSOR_ARCHITECTURE",
+    // Where to write for a moment.
+    "TMPDIR",
+    "TMP",
+    "TEMP",
+    // How text is read and shown.
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "TERM",
+    // Reaching the network as the author's machine does.
+    "HTTPS_PROXY",
+    "HTTP_PROXY",
+    "NO_PROXY",
+    "https_proxy",
+    "http_proxy",
+    "no_proxy",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "NODE_EXTRA_CA_CERTS",
+    // Where the vendors' own programs keep their sign-in, when moved.
+    "CLAUDE_CONFIG_DIR",
+    "CODEX_HOME",
 ];
 
 /// How many names a new folder for a program is tried under before giving
@@ -268,8 +328,15 @@ impl Program {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        for key in BILLED {
-            command.env_remove(key);
+        // It inherits only what PASSED names: every other variable is taken
+        // out. (Nothing is ever added: SAFE-019.)
+        for (name, _) in std::env::vars_os() {
+            let passed = name
+                .to_str()
+                .is_some_and(|name| PASSED.iter().any(|passed| passed.eq_ignore_ascii_case(name)));
+            if !passed {
+                command.env_remove(&name);
+            }
         }
         // A group of its own, so that stopping reaches whatever it starts.
         #[cfg(unix)]
@@ -759,6 +826,13 @@ fn ran(status: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_variable_that_bills_by_the_token_is_passed() {
+        for name in BILLED {
+            assert!(!PASSED.iter().any(|passed| passed.eq_ignore_ascii_case(name)), "{name}");
+        }
+    }
 
     #[test]
     fn a_program_is_named_for_what_the_command_starts() {

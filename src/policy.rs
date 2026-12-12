@@ -30,6 +30,7 @@ use crate::world::World;
 
 pub use crate::tools::{
     Asked, Checked, EditLine, Proposed, SavedProse, SceneLine, Standing, Target, VersionRow, asked_from_json,
+    told_to_agents,
 };
 
 /// The longest name an agent's changes carry.

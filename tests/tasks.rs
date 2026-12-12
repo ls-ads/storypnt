@@ -780,3 +780,64 @@ fn a_long_scene_is_read_a_page_of_paragraphs_at_a_time() {
     );
     assert!(both.unwrap_err().contains("not both"));
 }
+
+/// With content granted too, a run that failed on the machine's set-up
+/// tells the agent only that it failed, in the task's answer and in the
+/// outline: not the address it could not reach. (SAFE-017)
+#[test]
+fn with_content_an_agent_is_told_a_call_failed_but_not_the_machines_set_up() {
+    let book = Book::new();
+    let config = book.folder.path().join("storypnt");
+    std::fs::create_dir_all(&config).unwrap();
+    // Nothing listens on port 9 of this machine.
+    std::fs::write(
+        config.join("providers.ini"),
+        "[local]\napi = compatible\nmodel = m\nurl = http://127.0.0.1:9/v1\n",
+    )
+    .unwrap();
+    let story = Story::open(&book.path).unwrap();
+    let key = StoryKey::of(&story, &book.path).unwrap();
+    drop(story);
+    Trust::at(book.folder.file("state"))
+        .set(&key, &[Power::Spend, Power::Content])
+        .unwrap();
+    let requests = [
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "tester", "version": "1" } } }),
+        json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": { "name": "draft_scene",
+            "arguments": { "scene": book.letter.as_str(), "model": "local" } } }),
+        json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": { "name": "outline", "arguments": {} } }),
+    ];
+    let launch = [
+        "mcp",
+        book.path.to_str().unwrap(),
+        "--allow-spend",
+        "--allow-content",
+        "--budget",
+        "1",
+    ];
+    let mut child = storypnt(&book, &launch)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        let mut input = child.stdin.take().unwrap();
+        for request in &requests {
+            writeln!(input, "{request}").unwrap();
+        }
+    }
+    let output = child.wait_with_output().unwrap();
+    let replies: Vec<Json> = text(&output.stdout)
+        .lines()
+        .map(|line| serde_json::from_str::<Json>(line).unwrap())
+        .collect();
+    let drafted = replies.iter().find(|reply| reply["id"] == 2).unwrap().to_string();
+    let outline = replies.iter().find(|reply| reply["id"] == 3).unwrap().to_string();
+    assert!(drafted.contains("failed"), "{drafted}");
+    assert!(outline.contains("the call to the model failed"), "{outline}");
+    for said in [&drafted, &outline] {
+        assert!(!said.contains("127.0.0.1"), "{said}");
+    }
+}

@@ -757,6 +757,25 @@ pub struct Unwritten {
     pub note: String,
 }
 
+/// What an agent is told of how a step ended. A refusal, a cut-off and an
+/// answer not kept are about what the model wrote, and are told whole;
+/// any other reason comes from the machine (a key, a file, an address, the
+/// network) and is told only as its kind, with where the author sees it.
+/// Telling only what is known to be safe keeps any new reason out too.
+/// (SAFE-017, convention 5.2)
+pub fn told_to_agents(state: &str, note: &str) -> String {
+    let about_the_answer = note.starts_with("refused") || note.starts_with("cut off") || note.ends_with(": not kept");
+    if note.is_empty() || state == "stopped" && !about_the_answer {
+        state.to_string()
+    } else if state == "done" {
+        note.to_string()
+    } else if about_the_answer {
+        format!("{state}: {note}")
+    } else {
+        format!("{state}: the call to the model failed; the author's Run view, or storypnt config check, says why")
+    }
+}
+
 impl Unwritten {
     /// A word for it, as a list shows it: `refused`, `cut off`, `failed`
     /// or `stopped`.
@@ -770,6 +789,14 @@ impl Unwritten {
         } else {
             "failed"
         }
+    }
+
+    /// It in a line for whoever is not at this machine: why it ended when
+    /// that is about the model's answer, and else only that it failed or
+    /// stopped, as the reason may name a key, a path or an address.
+    /// (SAFE-017)
+    pub fn described_for_agents(&self) -> String {
+        format!("run {}: {}", self.run, told_to_agents(&self.state, &self.note))
     }
 
     /// It in a line: `run 3: refused: the vendor's content filter …`.

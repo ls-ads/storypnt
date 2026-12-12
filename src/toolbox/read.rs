@@ -450,7 +450,7 @@ pub fn story_head(world: &World, scenes: &[SceneLine]) -> String {
 
 /// A line for each chapter and each scene under it, in reading order, the
 /// scenes numbered from `offset`.
-pub fn outline_lines(world: &World, scenes: &[SceneLine], offset: usize) -> Vec<String> {
+pub fn outline_lines(world: &World, scenes: &[SceneLine], offset: usize, person: bool) -> Vec<String> {
     let mut lines = Vec::new();
     let mut chapter: Option<Option<Id>> = None;
     for (n, line) in scenes.iter().enumerate() {
@@ -483,7 +483,11 @@ pub fn outline_lines(world: &World, scenes: &[SceneLine], offset: usize) -> Vec<
         };
         // Why a run left it unwritten, so an agent need not try blindly.
         if let Some(unwritten) = &line.unwritten {
-            stale.push_str(&format!(" · {}", unwritten.described()));
+            let described = match person {
+                true => unwritten.described(),
+                false => unwritten.described_for_agents(),
+            };
+            stale.push_str(&format!(" · {described}"));
         }
         lines.push(format!(
             "  {}. {} · {state}{stale} · id {}",

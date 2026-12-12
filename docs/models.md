@@ -719,14 +719,17 @@ What storypnt does to keep the program to the scene:
   runs no terminals, and it gives it no tools.
 - It refuses every tool the program asks leave to use, each time: never
   "always", which a program could keep in its own settings.
-- It takes out of the program's environment every variable that would make
-  it bill by the token: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
-  `OPENAI_API_KEY`, `CODEX_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_API_KEY`
-  and `AWS_BEARER_TOKEN_BEDROCK`, and the switches that send it to a cloud
-  account: `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`,
-  `CLAUDE_CODE_USE_FOUNDRY`, `GOOGLE_GENAI_USE_VERTEXAI` and
-  `GOOGLE_GENAI_USE_GCA`. So the program drafts on your subscription, and
-  storypnt never has to count what it cannot see.
+- It gives the program only the variables a program needs to start, find
+  its own sign-in and reach the network: where programs and your files
+  are (`PATH`, `HOME`, `APPDATA` and the like), the temporary folder,
+  the language, any proxy and certificate settings, and
+  `CLAUDE_CONFIG_DIR` and `CODEX_HOME` if you moved a sign-in. Nothing
+  else in your environment reaches it, so neither a key under a name of
+  your own nor any variable that would make it bill by the token, such as
+  `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `GEMINI_API_KEY`, nor a switch
+  that sends it to a cloud account, such as `CLAUDE_CODE_USE_BEDROCK`. So
+  the program drafts on your subscription, and storypnt never has to count
+  what it cannot see.
 - It sends the brief as to any model, after a line asking for the text
   alone, and keeps as the draft the last message the program wrote with any
   text in it.

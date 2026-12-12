@@ -44,7 +44,7 @@ pub use define::DefinitionTarget;
 pub use export::{Exported, Files, Piece, export_place, ready_to_write, write_export, write_whole};
 pub use order::Order;
 pub use proposals::{Applied, Asked, EditLine, Proposal, Proposed, SavedProse, Standing, Target, asked_from_json};
-pub use versions::{Difference, SceneLine, StateVersion, Unwritten, Written, count_words};
+pub use versions::{Difference, SceneLine, StateVersion, Unwritten, Written, count_words, told_to_agents};
 
 /// An open story.
 pub struct Story {
