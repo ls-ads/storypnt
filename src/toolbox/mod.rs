@@ -520,6 +520,20 @@ fn answer(agent: &mut Agent, name: &str, args: &Json) -> Result<Answer, String> 
 fn list_proposals(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
     let page = Page::from(args, 50)?;
     let person = agent.powers().person;
+    // Who asked is a name another agent chose, or the author's model's: a
+    // way for one holding the content power to pass the story's text to
+    // one without it. Without the power an agent is told which are its
+    // own, and no more. (SAFE-013)
+    let content = agent.content();
+    let own = agent.name().to_string();
+    let who = |asked: &str| -> String {
+        match (content, asked == own) {
+            (true, _) => asked.to_string(),
+            _ if asked.is_empty() => String::new(),
+            (false, true) => "you".to_string(),
+            (false, false) => "someone else".to_string(),
+        }
+    };
     let waiting: Vec<_> = agent
         .proposals()?
         .into_iter()
@@ -556,18 +570,18 @@ fn list_proposals(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
         lines.push(format!(
             "{} · {} · {} ({} change{})",
             proposal.id.as_str(),
-            proposal.who,
+            who(&proposal.who),
             proposal.label,
             changes.len(),
             if changes.len() == 1 { "" } else { "s" }
         ));
         items.push(json!({
             "proposal_id": proposal.id.as_str(),
-            "who": proposal.who,
+            "who": who(&proposal.who),
             // Kept apart, each empty where none applies. (AGENT-020)
-            "actor": proposal.by.actor,
-            "model": proposal.by.model,
-            "profile": proposal.by.profile,
+            "actor": who(&proposal.by.actor),
+            "model": content.then_some(&proposal.by.model),
+            "profile": content.then_some(&proposal.by.profile),
             // A time in an answer is UTC, as RFC 3339. (CLI-007)
             "at": crate::dates::Civil::of(proposal.at).iso(),
             "label": proposal.label,

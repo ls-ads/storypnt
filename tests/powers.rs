@@ -191,10 +191,91 @@ fn given(agent: &mut Agent, name: &str, args: &Json) -> (String, bool) {
     }
 }
 
+/// The mark planted where others write too: another agent's proposal and
+/// the message it gave, a revert's message, and the note a model's
+/// reading of the book left in a run. Without the content power none of
+/// it reaches an agent either.
+fn plant_where_others_write(book: &Book) {
+    let scene = Id::new(first_scene(book));
+    let mut other = book.agent(Powers {
+        content: true,
+        ..Powers::default()
+    });
+    other.call(&format!("helper {MARK}l"));
+    storypnt::toolbox::run(
+        &mut other,
+        "add_proposal",
+        &json!({ "changes": [{ "set": book.mira.as_str(), "field": "want", "value": format!("to roam {MARK}j") }],
+                 "message": format!("because {MARK}k") }),
+    )
+    .unwrap()
+    .unwrap();
+    let mut story = Story::open(&book.path).unwrap();
+    story
+        .keep_found(
+            None,
+            ("caller", "m"),
+            &[(scene, format!("against {MARK}m"))],
+            &format!("read {MARK}n"),
+        )
+        .unwrap();
+    // The author takes the last change back, saying why, and brings it
+    // back: the move and its message stay in the history.
+    story.set_message(Some(&format!("undone for {MARK}o")));
+    story.undo().unwrap();
+    story.redo().unwrap();
+    story.close().unwrap();
+}
+
+/// Calls that an agent without the content power, or without the power a
+/// tool needs, is refused, each of which might carry the story's text if
+/// a refusal were careless: the tasks, an answer given back, a revert,
+/// and reading a scene. (SAFE-013, convention 13.5)
+fn refused_calls(book: &Book) -> Vec<(&'static str, Json)> {
+    let scene = first_scene(book);
+    vec![
+        ("list_tasks", json!({})),
+        ("show_task", json!({ "task": "draft_scene" })),
+        ("draft_scene", json!({ "scene": scene, "model": "caller" })),
+        ("check_scene", json!({ "model": "caller" })),
+        ("extract", json!({ "scene": scene, "model": "local" })),
+        ("world_from_premise", json!({ "model": "caller" })),
+        ("find_inconsistencies", json!({ "model": "caller" })),
+        (
+            "submit_task",
+            json!({ "task": "draft_scene", "scene": scene, "model": "caller", "revision": "r",
+                    "result": { "text": "x" } }),
+        ),
+        ("revert", json!({})),
+        ("revert", json!({ "to": 1, "message": "back" })),
+        ("brief", json!({ "scene": scene })),
+        ("prose", json!({ "scene": scene })),
+        ("list_proposals", json!({})),
+    ]
+}
+
 #[test]
 fn without_content_no_text_the_author_wrote_reaches_the_agent() {
     let book = Book::new();
+    plant_where_others_write(&book);
     let mut agent = book.agent(Powers::default());
+    for (name, args) in refused_calls(&book) {
+        let (given, _) = given(&mut agent, name, &args);
+        assert!(
+            !given.to_lowercase().contains(&MARK.to_lowercase()),
+            "{name} {args} gave the story's text: {given}"
+        );
+    }
+    // Every prompt, got as a client gets it.
+    let mut server = Server::new(book.agent(Powers::default()));
+    let request = json!({ "jsonrpc": "2.0", "id": 1, "method": "prompts/list", "params": {} });
+    let listed = server.answer(&request).unwrap()["result"]["prompts"].clone();
+    for prompt in listed.as_array().unwrap() {
+        let request = json!({ "jsonrpc": "2.0", "id": 2, "method": "prompts/get",
+            "params": { "name": prompt["name"], "arguments": { "scene": first_scene(&book) } } });
+        let reply = server.answer(&request).unwrap().to_string();
+        assert!(!reply.to_lowercase().contains(&MARK.to_lowercase()), "{reply}");
+    }
     for (name, args, answered) in calls(&book) {
         let (given, ok) = given(&mut agent, name, &args);
         assert_eq!(ok, answered, "{name} {args}: {given}");

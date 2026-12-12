@@ -118,6 +118,19 @@ impl Fixture {
         }
     }
 
+    /// The same story, served to an agent holding `powers`, not the
+    /// person: what an MCP client is, so the branches only an agent takes
+    /// run here too.
+    fn as_agent(mut self, powers: Powers) -> Fixture {
+        let agent = Agent::open(&self.path, Trust::at(self.folder.file("trust")), powers).unwrap();
+        self.server = Server::new(agent);
+        self.send(
+            "initialize",
+            json!({ "protocolVersion": "2025-11-25", "clientInfo": { "name": "tester", "version": "1" } }),
+        );
+        self
+    }
+
     /// Send one request and give back the whole reply.
     fn send(&mut self, method: &str, params: Json) -> Json {
         self.next_id += 1;
@@ -1335,4 +1348,49 @@ fn every_id_field_is_named_for_what_it_identifies() {
         walk("", &fixture.answer(tool, arguments), &mut bad);
     }
     assert!(bad.is_empty(), "{bad:?}");
+}
+
+/// The everyday calls, made by an agent with the content power rather than
+/// the person: each is answered, a change asked for waits in Review in the
+/// agent's name, and what only the person may do is refused. (AGENT-010,
+/// AGENT-014)
+#[test]
+fn an_agent_with_content_is_answered_as_the_person_is_but_proposes() {
+    let mut fixture = Fixture::new().as_agent(Powers {
+        content: true,
+        ..Powers::default()
+    });
+    let (mira, stair) = (fixture.mira.as_str().to_string(), fixture.stair.as_str().to_string());
+    for (tool, arguments) in [
+        ("outline", json!({})),
+        ("kinds", json!({})),
+        ("list", json!({ "kind": "character" })),
+        ("list", json!({ "query": "stair" })),
+        ("show", json!({ "object": mira })),
+        ("events", json!({})),
+        ("check", json!({})),
+        ("brief", json!({ "scene": stair })),
+        ("prose", json!({ "scene": stair })),
+        ("list_versions", json!({ "scene": stair })),
+        ("authorship", json!({})),
+        ("list_tasks", json!({})),
+        ("draft_scene", json!({ "scene": stair, "model": "caller" })),
+    ] {
+        fixture.answer(tool, arguments);
+    }
+    let asked = fixture.answer(
+        "add_proposal",
+        json!({ "changes": [{ "set": mira, "field": "want", "value": "to sail" }] }),
+    );
+    assert_eq!(asked["changed"]["waiting"], true, "{asked}");
+    let waiting = fixture.answer("list_proposals", json!({}));
+    assert_eq!(waiting["items"][0]["who"], "mcp:tester", "{waiting}");
+    let proposal = waiting["items"][0]["proposal_id"].clone();
+    for (tool, arguments) in [
+        ("apply_proposals", json!({ "proposals": [proposal] })),
+        ("revert", json!({})),
+    ] {
+        let refused = fixture.refused(tool, arguments);
+        assert!(refused.contains("needs --allow-direct"), "{tool}: {refused}");
+    }
 }

@@ -459,6 +459,9 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Without the content power, `list_proposals` says which proposals are
+  the agent's own (`you`) and which are `someone else`'s, not the name
+  another agent or a model chose, which could carry the story's words.
 - When a task is made ready for an agent's own model, its prompt and context come
   once, in their own fields, and a long context in parts
   (`context_part`). A batch's `limit` past the most (10 prepared, 50 sent
