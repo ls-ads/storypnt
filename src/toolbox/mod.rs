@@ -379,6 +379,14 @@ pub fn run(agent: &mut Agent, name: &str, args: &Json) -> Option<Result<Answer, 
         Ok(given) => given,
         Err(error) => return Some(Err(error)),
     };
+    // Which scenes go only to the author's models, worked out once for
+    // the call: everything it answers keeps them from the agent. (13.12)
+    if !agent.powers().person {
+        let models = crate::config::load().map_err(|_| tasks::SET_UP.to_string());
+        if let Err(error) = agent.route(models.as_deref().map_err(String::clone)) {
+            return Some(Err(error));
+        }
+    }
     let answer = match agent.content() {
         true => answer(agent, name, &given),
         false => without_content(agent, name, &given),
@@ -544,10 +552,15 @@ fn list_proposals(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
             (false, false) => "someone else".to_string(),
         }
     };
+    // What a model read in a scene kept from agents is made of its text,
+    // and is left out. (13.12)
     let waiting: Vec<_> = agent
         .proposals()?
         .into_iter()
         .filter(|proposal| proposal.standing == crate::policy::Standing::Waiting)
+        .filter(|proposal| {
+            proposal.by.scene.is_empty() || agent.routed_away().of(&Id::new(&proposal.by.scene)).is_none()
+        })
         .collect();
     if waiting.is_empty() {
         page.range(0)?;
@@ -1151,6 +1164,10 @@ fn list(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
 fn read_one(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
     let world = agent.world()?;
     let object = read::find(&world, required(args, "object")?)?;
+    // A scene kept from agents, or an event it tells, is its plan. (13.12)
+    if let Some(why) = agent.routed_away().of(&object) {
+        return Err(why);
+    }
     let at = match optional(args, "at")? {
         Some(event) => {
             let event = read::find(&world, event)?;
@@ -1204,7 +1221,20 @@ fn events(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
         ));
     }
     let (from, to) = page.range(order.len())?;
-    let lines = read::event_lines(&world, &order[from..to], from);
+    let mut lines = read::event_lines(&world, &order[from..to], from);
+    // An event a scene kept from agents tells is that scene's plan: only
+    // its place is given. (13.12)
+    for (n, event) in order[from..to].iter().enumerate() {
+        if agent.routed_away().of(event).is_some()
+            && let Some(line) = lines.get_mut(n)
+        {
+            *line = format!(
+                "{}. kept from agents: its scene goes only to the author's model · id {}",
+                from + n + 1,
+                event.as_str()
+            );
+        }
+    }
     let heading = if story_time {
         "Events in story time, earliest first."
     } else {
@@ -1270,6 +1300,11 @@ fn check(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
     let (head, findings, readings, scene, counts) = match optional(args, "scene")? {
         Some(scene) => {
             let target = read::find(&world, scene)?;
+            // Its findings quote its prose, and a model's reading of it is
+            // made of it. (13.12)
+            if let Some(why) = agent.routed_away().of(&target) {
+                return Err(why);
+            }
             let findings = agent
                 .check_scene(&target)?
                 .ok_or_else(|| format!("{} is not a scene in the book", world.name(&target)))?;
@@ -1288,7 +1323,33 @@ fn check(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
                 checked.drafted, checked.scenes
             );
             let counts = (checked.drafted, checked.scenes);
-            (head, checked.findings, checked.readings, None, Some(counts))
+            // The scenes kept from agents are left out, and the head says
+            // how many. (13.12)
+            let routed = agent.routed_away();
+            let kept = |at: Option<usize>| at.is_some_and(|at| routed.at(at).is_some());
+            let left: std::collections::BTreeSet<usize> = checked
+                .findings
+                .iter()
+                .filter_map(|finding| finding.scene)
+                .chain(checked.readings.iter().map(|reading| reading.scene))
+                .filter(|at| kept(Some(*at)))
+                .collect();
+            let findings: Vec<_> = checked
+                .findings
+                .into_iter()
+                .filter(|finding| !kept(finding.scene))
+                .collect();
+            let readings: Vec<_> = checked
+                .readings
+                .into_iter()
+                .filter(|reading| !kept(Some(reading.scene)))
+                .collect();
+            let head = match left.len() {
+                0 => head,
+                1 => format!("{head} What was found in 1 scene that goes only to the author's model is left out."),
+                n => format!("{head} What was found in {n} scenes that go only to the author's model is left out."),
+            };
+            (head, findings, readings, None, Some(counts))
         }
     };
     let mut text = format!("{head}\n\n{}", crate::check::report(&world, &findings));

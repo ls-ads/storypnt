@@ -476,6 +476,31 @@ pub fn routed(story: &mut Story, target: &Id, models: &[Configured]) -> Result<O
     Ok(Some(model).filter(|model| !model.is_empty()))
 }
 
+/// Every scene that must go to a model of the author's whatever is asked
+/// for: its place in the book, the scene and the events it tells, and the
+/// model. Worked out as `routed` works out one. (SAFE-007, 13.12)
+pub fn routed_all(story: &mut Story, models: &[Configured]) -> Result<Vec<(usize, Vec<Id>, String)>, String> {
+    let planner = Planner::new(story, models)?;
+    let world = planner.story.world()?;
+    let lines = planner.story.scene_lines()?;
+    let book = Book::new(&world);
+    let mut routed = Vec::new();
+    for (at, line) in lines.iter().enumerate() {
+        let named = line.slot.scene.as_ref().and_then(|scene| world.text(scene, "model"));
+        let model = match named.map(str::trim).filter(|named| !named.is_empty()) {
+            Some(named) => named.to_string(),
+            None => planner.scene_model(&world, &book, at, line, "").0,
+        };
+        if model.is_empty() {
+            continue;
+        }
+        let mut ids: Vec<Id> = line.slot.scene.iter().cloned().collect();
+        ids.extend(line.slot.events.iter().cloned());
+        routed.push((at, ids, model));
+    }
+    Ok(routed)
+}
+
 /// Plan a run over `scope`, drafting with the model named `model`, or the
 /// one `providers.ini` gives for drafting.
 pub fn plan(story: &mut Story, scope: Scope, models: &[Configured], model: Option<&str>) -> Result<Plan, String> {

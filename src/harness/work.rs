@@ -830,7 +830,7 @@ impl Worker<'_> {
             Called::Ended(next) => return Ok(next),
         };
         let noted = match action {
-            Action::Extract => self.offer((&who, &model), &about, &answer),
+            Action::Extract => self.offer((&who, &model), (&about, Some(&target)), &answer),
             _ => reading::reading(&answer).map(|read| reading::reported(book, at, &read)),
         };
         match noted {
@@ -892,7 +892,7 @@ impl Worker<'_> {
             Called::Answer { text, usage, cost } => (text, usage, cost),
             Called::Ended(next) => return Ok(next),
         };
-        match self.offer((&who, &model), "from the premise", &answer) {
+        match self.offer((&who, &model), ("from the premise", None), &answer) {
             Ok(note) => self.end(step.n, "done", &note, (usage, cost), None, report)?,
             Err(why) => {
                 let note = format!("{why}: not kept");
@@ -981,13 +981,20 @@ impl Worker<'_> {
     /// will not take is left out and the rest offered without it. Gives
     /// back the step's note: a line to sum it up, then a line for each
     /// change left out.
-    fn offer(&mut self, (who, model): (&str, &Model), about: &str, answer: &str) -> Result<String, String> {
+    fn offer(
+        &mut self,
+        (who, model): (&str, &Model),
+        (about, scene): (&str, Option<&Id>),
+        answer: &str,
+    ) -> Result<String, String> {
         // Who started the run, the model as its vendor names it, and the
-        // profile it came through, kept apart. (AGENT-020)
+        // profile it came through, kept apart; and the scene it read.
+        // (AGENT-020, 13.12)
         let by = crate::store::By {
             actor: self.actor.clone(),
             model: model.id.clone(),
             profile: model.name.clone(),
+            scene: scene.map_or_else(String::new, |scene| scene.as_str().to_string()),
         };
         let mut asked = reading::changes(answer)?;
         let mut left_out: Vec<String> = Vec::new();

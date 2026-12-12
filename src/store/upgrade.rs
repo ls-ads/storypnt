@@ -209,6 +209,21 @@ impl Store {
                 .execute_batch("ALTER TABLE run_step ADD COLUMN batch TEXT")
                 .map_err(failed)?;
         }
+        // And a proposal keeps the scene whose prose it came of. No
+        // proposal before this said: an agent is not kept from those.
+        let has: i64 = self
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('proposal') WHERE name = 'scene'",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(failed)?;
+        if has == 0 {
+            self.conn
+                .execute_batch("ALTER TABLE proposal ADD COLUMN scene TEXT NOT NULL DEFAULT ''")
+                .map_err(failed)?;
+        }
         Ok(())
     }
 

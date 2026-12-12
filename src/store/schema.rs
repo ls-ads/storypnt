@@ -283,7 +283,8 @@ CREATE TABLE proposal (
     change_seq INTEGER REFERENCES change(seq),
     actor      TEXT NOT NULL DEFAULT '',
     model      TEXT NOT NULL DEFAULT '',
-    profile    TEXT NOT NULL DEFAULT ''
+    profile    TEXT NOT NULL DEFAULT '',
+    scene      TEXT NOT NULL DEFAULT ''
 ) STRICT;
 
 -- The edits a proposal would make, in the shape of `edit`, but for one

@@ -1007,6 +1007,88 @@ fn a_routed_scene_reaches_no_agent_by_any_path() {
     assert_ne!(replies[4]["result"]["isError"], true, "{}", replies[4]);
 }
 
+/// Nothing made of a routed scene reaches an agent either: not its last
+/// words in the next scene's brief or context, not its findings in
+/// `check`, not what a model read in it offered in Review, and not its
+/// plan through `show` or `events`. (13.12, AGENT-021)
+#[test]
+fn nothing_made_of_a_routed_scene_reaches_an_agent() {
+    let standin = Standin::start(Vec::new());
+    let book = bench(&standin);
+    let config = book.folder.path().join("storypnt").join("providers.ini");
+    let mut ini = std::fs::read_to_string(&config).unwrap();
+    ini.push_str(&format!(
+        "\n[other]\napi = compatible\nmodel = qwen3\nurl = {}/v1\nabove = sex 2\n",
+        standin.url
+    ));
+    std::fs::write(&config, ini).unwrap();
+    // The stair, which has the author's prose, goes to their model only.
+    let mut story = Story::open(&book.path).unwrap();
+    let world = story.world().unwrap();
+    let events = world.kind_by_key("event").unwrap().id.clone();
+    let sex = world.field_by_key(&events, "sex").unwrap().id.clone();
+    story
+        .set_value(&book.stair, &sex, Side::Both, Some(Value::Number(3)))
+        .unwrap();
+    drop(story);
+    // What a model read in the stair, offered in Review.
+    let conn = rusqlite::Connection::open(&book.path).unwrap();
+    conn.execute_batch(&format!(
+        "INSERT INTO proposal (id, at, who, label, state, actor, model, profile, scene)
+         VALUES ('aaaabbbbccccdddd', 0, 'other, from the drafts', 'in \"The stair gives way\"', 'waiting',
+                 '', 'qwen3', 'other', '{}');
+         INSERT INTO proposal_edit (proposal_seq, n, what, object_id, field_id)
+         SELECT seq, 1, 'add', 'p-new', (SELECT id FROM kind WHERE key = 'place') FROM proposal;",
+        book.stair.as_str()
+    ))
+    .unwrap();
+    drop(conn);
+    let (stair, letter) = (book.stair.as_str(), book.letter.as_str());
+    let replies = over_one_connection_with(
+        &book,
+        &[Power::Content],
+        &["--allow-content"],
+        &[
+            ("brief", json!({ "scene": letter })),
+            ("draft_scene", json!({ "scene": letter, "model": "caller" })),
+            ("check", json!({})),
+            ("check", json!({ "scene": stair })),
+            ("list_proposals", json!({})),
+            ("show", json!({ "object": stair })),
+            ("events", json!({})),
+        ],
+    );
+    for reply in &replies {
+        let said = reply.to_string();
+        assert!(!said.contains("The stair gave way under her"), "{said}");
+    }
+    let brief = replies[0].to_string();
+    assert!(
+        brief.contains("The scene before goes only to the author's own model"),
+        "{brief}"
+    );
+    assert!(!brief.contains("The stair gives way"), "{brief}");
+    let context = told(&replies[1]).unwrap();
+    assert!(
+        context["context"]
+            .as_str()
+            .unwrap()
+            .contains("The scene before goes only"),
+        "{context}"
+    );
+    assert!(told(&replies[2]).is_ok(), "{}", replies[2]);
+    let refused = told(&replies[3]).unwrap_err();
+    assert!(refused.contains("goes only to the author's model other"), "{refused}");
+    let waiting = told(&replies[4]).unwrap();
+    assert_eq!(waiting["count"], 0, "{waiting}");
+    let shown = told(&replies[5]).unwrap_err();
+    assert!(shown.contains("goes only to the author's model other"), "{shown}");
+    let listed = replies[6].to_string();
+    assert!(!listed.contains("The stair gives way"), "{listed}");
+    assert!(listed.contains("kept from agents"), "{listed}");
+    assert!(listed.contains("Mira finds the letter"), "{listed}");
+}
+
 /// A task prepared for the caller gives the prompt and the context once,
 /// in their own fields; a context too long for one answer comes in parts,
 /// ending at paragraphs, and a batch says such a scene is to be prepared

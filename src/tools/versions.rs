@@ -387,6 +387,14 @@ impl Story {
         Ok(book.brief(at, before.as_deref()))
     }
 
+    /// The scene's brief with nothing of the scene before it, for an agent
+    /// that scene may not go to. (13.12)
+    pub fn brief_after_withheld(&mut self, target: &Id) -> Result<Option<Brief>, String> {
+        let world = self.world()?;
+        let book = compile::Book::new(&world);
+        Ok(book.position(target).and_then(|at| book.brief_after_withheld(at)))
+    }
+
     /// The text of a scene's current version, found from its slot.
     pub(super) fn current_text(&self, world: &World, slot: &plot::Slot) -> Result<Option<String>, String> {
         match slot.scene.as_ref().and_then(|scene| world.text(scene, "current")) {

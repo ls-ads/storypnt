@@ -558,6 +558,17 @@ impl<'a> Book<'a> {
     /// prose of the scene before it, if it has any, so the new scene can
     /// take up where that one left off.
     pub fn brief(&self, at: usize, before: Option<&str>) -> Option<Brief> {
+        self.brief_with(at, Before::Text(before))
+    }
+
+    /// The brief for an agent's model when the scene before goes only to
+    /// one of the author's models: nothing of that scene is in it, only a
+    /// line saying so. (13.12)
+    pub fn brief_after_withheld(&self, at: usize) -> Option<Brief> {
+        self.brief_with(at, Before::Withheld)
+    }
+
+    fn brief_with(&self, at: usize, before: Before<'_>) -> Option<Brief> {
         let scene = self.scene(at)?;
         let candidates = [
             (HOW, self.how_to_write()),
@@ -1553,7 +1564,15 @@ impl<'a> Book<'a> {
 
     /// What the scene before told, what happened off the page since, and
     /// how its prose ended.
-    fn before(&self, scene: &Scene, before: Option<&str>) -> Vec<String> {
+    fn before(&self, scene: &Scene, before: Before<'_>) -> Vec<String> {
+        let before = match before {
+            Before::Text(text) => text,
+            Before::Withheld => {
+                return vec![
+                    "The scene before goes only to the author's own model, so nothing of it is given here.".to_string(),
+                ];
+            }
+        };
         let world = self.world;
         let mut lines = Vec::new();
         let previous = scene.at.checked_sub(1).and_then(|at| self.scenes.get(at));
@@ -1596,6 +1615,14 @@ impl<'a> Book<'a> {
         let joined = notes.split_whitespace().collect::<Vec<_>>().join(" ");
         (!joined.is_empty()).then_some(joined)
     }
+}
+
+/// What a brief is given of the scene before: its prose, if it has any,
+/// or nothing at all, for a model it may not go to. (13.12)
+#[derive(Clone, Copy)]
+enum Before<'a> {
+    Text(Option<&'a str>),
+    Withheld,
 }
 
 /// When a knowledge entry is known from, against a scene.

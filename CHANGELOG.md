@@ -7,6 +7,10 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Nothing made from a scene that goes only to your own model reaches an
+  agent: not its last words or events in the next scene's brief, its
+  findings in `check`, what a model read in it in `list_proposals`, a
+  task's note on it, or its plan in `show` and `events`.
 - `storypnt upgrade STORY` brings a story an older storypnt made up to
   this one's format, keeping a copy. `storypnt mcp` no longer upgrades a
   story as it starts: the server starts, and every tool names that

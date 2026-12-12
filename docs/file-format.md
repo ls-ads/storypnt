@@ -102,7 +102,7 @@ every change the moment it is made.
 | 5 | No table changed. A character has the built-in `alive` field, yes or no, which an impact changes like any other. A character with no value in it is alive. Text that `storypnt dump` wrote in format 4 still loads, and gains the field. |
 | 6 | `change` keeps who decided a change, in `decided`, apart from who asked for it, and every revert, undo and redo is a row of `move`. |
 | 7 | `proposal` keeps the agent, the model and the profile that asked, apart, in `actor`, `model` and `profile`. |
-| 8 | A step of a run can be sent in a vendor's batch, and `run_step` keeps the batch's id in `batch`. |
+| 8 | A step of a run can be sent in a vendor's batch, and `run_step` keeps the batch's id in `batch`. A proposal keeps the scene a model read to offer it, in `scene`. |
 
 ## How a story is kept
 
@@ -483,6 +483,7 @@ removed.
 | `actor` | TEXT | Who asked, kept apart: the agent, or whoever started the run. Empty before format 7. |
 | `model` | TEXT | The model that made it, as its vendor reported it; empty for an agent's own edits. |
 | `profile` | TEXT | The entry in `providers.ini` it came through, or `caller` for the agent's own model; empty for an agent's own edits. |
+| `scene` | TEXT | The scene whose prose a model read to offer it; empty for any other proposal, and for every one before format 8. |
 
 `proposal_edit`: one edit a proposal would make, in the shape of `edit`.
 

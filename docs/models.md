@@ -309,7 +309,15 @@ Nor does it go to an agent, whatever powers it holds. An agent's `brief`
 and `prose` of such a scene are refused, a chapter's prose names it and
 leaves its text out, `find_inconsistencies` for the agent's own model
 reads the book without it and says which scenes it left out by id, and an
-answer the agent submits for it is not kept. You read it as ever.
+answer the agent submits for it is not kept. Nor is anything made from
+it: the next scene's brief says only that the scene before goes to your
+model, with none of its events or last words; `check` refuses the scene,
+and for the book leaves out what it found there and says how many scenes
+it left; what a model read in it waits in Review, but `list_proposals`
+does not list it; a task's note on it is kept back; and `show` refuses
+the scene and the events it tells, which `events` lists by place and id
+only. If `providers.ini` cannot be read, no scene's text goes to an
+agent until it can. You read it all as ever.
 
 ## Proxies and certificates
 

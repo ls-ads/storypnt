@@ -46,8 +46,8 @@ pub use asked::{Asked, dollars, plan_asked, plan_json};
 pub use estimate::{CACHE_MIN, SCENE_WORDS};
 pub use hold::held_elsewhere;
 pub use plan::{
-    Action, Passed, Plan, Scope, Step, default_limit, plan, plan_compare, plan_resume, routed, scope_named, scope_of,
-    unfinished, unfinished_run,
+    Action, Passed, Plan, Scope, Step, default_limit, plan, plan_compare, plan_resume, routed, routed_all, scope_named,
+    scope_of, unfinished, unfinished_run,
 };
 pub use vendors::{ask_vendors, with_what_vendors_said};
 pub use words::{begun, counted, step_line, summary};

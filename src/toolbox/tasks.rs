@@ -403,7 +403,7 @@ fn recorded_batch(agent: &mut Agent, task: Task, scenes: &[Id], model: &str) -> 
         let mut item = json!({ "scene_id": scene.as_str(), "status": status, "version_id": step.and_then(|step| step.version.clone()) });
         if content {
             item["note"] = json!(
-                step.map(|step| step_note(agent, &step.state, &step.note))
+                step.map(|step| step_note(agent, Some(scene), &step.state, &step.note))
                     .unwrap_or_default()
             );
         }
@@ -475,7 +475,12 @@ pub(super) const SET_UP: &str = "the author's model set-up cannot be used for th
 
 /// How a step ended, for whoever asked: the person whole, an agent
 /// without the machine's set-up. (SAFE-017)
-fn step_note(agent: &Agent, state: &str, note: &str) -> String {
+fn step_note(agent: &Agent, scene: Option<&Id>, state: &str, note: &str) -> String {
+    // What a model found in a scene kept from agents is made of its text.
+    // (13.12)
+    if let Some(why) = scene.and_then(|scene| agent.routed_away().of(scene)) {
+        return format!("its note is kept from agents: {why}");
+    }
     match (agent.powers().person, state) {
         (true, _) => note.to_string(),
         (false, "done") => note.to_string(),
@@ -587,7 +592,7 @@ fn on_a_profile(agent: &mut Agent, task: Task, args: &Json, model: &str) -> Resu
     }
     // What the step found is in the story's words: given with content only.
     let note = match agent.content() {
-        true => step_note(agent, &ran.state, &ran.note),
+        true => step_note(agent, scene.as_ref(), &ran.state, &ran.note),
         false => String::new(),
     };
     fields["note"] = json!(note);
@@ -640,7 +645,7 @@ pub fn submit(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
             ));
         }
         let asked = tasks::changes(task, result)?;
-        let proposed = agent.offer(model, Some("from the premise"), &asked)?;
+        let proposed = agent.offer(model, (Some("from the premise"), None), &asked)?;
         return Ok(Answer::plain(
             &format!("Offered in Review as one proposal of {} changes.", proposed.lines.len()),
             json!({ "status": "recorded", "proposal_id": proposed.id.as_str(), "offered": proposed.lines.len() }),
@@ -689,7 +694,7 @@ pub fn submit(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
         Task::Extract => {
             let asked = tasks::changes(task, result)?;
             let about = format!("in \"{}\"", world.name(&scene));
-            let proposed = agent.offer(model, Some(&about), &asked)?;
+            let proposed = agent.offer(model, (Some(&about), Some(&scene)), &asked)?;
             Ok(Answer::plain(
                 &format!("Offered in Review as one proposal of {} changes.", proposed.lines.len()),
                 json!({

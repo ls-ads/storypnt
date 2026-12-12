@@ -53,6 +53,10 @@ pub struct By {
     pub actor: String,
     pub model: String,
     pub profile: String,
+    /// The scene whose prose a model read to offer it, as an extract
+    /// does; empty for any other. What came of a scene that goes only to
+    /// the author's models is kept from agents with it. (13.12)
+    pub scene: String,
 }
 
 impl By {
@@ -109,8 +113,8 @@ impl Store {
         }
         let made = self.first(
             &format!(
-                "INSERT INTO proposal (id, at, who, label, state, change_seq, actor, model, profile)
-                 VALUES ({NEW_ID}, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                "INSERT INTO proposal (id, at, who, label, state, change_seq, actor, model, profile, scene)
+                 VALUES ({NEW_ID}, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
                  RETURNING seq, id"
             ),
             params![
@@ -121,7 +125,8 @@ impl Store {
                 change_seq,
                 by.actor,
                 by.model,
-                by.profile
+                by.profile,
+                by.scene
             ],
             |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
         )?;
@@ -148,7 +153,7 @@ impl Store {
     /// Every proposal, oldest first, each with its edits.
     pub fn proposals(&self) -> Result<Vec<ProposalRow>, String> {
         let mut rows = self.list(
-            "SELECT seq, id, at, who, label, state, change_seq, actor, model, profile FROM proposal ORDER BY seq",
+            "SELECT seq, id, at, who, label, state, change_seq, actor, model, profile, scene FROM proposal ORDER BY seq",
             [],
             |row| {
                 Ok(ProposalRow {
@@ -163,6 +168,7 @@ impl Store {
                         actor: row.get(7)?,
                         model: row.get(8)?,
                         profile: row.get(9)?,
+                        scene: row.get(10)?,
                     },
                     edits: Vec::new(),
                 })

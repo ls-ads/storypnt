@@ -714,6 +714,7 @@ impl Story {
             actor: actor.to_string(),
             model: model.to_string(),
             profile: profile.to_string(),
+            scene: String::new(),
         };
         let text = crate::values::long_text(text);
         let world = self.world()?;

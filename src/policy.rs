@@ -398,6 +398,60 @@ pub struct Agent {
     /// and in tokens: a budget granted is for the whole connection, not
     /// for each run. (SAFE-015)
     spent: (u64, u64),
+    /// The scenes that go only to the author's models, as they stand for
+    /// the call being answered: nothing of them reaches this agent.
+    /// (13.12)
+    routed: Routed,
+}
+
+/// The scenes the author's set-up sends to one of their models only, for
+/// an agent: by place in the book, and by the scene and events each tells.
+/// The one rule: what is made of such a scene's text, or its plan, is
+/// given to no agent. The person is given everything. (SAFE-007, 13.12)
+#[derive(Clone, Debug, Default)]
+pub struct Routed {
+    scenes: Vec<(usize, Vec<Id>, String)>,
+    /// The set-up could not be read: then no scene's text is given, as
+    /// any of them might be one.
+    unread: Option<String>,
+}
+
+impl Routed {
+    fn why(&self, model: &str) -> String {
+        match &self.unread {
+            Some(why) => format!("{why}, so no scene's text is given to an agent until it can be read"),
+            None => format!(
+                "this scene goes only to the author's model {model}, set up for it, so it is given to no agent or other model"
+            ),
+        }
+    }
+
+    /// Why the scene at `at` in the book is kept from the agent, if it is.
+    pub fn at(&self, at: usize) -> Option<String> {
+        if self.unread.is_some() {
+            return Some(self.why(""));
+        }
+        self.scenes
+            .iter()
+            .find(|(place, _, _)| *place == at)
+            .map(|(_, _, model)| self.why(model))
+    }
+
+    /// Why the scene, or the event a scene tells, is kept from the agent,
+    /// if it is.
+    pub fn of(&self, id: &Id) -> Option<String> {
+        if self.unread.is_some() {
+            return Some(self.why(""));
+        }
+        self.scenes
+            .iter()
+            .find(|(_, ids, _)| ids.contains(id))
+            .map(|(_, _, model)| self.why(model))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.scenes.is_empty() && self.unread.is_none()
+    }
 }
 
 /// What is left of a budget granted, in millionths of a dollar and in
@@ -449,6 +503,7 @@ impl Agent {
             powers,
             file_title,
             spent: (0, 0),
+            routed: Routed::default(),
         })
     }
 
@@ -530,8 +585,26 @@ impl Agent {
         self.story.world()
     }
 
+    /// A scene's brief. An agent gets none for a scene kept from it, and
+    /// one after such a scene says only that the scene before is kept.
+    /// (13.12)
     pub fn brief(&mut self, target: &Id) -> Result<Option<Brief>, String> {
-        self.story.brief(target)
+        if self.routed.is_empty() {
+            return self.story.brief(target);
+        }
+        if let Some(why) = self.routed.of(target) {
+            return Err(why);
+        }
+        let world = self.story.world()?;
+        let book = crate::compile::Book::new(&world);
+        let before_kept = book
+            .position(target)
+            .and_then(|at| at.checked_sub(1))
+            .is_some_and(|before| self.routed.at(before).is_some());
+        match before_kept {
+            true => self.story.brief_after_withheld(target),
+            false => self.story.brief(target),
+        }
     }
 
     /// A scene's current prose, with its version.
@@ -712,12 +785,18 @@ impl Agent {
     /// Offer changes the agent's model made for a task in Review, as
     /// storypnt's own model's are offered: they wait for the author
     /// whatever the agent may write directly. (Convention 13.8)
-    pub fn offer(&mut self, model: &str, about: Option<&str>, asked: &[Asked]) -> Result<Proposed, String> {
+    pub fn offer(
+        &mut self,
+        model: &str,
+        (about, scene): (Option<&str>, Option<&Id>),
+        asked: &[Asked],
+    ) -> Result<Proposed, String> {
         let who = self.submitted_by(model);
         let by = crate::store::By {
             actor: self.name.clone(),
             model: agent_name(model),
             profile: CALLER_PROFILE.to_string(),
+            scene: scene.map_or_else(String::new, |scene| scene.as_str().to_string()),
         };
         self.story.propose_about((&who, &by), about, asked)
     }
@@ -739,6 +818,29 @@ impl Agent {
         model: &str,
     ) -> Result<crate::harness::Plan, String> {
         crate::harness::tasks::plan_task(&mut self.story, task, target, models, model)
+    }
+
+    /// Work out, for the call about to be answered, which scenes go only
+    /// to the author's models: from `models`, or from why they could not
+    /// be read. Nothing is kept from the person. (13.12)
+    pub fn route(&mut self, models: Result<&[crate::config::Configured], String>) -> Result<(), String> {
+        self.routed = match (self.powers.person, models) {
+            (true, _) => Routed::default(),
+            (false, Ok(models)) => Routed {
+                scenes: crate::harness::routed_all(&mut self.story, models)?,
+                unread: None,
+            },
+            (false, Err(why)) => Routed {
+                scenes: Vec::new(),
+                unread: Some(why),
+            },
+        };
+        Ok(())
+    }
+
+    /// The scenes kept from this agent, as `route` last found them.
+    pub fn routed_away(&self) -> &Routed {
+        &self.routed
     }
 
     /// The model a scene must go to, if its content level or its own
