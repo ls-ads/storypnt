@@ -4,8 +4,11 @@ use std::process::ExitCode;
 
 use storypnt::cli::{self, Command};
 use storypnt::export::{FORMATS, Format};
+use storypnt::status_cli::Told;
 use storypnt::tools::{self, Piece, Story};
 use storypnt::tui;
+
+use serde_json::json;
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
@@ -19,32 +22,19 @@ fn main() -> ExitCode {
             println!("storypnt {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
-        Command::New(path) => new_story(&path),
         Command::Open(path) => open_story(&path),
         Command::Mcp { story, powers } => storypnt::mcp::run(&story, powers),
         Command::Tool(call) => return run_tool(&call),
-        Command::Tools => {
-            print!("{}", tools_list());
-            Ok(())
-        }
-        Command::Export {
-            story,
-            format,
-            out,
-            piece,
-        } => export_story(&story, format.as_deref(), out.as_deref(), piece.as_ref()),
-        Command::Import { story, manuscript } => import_manuscript(&story, &manuscript),
-        Command::Dump { story, out } => dump_story(&story, out.as_deref()),
-        Command::Load { text, out } => load_story(&text, out.as_deref()),
-        Command::Config(args) => match configure(&args) {
-            // The words' fault, not the set-up's: a usage error, exit 2.
-            // (CLI-007)
-            Err(why) if why.starts_with(storypnt::config_cli::MISUSED) => {
-                eprintln!("storypnt: {}", &why[storypnt::config_cli::MISUSED.len()..]);
-                return ExitCode::from(2);
-            }
-            outcome => outcome,
-        },
+        // A command that says what it did: in words, or with --json as one
+        // object. (CLI-008)
+        Command::Json(inner) => told(*inner).map(|told| println!("{}", told.json)),
+        command @ (Command::New(_)
+        | Command::Tools
+        | Command::Export { .. }
+        | Command::Import { .. }
+        | Command::Dump { .. }
+        | Command::Load { .. }) => told(command).map(|told| println!("{}", told.text)),
+        Command::Config(args) => configure(&args),
         Command::Run(request) => run_story(&request),
         Command::Plan(request) => storypnt::run_cli::plan(&request, &mut std::io::stdout()),
         Command::Standard(standard, json) => standard_command(standard, json),
@@ -67,6 +57,12 @@ fn main() -> ExitCode {
     // Every failure is one line that says what went wrong. (CLI-001)
     match outcome {
         Ok(()) => ExitCode::SUCCESS,
+        // The words' fault, not the set-up's: a usage error, exit 2.
+        // (CLI-007)
+        Err(why) if why.starts_with(storypnt::config_cli::MISUSED) => {
+            eprintln!("storypnt: {}", &why[storypnt::config_cli::MISUSED.len()..]);
+            ExitCode::from(2)
+        }
         Err(error) => {
             eprintln!("storypnt: {}", with_fix(error));
             ExitCode::FAILURE
@@ -74,10 +70,36 @@ fn main() -> ExitCode {
     }
 }
 
+/// What a command that says what it did tells: the words a person reads
+/// and the object `--json` prints. (CLI-008)
+fn told(command: Command) -> Result<Told, String> {
+    match command {
+        Command::New(path) => new_story(&path),
+        Command::Tools => Ok(tools_list()),
+        Command::Version => Ok(Told {
+            text: format!("storypnt {}", env!("CARGO_PKG_VERSION")),
+            json: json!({ "name": "storypnt", "version": env!("CARGO_PKG_VERSION") }),
+        }),
+        Command::Export {
+            story,
+            format,
+            out,
+            piece,
+        } => export_story(&story, format.as_deref(), out.as_deref(), piece.as_ref()),
+        Command::Import { story, manuscript } => import_manuscript(&story, &manuscript),
+        Command::Dump { story, out } => dump_story(&story, out.as_deref()),
+        Command::Load { text, out } => load_story(&text, out.as_deref()),
+        Command::Config(args) => Ok(Told {
+            text: String::new(),
+            json: storypnt::config_cli::run_json(&args)?,
+        }),
+        _ => Err("--json is for a command that answers, not this one".to_string()),
+    }
+}
+
 /// The family's standard commands: what each says, in words or, with
 /// `--json`, as one object. (CLI-016)
 fn standard_command(standard: cli::Standard, json: bool) -> Result<(), String> {
-    use storypnt::status_cli::Told;
     let told = match standard {
         cli::Standard::View(path) => return open_story(&path),
         cli::Standard::Status(path) => storypnt::status_cli::status(&path)?,
@@ -141,11 +163,16 @@ fn run_story(request: &cli::Run) -> Result<(), String> {
     )
 }
 
-fn new_story(path: &Path) -> Result<(), String> {
+fn new_story(path: &Path) -> Result<Told, String> {
     Story::create(path)?.close()?;
-    println!("made {}", path.display());
-    println!("open it with: storypnt {}", cli::shell_word(path));
-    Ok(())
+    Ok(Told {
+        text: format!(
+            "made {}\nopen it with: storypnt {}",
+            path.display(),
+            cli::shell_word(path)
+        ),
+        json: json!({ "made": path.display().to_string() }),
+    })
 }
 
 fn open_story(path: &Path) -> Result<(), String> {
@@ -164,7 +191,7 @@ fn title_of(path: &Path) -> String {
 
 /// Write the book as a file, from the newest draft or one made for it.
 /// (OUT-001, TEXT-008)
-fn export_story(path: &Path, format: Option<&str>, out: Option<&Path>, piece: Option<&Piece>) -> Result<(), String> {
+fn export_story(path: &Path, format: Option<&str>, out: Option<&Path>, piece: Option<&Piece>) -> Result<Told, String> {
     if format == Some(cli::BIBLE) {
         return export_bible(path, out, piece);
     }
@@ -188,13 +215,22 @@ fn export_story(path: &Path, format: Option<&str>, out: Option<&Path>, piece: Op
         story.close()?;
         return Err(error);
     }
-    println!("{}", exported.told(&place).join("\n"));
-    Ok(())
+    Ok(Told {
+        text: exported.told(&place).join("\n"),
+        json: json!({
+            "path": place.display().to_string(),
+            "format": exported.format.name(),
+            "draft": exported.draft,
+            "new_draft": exported.new_draft,
+            "scenes": exported.scenes,
+            "unwritten": exported.unwritten,
+        }),
+    })
 }
 
 /// Write the story bible, beside the story unless told where. It is no
 /// draft of the book, so it makes none. (OUT-007)
-fn export_bible(path: &Path, out: Option<&Path>, piece: Option<&Piece>) -> Result<(), String> {
+fn export_bible(path: &Path, out: Option<&Path>, piece: Option<&Piece>) -> Result<Told, String> {
     if piece.is_some() {
         return Err("the bible is the whole world: --chapter and --part are for the book".to_string());
     }
@@ -204,12 +240,14 @@ fn export_bible(path: &Path, out: Option<&Path>, piece: Option<&Piece>) -> Resul
     let text = storypnt::bible::bible(&*world?, &title_of(path));
     let place = out.map_or_else(|| cli::bible_path(path), Path::to_path_buf);
     tools::write_whole(&place, &text)?;
-    println!("wrote the story bible to {}", place.display());
-    Ok(())
+    Ok(Told {
+        text: format!("wrote the story bible to {}", place.display()),
+        json: json!({ "path": place.display().to_string(), "format": cli::BIBLE }),
+    })
 }
 
 /// Bring a manuscript into the story as chapters and scenes. (OUT-008)
-fn import_manuscript(path: &Path, manuscript: &Path) -> Result<(), String> {
+fn import_manuscript(path: &Path, manuscript: &Path) -> Result<Told, String> {
     let shown = manuscript.display();
     let bytes = std::fs::read(manuscript).map_err(|error| format!("cannot read {shown}: {error}"))?;
     let ending = manuscript
@@ -238,39 +276,53 @@ fn import_manuscript(path: &Path, manuscript: &Path) -> Result<(), String> {
         1 => "1 part, ".to_string(),
         n => format!("{n} parts, "),
     };
-    println!(
-        "brought in {parts}{} chapters and {} scenes, {} words, as your own prose",
-        brought.chapters, brought.scenes, brought.words
-    );
-    Ok(())
+    Ok(Told {
+        text: format!(
+            "brought in {parts}{} chapters and {} scenes, {} words, as your own prose",
+            brought.chapters, brought.scenes, brought.words
+        ),
+        json: json!({
+            "parts": brought.parts,
+            "chapters": brought.chapters,
+            "scenes": brought.scenes,
+            "words": brought.words,
+        }),
+    })
 }
 
 /// Write the whole story as text, beside it unless told where. (FILE-009)
-fn dump_story(path: &Path, out: Option<&Path>) -> Result<(), String> {
+fn dump_story(path: &Path, out: Option<&Path>) -> Result<Told, String> {
     let story = Story::open(path)?;
     let text = story.dump();
     story.close()?;
     let text = text?;
     let place = out.map_or_else(|| cli::dump_path(path), Path::to_path_buf);
     tools::write_whole(&place, &text)?;
-    println!("wrote the story as text to {}", place.display());
-    println!(
-        "read it back into a story with: storypnt load {}",
-        cli::shell_word(&place)
-    );
-    Ok(())
+    Ok(Told {
+        text: format!(
+            "wrote the story as text to {}\nread it back into a story with: storypnt load {}",
+            place.display(),
+            cli::shell_word(&place)
+        ),
+        json: json!({ "path": place.display().to_string() }),
+    })
 }
 
 /// Make a new story file from text that `dump` wrote. (FILE-009)
-fn load_story(text_path: &Path, out: Option<&Path>) -> Result<(), String> {
+fn load_story(text_path: &Path, out: Option<&Path>) -> Result<Told, String> {
     let shown = text_path.display();
     let text = std::fs::read_to_string(text_path).map_err(|error| format!("cannot read {shown}: {error}"))?;
     let place = out.map_or_else(|| cli::load_path(text_path), Path::to_path_buf);
     let story = Story::load(&text, &place).map_err(|error| format!("cannot load {shown}: {error}"))?;
     story.close()?;
-    println!("made {} from {shown}", place.display());
-    println!("open it with: storypnt {}", cli::shell_word(&place));
-    Ok(())
+    Ok(Told {
+        text: format!(
+            "made {} from {shown}\nopen it with: storypnt {}",
+            place.display(),
+            cli::shell_word(&place)
+        ),
+        json: json!({ "made": place.display().to_string() }),
+    })
 }
 
 /// One of the agent's tools, run for a person or a script. `check` exits
@@ -289,16 +341,22 @@ fn run_tool(call: &storypnt::tool_cli::Call) -> ExitCode {
 
 /// `storypnt tools`: each tool's command and what it does, the first
 /// sentence of what an agent is told of it.
-fn tools_list() -> String {
+fn tools_list() -> Told {
     let mut text = String::new();
+    let mut items = Vec::new();
     for tool in storypnt::toolbox::manifest() {
         let name = tool["name"].as_str().unwrap_or_default();
         let what = tool["description"].as_str().unwrap_or_default();
         let first = what.split_once(". ").map_or(what, |(first, _)| first);
         let first = first.trim_end_matches('.');
-        text.push_str(&format!("{:<12} {first}.\n", storypnt::tool_cli::command_of(name)));
+        let command = storypnt::tool_cli::command_of(name);
+        text.push_str(&format!("{command:<12} {first}.\n"));
+        items.push(json!({ "tool": name, "command": command, "description": what }));
     }
-    text
+    Told {
+        text: text.trim_end().to_string(),
+        json: json!({ "items": items, "next_cursor": null }),
+    }
 }
 
 /// A missing story's error, with how to make it in words a shell will

@@ -74,7 +74,8 @@ Usage:
   storypnt task submit STORY TASK REVISION --model MODEL RESULT [--message MESSAGE]
         [--scene SCENE]
   storypnt --json COMMAND ...
-                          the answer an agent is given, for the commands above
+                          the answer as one JSON object, for any command but
+                          opening a story and mcp
   storypnt config [COMMAND]
                           the models storypnt may call: config --help says more
   storypnt --help         show this help; COMMAND --help shows one command's
@@ -218,6 +219,9 @@ pub enum Command {
     Run(Run),
     /// `plan STORY [WHAT] [flags]`: what `run` would do, and nothing sent.
     Plan(Run),
+    /// A command that says what it did, asked for its answer as JSON.
+    /// (CLI-008)
+    Json(Box<Command>),
     /// The standard commands every datapnt tool has, and whether `--json`
     /// asked for the answer as JSON. (CLI-016)
     Standard(Standard, bool),
@@ -247,6 +251,8 @@ pub struct Run {
     /// it stands against its limits and the records.
     pub no_extract: bool,
     pub no_check: bool,
+    /// The plan, or how the run ended, as one JSON object. (CLI-008)
+    pub json: bool,
 }
 
 /// The family's standard commands. (CLI-016; convention 4)
@@ -307,12 +313,24 @@ fn parse_install(args: &[OsString]) -> Option<Standard> {
 /// Unicode, and storypnt must still be able to open it.
 pub fn parse(args: &[OsString]) -> Command {
     // --json may stand anywhere, and asks for the answer an agent is
-    // given. Only the tools' commands give one yet. (CLI-008)
+    // given, or for a command that is no tool, what it did as one
+    // object. (CLI-008)
     if args.iter().any(|arg| arg == "--json") {
         let rest: Vec<OsString> = args.iter().filter(|arg| *arg != "--json").cloned().collect();
         return match parse(&rest) {
             Command::Tool(call) => Command::Tool(crate::tool_cli::Call { json: true, ..call }),
             Command::Standard(standard, _) => Command::Standard(standard, true),
+            Command::Plan(request) => Command::Plan(Run { json: true, ..request }),
+            Command::Run(request) => Command::Run(Run { json: true, ..request }),
+            Command::Config(args) => Command::Json(Box::new(Command::Config(args))),
+            // The commands that say what they did.
+            command @ (Command::New(_)
+            | Command::Tools
+            | Command::Version
+            | Command::Export { .. }
+            | Command::Import { .. }
+            | Command::Dump { .. }
+            | Command::Load { .. }) => Command::Json(Box::new(command)),
             _ => Command::Usage,
         };
     }

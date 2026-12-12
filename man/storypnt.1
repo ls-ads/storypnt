@@ -514,6 +514,15 @@ With
 .BR \-\-json ,
 anywhere on the line, each of the commands above prints its answer exactly as an agent
 is sent it: one JSON object on one line, and nothing else.
+Every other command but the terminal view and
+.B mcp
+takes it too, and says what it did as one object:
+.B run
+how it ended,
+.B plan
+its plan, and
+.B config
+its models or its lines.
 .TP
 .BR "storypnt \-h" ", " "storypnt \-\-help"
 Print the usage and succeed.

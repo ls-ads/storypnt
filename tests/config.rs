@@ -591,3 +591,39 @@ fn config_misuse_exits_2_and_asks_on_stderr() {
     let failed = config(home.path(), &["show", "nobody"]);
     assert_eq!(failed.status.code(), Some(1), "{}", text(&failed.stderr));
 }
+
+/// With --json, config answers as one object: the models as items, one
+/// model's settings as fields, and what any other command says as lines.
+/// (CLI-008)
+#[test]
+fn config_answers_as_json() {
+    let home = Folder::new();
+    ok(&config(
+        home.path(),
+        &[
+            "set",
+            "opus",
+            "--api",
+            "anthropic",
+            "--model",
+            "claude-opus-5-5",
+            "--default",
+            "yes",
+        ],
+    ));
+    let listed: serde_json::Value = serde_json::from_slice(&config(home.path(), &["list", "--json"]).stdout).unwrap();
+    assert_eq!(listed["items"][0]["name"], "opus");
+    assert_eq!(listed["items"][0]["default"], true);
+    let shown: serde_json::Value =
+        serde_json::from_slice(&config(home.path(), &["--json", "show", "opus"]).stdout).unwrap();
+    assert_eq!(shown["settings"]["model"], "claude-opus-5-5");
+    let checked: serde_json::Value = serde_json::from_slice(&config(home.path(), &["check", "--json"]).stdout).unwrap();
+    assert!(
+        checked["said"][0]
+            .as_str()
+            .unwrap()
+            .starts_with("providers.ini is fine")
+    );
+    let misused = config(home.path(), &["--json", "frobnicate"]);
+    assert_eq!(misused.status.code(), Some(2));
+}

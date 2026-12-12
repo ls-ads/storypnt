@@ -1467,3 +1467,25 @@ fn a_runs_progress_goes_to_standard_error_and_its_outcome_to_standard_output() {
     assert!(progress.contains("Run 1 started."), "{progress}");
     assert!(progress.contains("[1/1] drafting \"The storm\""), "{progress}");
 }
+
+/// With --json, plan prints its plan as one object, and run how it ended,
+/// on standard output and nothing else there. (CLI-008)
+#[test]
+fn plan_and_run_answer_as_json() {
+    let standin = Standin::start(vec![written("the quay")]);
+    let bench = Bench::new(&["The storm"], &standin, "");
+    let planned = bench.plan(&["--json", "--budget", "3", ALONE[0], ALONE[1]]);
+    assert!(planned.status.success(), "{}", text(&planned.stderr));
+    let plan: serde_json::Value = serde_json::from_slice(&planned.stdout).unwrap();
+    assert_eq!(plan["steps"][0]["action"], "draft");
+    assert_eq!(plan["steps"][0]["title"], "The storm");
+    assert_eq!(plan["budget_usd"], 3.0);
+    assert!(standin.requests().is_empty());
+
+    let ran = bench.draft(&["--yes", "--json"]);
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+    let ended: serde_json::Value = serde_json::from_slice(&ran.stdout).unwrap();
+    assert_eq!(ended["run"], 1);
+    assert_eq!(ended["state"], "done");
+    assert_eq!(ended["cost_usd"], 0.0);
+}

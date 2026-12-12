@@ -381,6 +381,16 @@ With `--json`, anywhere on the line, a command prints the answer exactly
 as an agent is sent it: one JSON object on one line, and nothing else.
 Without it, the answer is words for people, with no colour.
 
+Every other command takes `--json` too, but the terminal view and `mcp`.
+`new`, `load`, `dump` and `export` give the file they made; `import`
+what it brought in; `status`, `settings` and `install` what they print;
+`plan` the plan, step by step, with its tokens, cost and budget in
+dollars; `run` how the run ended and what it spent, its progress still in
+words on standard error; `config list` and `config show NAME` the models
+and one model's settings, and any other `config` command its lines under
+`said`. `--json` never asks anything, so `config set` must be given all
+it needs.
+
 A long list comes a page at a time: `--limit` N says how many, and the end
 of a page says the `--cursor` CURSOR for the next. What `add_proposal` and
 `save-prose` give is kept as an agent's work, in the name `storypnt cli`:

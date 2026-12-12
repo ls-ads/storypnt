@@ -132,6 +132,52 @@ pub fn run(
     }
 }
 
+/// `storypnt --json config ...`: the answer as one object. The models
+/// and the settings of one come as fields; what the other commands say
+/// comes as its lines, under `said`. Nothing is ever asked: `--json` is
+/// for a script. (CLI-008)
+pub fn run_json(args: &[String]) -> Result<serde_json::Value, String> {
+    use serde_json::json;
+    let path = config::path().ok_or("cannot tell where providers.ini goes: no home folder is set")?;
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    match words.as_slice() {
+        ["path"] => Ok(json!({ "path": path.display().to_string() })),
+        [] | ["list" | "ls"] => {
+            let models = config::models(&config::parse(&read(&path)?))?;
+            let items: Vec<serde_json::Value> = models
+                .iter()
+                .map(|configured| {
+                    let model = &configured.model;
+                    json!({
+                        "name": model.name,
+                        "model": model.id,
+                        "vendor": model.vendor,
+                        "local": model.is_local(),
+                        "default": configured.default,
+                        "for": configured.jobs.iter().map(|job| job.name()).collect::<Vec<_>>(),
+                    })
+                })
+                .collect();
+            Ok(json!({ "path": path.display().to_string(), "items": items, "next_cursor": null }))
+        }
+        ["show", name] if !is_story(name) => {
+            let sections = config::parse(&read(&path)?);
+            let section = find(&sections, name)?;
+            let settings: serde_json::Map<String, serde_json::Value> = config::SETTINGS
+                .iter()
+                .filter_map(|key| section.get(key).map(|value| (key.to_string(), json!(value))))
+                .collect();
+            Ok(json!({ "name": name, "settings": settings }))
+        }
+        _ => {
+            let mut said = Vec::new();
+            run(args, &mut std::io::empty(), &mut said, &mut std::io::sink(), false)?;
+            let said = String::from_utf8_lossy(&said);
+            Ok(json!({ "said": said.lines().filter(|line| !line.is_empty()).collect::<Vec<_>>() }))
+        }
+    }
+}
+
 /// Whether a name given to `config show` is a story's: models are not
 /// named so.
 fn is_story(name: &str) -> bool {

@@ -27,11 +27,56 @@ pub fn plan(request: &Run, out: &mut dyn std::io::Write) -> Result<(), String> {
     harness::ask_vendors(&mut models);
     let mut story = Story::open(&request.story)?;
     let plan = plan_for(&mut story, request, &models)?;
-    show(&plan, &models, out)?;
+    match request.json {
+        true => writeln!(out, "{}", plan_json(&plan)).map_err(shown)?,
+        false => show(&plan, &models, out)?,
+    }
     if !plan.problems.is_empty() {
         return Err(format!("cannot start: {}", plan.problems.join("; ")));
     }
     story.close()
+}
+
+/// Millionths of a dollar as dollars, for JSON.
+fn dollars(millionths: u64) -> f64 {
+    millionths as f64 / 1_000_000.0
+}
+
+/// The plan as one object, for `--json`: what it covers, its steps, what
+/// it is expected to take and where it stops. (CLI-008)
+fn plan_json(plan: &Plan) -> serde_json::Value {
+    let steps: Vec<serde_json::Value> = plan
+        .steps
+        .iter()
+        .map(|step| {
+            serde_json::json!({
+                "action": step.action.name(),
+                "scene_id": step.target.as_str(),
+                "title": step.title,
+                "model": step.model,
+                "why": step.why,
+                "tokens": step.usage.input + step.usage.output,
+                "cost_usd": step.cost.map(dollars),
+            })
+        })
+        .collect();
+    let left: Vec<serde_json::Value> = plan
+        .passed
+        .iter()
+        .map(|passed| serde_json::json!({ "title": passed.title, "why": passed.why }))
+        .collect();
+    serde_json::json!({
+        "scope": plan.described,
+        "model": plan.model,
+        "resumes_run": plan.resumes,
+        "steps": steps,
+        "left": left,
+        "tokens": plan.tokens(),
+        "cost_usd": plan.cost().map(dollars),
+        "budget_tokens": plan.limit_tokens,
+        "budget_usd": (plan.limit_cost > 0).then(|| dollars(plan.limit_cost)),
+        "problems": plan.problems,
+    })
 }
 
 /// The plan as both commands print it: what it costs, then its steps.
@@ -99,6 +144,7 @@ pub fn run(
     let mut ended: Option<(String, String)> = None;
     let mut printing: Result<(), std::io::Error> = Ok(());
     let mut outcome: Option<String> = None;
+    let mut outcome_json = serde_json::Value::Null;
     harness::work(
         &request.story,
         run,
@@ -153,6 +199,13 @@ pub fn run(
                         true => format!("Run {run} {state}."),
                         false => format!("Run {run} {state}: {note}."),
                     };
+                    outcome_json = serde_json::json!({
+                        "run": run,
+                        "state": state,
+                        "note": note,
+                        "tokens": tokens,
+                        "cost_usd": dollars(cost),
+                    });
                     ended = Some((state, note));
                     outcome = Some(format!(
                         "{line}\nSpent {} and {} tokens in all.",
@@ -170,8 +223,10 @@ pub fn run(
         },
     )?;
     printing.map_err(shown)?;
-    if let Some(outcome) = outcome {
-        writeln!(out, "{outcome}").map_err(shown)?;
+    match (request.json, outcome) {
+        (true, _) if !outcome_json.is_null() => writeln!(out, "{outcome_json}").map_err(shown)?,
+        (false, Some(outcome)) => writeln!(out, "{outcome}").map_err(shown)?,
+        _ => {}
     }
     match ended {
         Some((state, _)) if state == "done" => Ok(()),

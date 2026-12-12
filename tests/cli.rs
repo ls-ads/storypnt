@@ -359,7 +359,12 @@ fn a_tool_command_answers_as_the_agent_is_answered() {
     let words = text(&storypnt(&["events", story, "--order", "story"]).stdout);
     assert!(words.starts_with("Events in story time"), "{words}");
     assert!(!words.contains("[Story data"), "{words}");
-    assert_eq!(storypnt(&["export", story, "--json"]).status.code(), Some(2));
+    // A command that is no tool answers too, with what it did. (CLI-008)
+    let exported = storypnt(&["export", story, "--json"]);
+    assert_eq!(exported.status.code(), Some(0), "{}", text(&exported.stderr));
+    let exported: serde_json::Value = serde_json::from_slice(&exported.stdout).unwrap();
+    assert!(exported["draft"].is_number());
+    std::fs::remove_file(exported["path"].as_str().unwrap()).unwrap();
 }
 
 /// `authorship` prints who wrote the book, or one scene, and changes
@@ -915,4 +920,35 @@ fn the_standard_commands_status_settings_and_install_answer() {
     assert_eq!(powered["allowance"]["command"][5], "content,direct");
     assert!(!folder.path().join("opencode.json").exists());
     assert_one_line_error(&storypnt(&["install", "mcp-nowhere", story]), "no install target");
+}
+
+/// With --json the commands that make or write a file say what they did
+/// as one object on standard output, and nothing else. (CLI-008)
+#[test]
+fn file_commands_answer_as_json() {
+    let folder = Folder::new();
+    let json = |args: &[&str]| -> serde_json::Value {
+        let output = storypnt_in(folder.path(), args);
+        assert!(output.status.success(), "{args:?}: {}", text(&output.stderr));
+        serde_json::from_slice(&output.stdout).unwrap_or_else(|_| panic!("{args:?}: {}", text(&output.stdout)))
+    };
+    assert_eq!(json(&["--json", "new", "tides.storypnt"])["made"], "tides.storypnt");
+    assert_eq!(
+        json(&["dump", "tides.storypnt", "--json"])["path"],
+        "tides.storypnt.txt"
+    );
+    assert_eq!(
+        json(&["--json", "load", "tides.storypnt.txt", "--out", "again.storypnt"])["made"],
+        "again.storypnt"
+    );
+    let exported = json(&["--json", "export", "tides.storypnt"]);
+    assert_eq!(exported["draft"], 1);
+    assert!(folder.path().join(exported["path"].as_str().unwrap()).exists());
+    assert!(json(&["--json", "tools"])["items"].as_array().unwrap().len() > 10);
+    assert_eq!(json(&["--json", "--version"])["name"], "storypnt");
+    // The terminal view has no answer to give.
+    assert_eq!(
+        storypnt_in(folder.path(), &["--json", "tides.storypnt"]).status.code(),
+        Some(2)
+    );
 }
