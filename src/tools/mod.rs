@@ -133,6 +133,12 @@ impl Story {
         Store::older_format(path)
     }
 
+    /// The id of the story at `path`, read without opening it for use: an
+    /// older story is not upgraded by it. None where it cannot be read.
+    pub fn id_unopened(path: &Path) -> Option<String> {
+        Store::id_unopened(path)
+    }
+
     /// Make a new story file at `path` from text that `dump` wrote: the
     /// same story, with the same ids, and no history yet. (FILE-009)
     pub fn load(text: &str, path: &Path) -> Result<Story, String> {

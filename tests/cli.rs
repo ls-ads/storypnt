@@ -303,8 +303,33 @@ fn mcp_upgrades_no_story_and_names_the_command_that_does() {
     let folder = Folder::new();
     let story = format_7_story(&folder);
     let before = std::fs::read(&story).unwrap();
+    let own = folder.file("own");
+    // A power the author has not allowed is refused even before the story
+    // is upgraded, and the file is not touched. (AGENT-017)
+    let unallowed = Command::new(env!("CARGO_BIN_EXE_storypnt"))
+        .args(["mcp", story.to_str().unwrap(), "--allow-content"])
+        .env("STORYPNT_TEST_OWN_FOLDER", &own)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(unallowed.status.code(), Some(1), "{}", text(&unallowed.stdout));
+    assert!(
+        text(&unallowed.stderr).contains("does not allow content"),
+        "{}",
+        text(&unallowed.stderr)
+    );
+    assert_eq!(std::fs::read(&story).unwrap(), before);
+    let key = storypnt::policy::StoryKey {
+        id: storypnt::tools::Story::id_unopened(&story).expect("a format 7 story says its id"),
+        path: story.canonicalize().unwrap(),
+    };
+    storypnt::policy::Trust::at(own.clone())
+        .set(&key, &[storypnt::policy::Power::Content])
+        .unwrap();
+    assert_eq!(std::fs::read(&story).unwrap(), before);
     let mut child = Command::new(env!("CARGO_BIN_EXE_storypnt"))
         .args(["mcp", story.to_str().unwrap(), "--allow-content"])
+        .env("STORYPNT_TEST_OWN_FOLDER", &own)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -342,7 +367,7 @@ fn mcp_upgrades_no_story_and_names_the_command_that_does() {
     );
     // Nothing of the person's changed: the file as it was, and no copy.
     assert_eq!(std::fs::read(&story).unwrap(), before);
-    assert_eq!(folder.names(), ["old.storypnt"]);
+    assert_eq!(folder.names(), ["old.storypnt", "own"]);
 
     let upgraded = storypnt(&["upgrade", story.to_str().unwrap()]);
     assert!(upgraded.status.success(), "{}", text(&upgraded.stderr));
@@ -768,12 +793,22 @@ fn import_brings_a_manuscript_in_as_chapters_and_scenes() {
         "# Low Water\n\nThe stair gave way.\n\n* * *\n\nMorning came.\n\n# The Letter\n\nIt was forged.\n",
     )
     .unwrap();
-    let output = storypnt_in(folder.path(), &["import", "tides.storypnt", "tides.md"]);
-    assert!(output.status.success(), "{}", text(&output.stderr));
+    // From a pipe, which may be an agent's script, nothing comes in.
+    let piped = storypnt_in(folder.path(), &["import", "tides.storypnt", "tides.md"]);
+    assert_eq!(piped.status.code(), Some(1));
+    assert!(
+        text(&piped.stderr).contains("not from a script"),
+        "{}",
+        text(&piped.stderr)
+    );
+    let told = storypnt::manuscript::import(&path, &folder.file("tides.md"), true).unwrap();
     assert_eq!(
-        text(&output.stdout),
-        "brought in 2 chapters and 3 scenes, 9 words, as your own prose\n\
-         storypnt extract tides.storypnt proposes the people, places and events it tells of, for review\n"
+        told.text,
+        format!(
+            "brought in 2 chapters and 3 scenes, 9 words, as your own prose\n\
+             storypnt extract {} proposes the people, places and events it tells of, for review",
+            path.display()
+        )
     );
     let outline = storypnt_in(folder.path(), &["--json", "outline", "tides.storypnt"]);
     let answer: serde_json::Value = serde_json::from_slice(&outline.stdout).unwrap();
@@ -791,8 +826,7 @@ fn import_brings_a_manuscript_in_as_chapters_and_scenes() {
     );
 
     std::fs::write(folder.file("empty.txt"), "\n\n").unwrap();
-    let empty = storypnt_in(folder.path(), &["import", "tides.storypnt", "empty.txt"]);
-    assert_eq!(empty.status.code(), Some(1));
+    assert!(storypnt::manuscript::import(&path, &folder.file("empty.txt"), true).is_err());
 }
 
 /// A Word document, compressed as Word writes one, comes in by its
@@ -804,12 +838,11 @@ fn import_reads_a_word_document_by_its_headings() {
     storypnt::tools::Story::create(&path).unwrap().close().unwrap();
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/low-tide.docx");
     std::fs::copy(fixture, folder.file("low-tide.docx")).unwrap();
-    let output = storypnt_in(folder.path(), &["import", "tides.storypnt", "low-tide.docx"]);
-    assert!(output.status.success(), "{}", text(&output.stderr));
+    let told = storypnt::manuscript::import(&path, &folder.file("low-tide.docx"), true).unwrap();
     assert!(
-        text(&output.stdout).starts_with("brought in 2 parts, 2 chapters and 3 scenes"),
+        told.text.starts_with("brought in 2 parts, 2 chapters and 3 scenes"),
         "{}",
-        text(&output.stdout)
+        told.text
     );
     let prose = storypnt_in(folder.path(), &["prose", "tides.storypnt", "--chapter", "Low Water"]);
     let prose = text(&prose.stdout);
@@ -818,13 +851,8 @@ fn import_reads_a_word_document_by_its_headings() {
     assert!(!prose.contains("Low Tide"), "{prose}");
 
     std::fs::write(folder.file("broken.docx"), "not a zip").unwrap();
-    let broken = storypnt_in(folder.path(), &["import", "tides.storypnt", "broken.docx"]);
-    assert_eq!(broken.status.code(), Some(1));
-    assert!(
-        text(&broken.stderr).contains("cannot read broken.docx"),
-        "{}",
-        text(&broken.stderr)
-    );
+    let broken = storypnt::manuscript::import(&path, &folder.file("broken.docx"), true).unwrap_err();
+    assert!(broken.contains("broken.docx"), "{broken}");
 }
 
 /// An allowance is honoured from one place alone, the person's folder as the system
@@ -974,8 +1002,10 @@ fn the_standard_commands_status_settings_and_install_answer() {
     assert_eq!(json["waiting"], 0);
     assert!(json.get("runs").is_none(), "nothing empty is sent");
 
-    let set = storypnt(&["settings", "set", story, "genre", "sea fantasy"]);
-    assert!(set.status.success(), "{}", text(&set.stderr));
+    // From a pipe, which may be an agent's script, a setting is not set.
+    let piped = storypnt(&["settings", "set", story, "genre", "sea fantasy"]);
+    assert_one_line_error(&piped, "not from a script");
+    storypnt::status_cli::settings_set(Path::new(story), "genre", "sea fantasy", true).unwrap();
     let shown = text(&storypnt(&["settings", "show", story]).stdout);
     assert!(shown.lines().any(|line| line == "genre: sea fantasy"), "{shown}");
     assert_one_line_error(

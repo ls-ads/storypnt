@@ -353,6 +353,13 @@ The trim size follows the format's name after a colon, `:export pdf:6x9`:
   PDF, as printers ask. A typst built without its own fonts would set
   pages with no type; storypnt reads the PDF for the font before it keeps
   it, and if it is not there, writes nothing and says so.
+- Libertinus Serif has Latin, Greek, Cyrillic and Hebrew letters, and no
+  others. A book with letters of another script, such as Chinese or
+  Arabic, is refused before typst runs, naming the script: export the
+  format `typst` and set it with a font that has them.
+- typst works in a folder of its own in your system's temporary folder,
+  removed when it ends. If storypnt is killed while typst runs, the folder
+  is left; the next PDF export removes any such folder an hour old.
 - The margin on the inside is 0.875 in, which Kindle Direct Publishing
   asks of its thickest books, so the gutter is wide enough however long
   the book; the other margins are 0.5 in, with room above and below for

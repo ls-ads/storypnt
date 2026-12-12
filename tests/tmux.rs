@@ -428,3 +428,41 @@ fn an_agents_change_shows_while_the_author_types_nothing() {
     tmux.wait_for_exit();
     assert_eq!(folder.names(), ["idle.storypnt"]);
 }
+
+/// In a real terminal, the commands that are the author's own run as the
+/// author: a setting is set, a manuscript comes in as the author's prose,
+/// and saved prose is recorded as the person at the terminal. Run from a
+/// pipe the first two are refused; tests/cli.rs shows that. (Convention
+/// A16, SAFE-020)
+#[test]
+#[ignore = "needs tmux; CI runs it on Linux and macOS"]
+fn at_a_real_terminal_the_authors_own_commands_run_as_the_author() {
+    let folder = Folder::new();
+    let story = folder.file("bell.storypnt");
+    make_story(&story);
+    let manuscript = folder.file("bell.md");
+    std::fs::write(&manuscript, "# Low Water\n\nThe stair gave way\n").unwrap();
+    let program = quoted(env!("CARGO_BIN_EXE_storypnt"));
+    let on = quoted(&story.display().to_string());
+    let line = format!(
+        "{program} settings set {on} genre sea && {program} import {on} {} \
+         && {program} save-prose {on} 'The stair gave way' 'It held.' && echo ALL-RAN; sleep 30",
+        quoted(&manuscript.display().to_string())
+    );
+    let tmux = Tmux::start("author", &line);
+    tmux.wait_for("ALL-RAN");
+
+    let mut opened = storypnt::tools::Story::open(&story).unwrap();
+    let world = opened.world().unwrap();
+    let own = world.story().unwrap().id.clone();
+    assert_eq!(world.text(&own, "genre"), Some("sea"));
+    let versions = opened.versions().unwrap();
+    assert_eq!(versions.len(), 2, "{versions:?}");
+    for version in &versions {
+        assert_eq!(version.writer, "author", "{version:?}");
+    }
+    assert_eq!(versions[1].actor, storypnt::tools::AT_TERMINAL);
+    let head = opened.head().unwrap();
+    let change = opened.history_change(head).unwrap().unwrap();
+    assert_eq!(change.decided, storypnt::tools::AUTHOR);
+}

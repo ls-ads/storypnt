@@ -18,6 +18,13 @@
 //! - **A time limit.** A run that takes longer is stopped. The PDF is
 //!   read back only from a run that ended well, and written to its place
 //!   whole, so a stopped run leaves nothing where the book would go.
+//! - **Nothing left behind.** A storypnt killed mid-run cannot remove its
+//!   folder, so each run first removes any such folder an hour old: no
+//!   run lasts that long, and another user's are not this user's to touch.
+//! - **Only letters its font has.** Libertinus Serif has Latin, Greek,
+//!   Cyrillic and Hebrew letters and no others; a book with letters of any
+//!   other script is refused before typst runs, as its pages would show
+//!   empty boxes.
 
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
@@ -90,6 +97,14 @@ fn or_source() -> &'static str {
 /// The PDF typst makes from `source`, dated `made` (seconds since 1970),
 /// so one draft always gives the same file.
 pub fn pdf(source: &str, made: i64) -> Result<Vec<u8>, String> {
+    if let Some(script) = uncovered_script(source) {
+        return Err(format!(
+            "{FONT}, the font storypnt sets a book in, has no {script} letters, which the book uses, \
+             so its pages would show empty boxes. Nothing was written: export the format typst and \
+             set it with a font that has them"
+        ));
+    }
+    sweep_leftovers(&std::env::temp_dir());
     let folder = Folder::new().map_err(|error| format!("cannot make a folder for typst: {error}"))?;
     let input = folder.path.join("book.typ");
     let output = folder.path.join("book.pdf");
@@ -232,6 +247,80 @@ impl Drop for Folder {
     }
 }
 
+/// How old a run's folder must be before another run takes it for one
+/// left behind: far past the longest a run may take.
+const LEFT_BEHIND: Duration = Duration::from_secs(60 * 60);
+
+/// Remove from `place` the folders of runs that ended without removing
+/// their own, as a killed storypnt does. A folder is taken as left when
+/// nothing in it has changed for an hour; one this user may not remove,
+/// as another user's, is left as it is.
+pub fn sweep_leftovers(place: &Path) {
+    for folder in folders_in(place) {
+        let changed = |path: &Path| std::fs::metadata(path).and_then(|data| data.modified()).ok();
+        let inside: Vec<_> = std::fs::read_dir(&folder)
+            .map(|entries| {
+                entries
+                    .filter_map(Result::ok)
+                    .filter_map(|entry| changed(&entry.path()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let last = match inside.into_iter().max() {
+            Some(last) => Some(last),
+            None => changed(&folder),
+        };
+        let old = last
+            .and_then(|last| last.elapsed().ok())
+            .is_some_and(|age| age > LEFT_BEHIND);
+        if old {
+            let _ = std::fs::remove_dir_all(&folder);
+        }
+    }
+}
+
+/// The first script in `source` whose letters the book's font lacks, by
+/// name; None when it has them all. Only letters are weighed: marks and
+/// symbols are typst's to fall back on.
+pub fn uncovered_script(source: &str) -> Option<&'static str> {
+    source
+        .chars()
+        .filter(|c| c.is_alphabetic() && !font_has(*c))
+        .map(script_of)
+        .next()
+}
+
+/// Whether Libertinus Serif has the letter `c`: Latin, Greek, Cyrillic
+/// and Hebrew.
+fn font_has(c: char) -> bool {
+    matches!(c,
+        '\u{0000}'..='\u{02FF}'   // Latin, its extensions, IPA, modifiers
+        | '\u{0370}'..='\u{052F}' // Greek, Cyrillic
+        | '\u{0590}'..='\u{05FF}' // Hebrew
+        | '\u{1D00}'..='\u{1DBF}' // phonetic extensions
+        | '\u{1E00}'..='\u{1FFF}' // Latin and Greek extended
+        | '\u{2070}'..='\u{218F}' // super- and subscripts, letterlike
+        | '\u{2C60}'..='\u{2C7F}' // Latin extended C
+        | '\u{A720}'..='\u{A7FF}' // Latin extended D
+        | '\u{FB00}'..='\u{FB4F}') // ligatures, Hebrew forms
+}
+
+/// The name of the script a letter the font lacks belongs to.
+fn script_of(c: char) -> &'static str {
+    match c {
+        '\u{0530}'..='\u{058F}' => "Armenian",
+        '\u{0600}'..='\u{08FF}' | '\u{FB50}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}' => "Arabic",
+        '\u{0900}'..='\u{0DFF}' => "Indic",
+        '\u{0E00}'..='\u{0EFF}' => "Thai or Lao",
+        '\u{10A0}'..='\u{10FF}' => "Georgian",
+        '\u{1100}'..='\u{11FF}' | '\u{AC00}'..='\u{D7AF}' => "Korean",
+        '\u{1200}'..='\u{139F}' => "Ethiopic",
+        '\u{3040}'..='\u{30FF}' => "Japanese",
+        '\u{3400}'..='\u{9FFF}' | '\u{F900}'..='\u{FAFF}' | '\u{20000}'..='\u{2FA1F}' => "Chinese",
+        _ => "such",
+    }
+}
+
 /// Where typst's folders are made, for a test to see none is left.
 pub fn folders_in(place: &Path) -> Vec<PathBuf> {
     std::fs::read_dir(place)
@@ -257,6 +346,46 @@ mod tests {
         let said = "error: unexpected argument\n  ┌─ book.typ:9:3\n  │\n9 │   (\"A secret line\", false),\n";
         assert_eq!(first_error(said), "error: unexpected argument");
         assert_eq!(first_error(""), "it gave no reason");
+    }
+
+    /// The font's own scripts pass; a book in another is refused by the
+    /// script's name, before typst runs. (OUT-004)
+    #[test]
+    fn a_book_in_a_script_the_font_lacks_is_refused_by_name() {
+        assert_eq!(uncovered_script("Ἐν ἀρχῇ, «Привет», שָׁלוֹם, naïve façade — ﬁn"), None);
+        assert_eq!(uncovered_script("She said 你好 and left"), Some("Chinese"));
+        assert_eq!(uncovered_script("مرحبا"), Some("Arabic"));
+        assert_eq!(uncovered_script("★ ☂ 🙂"), None);
+        let refused = pdf("#set text(lang: \"zh\")\n雨巷", 0).unwrap_err();
+        assert!(
+            refused.contains("no Chinese letters") && !refused.contains("雨"),
+            "{refused}"
+        );
+    }
+
+    /// A folder a killed run left is removed by the next run; a folder of
+    /// a run under way is not. (OUT-004)
+    #[test]
+    fn a_folder_a_killed_run_left_is_removed_by_the_next() {
+        let place = std::env::temp_dir().join(format!("storypnt-sweep-test-{}", std::process::id()));
+        std::fs::create_dir_all(&place).unwrap();
+        let left = place.join("storypnt-typst-1-00000000000000aa");
+        let busy = place.join("storypnt-typst-2-00000000000000bb");
+        for folder in [&left, &busy] {
+            std::fs::create_dir_all(folder).unwrap();
+            std::fs::write(folder.join("book.typ"), "x").unwrap();
+        }
+        let hours_ago = std::time::SystemTime::now() - Duration::from_secs(2 * 60 * 60);
+        std::fs::File::options()
+            .write(true)
+            .open(left.join("book.typ"))
+            .unwrap()
+            .set_modified(hours_ago)
+            .unwrap();
+        sweep_leftovers(&place);
+        let (left_gone, busy_kept) = (!left.exists(), busy.exists());
+        let _ = std::fs::remove_dir_all(&place);
+        assert!(left_gone && busy_kept, "left gone {left_gone}, busy kept {busy_kept}");
     }
 
     #[test]

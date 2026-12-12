@@ -428,7 +428,11 @@ fn versioned(agent: &mut Agent, name: &str, mut answer: Answer) -> Result<Answer
 }
 
 /// What ties a cursor to the query it came from: the tool and every
-/// argument but where the page starts and how long it is.
+/// argument but where the page starts and how long it is. It is not
+/// keyed: the command line hands a cursor from one run to the next, so
+/// no key held by one process would do. A mark made by hand opens no
+/// more than `offset` gives anyone, and the page it names is checked
+/// against the list as it stands (`Page::range`).
 fn query_mark(name: &str, args: &Json) -> String {
     let query: std::collections::BTreeMap<&String, &Json> = args
         .as_object()

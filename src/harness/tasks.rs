@@ -520,14 +520,20 @@ fn fits(schema: &Json, value: &Json, at: &str) -> Result<(), String> {
         }
         "array" => {
             let items = value.as_array().ok_or_else(|| here("as other than an array"))?;
+            if let Some(least) = schema["minItems"].as_u64()
+                && (items.len() as u64) < least
+            {
+                return Err(here(&format!("fewer than {least}")));
+            }
             for (n, item) in items.iter().enumerate() {
                 fits(&schema["items"], item, &format!("{at}[{n}]"))?;
             }
         }
         "string" => {
             let text = value.as_str().ok_or_else(|| here("as other than a string"))?;
+            // Spaces alone are no text: a draft of blanks is an empty one.
             if let Some(least) = schema["minLength"].as_u64()
-                && (text.chars().count() as u64) < least
+                && (text.trim().chars().count() as u64) < least
             {
                 return Err(here("empty"));
             }
@@ -570,6 +576,10 @@ mod tests {
     #[test]
     fn an_answer_is_held_to_each_part_of_its_schema() {
         assert!(shaped(Task::DraftScene, &json!({ "text": "" })).is_err());
+        assert!(shaped(Task::DraftScene, &json!({ "text": " \n\t " })).is_err());
+        let listed = json!({ "type": "array", "minItems": 1, "items": { "type": "string" } });
+        assert!(fits_schema(&listed, &json!([]), "proposals").is_err());
+        assert!(fits_schema(&listed, &json!(["p1"]), "proposals").is_ok());
         assert!(shaped(Task::DraftScene, &json!({ "text": "She ran." })).is_ok());
         let changes = |change: Json| shaped(Task::Extract, &json!({ "changes": [change] })).map(|_| ());
         assert!(changes(json!({ "add": "place", "name": "The quay" })).is_ok());
@@ -594,7 +604,7 @@ mod tests {
     #[test]
     fn a_result_of_the_wrong_shape_is_refused_with_why() {
         assert!(drafted(&json!({ "text": "It rained." })).is_ok());
-        assert!(drafted(&json!({ "text": "  " })).unwrap_err().contains("no text"));
+        assert!(drafted(&json!({ "text": "  " })).unwrap_err().contains("text empty"));
         assert!(
             drafted(&json!({ "prose": "x" }))
                 .unwrap_err()

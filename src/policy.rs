@@ -598,6 +598,62 @@ pub struct Left {
 /// What an agent is told of a story in an older format, which the MCP
 /// server does not upgrade: the person does, with the command named.
 /// `None` when the story is in this storypnt's format. (Convention A17)
+/// Whether each power in `powers` is allowed for the story `key` names in
+/// `trust`'s file; if not, why, and how the author allows it.
+/// (AGENT-017, family convention A12)
+fn granted(trust: &Trust, key: &StoryKey, powers: Powers, path: &Path) -> Result<(), String> {
+    let story = crate::cli::shell_word(path);
+    // A file that cannot be read grants nothing, and the refusal says
+    // which file and why. (Family convention A12)
+    let allowed = if Power::ALL.iter().any(|power| powers.has(*power)) {
+        trust.allowed_or_why(key).map_err(|why| {
+            format!(
+                "no power can be granted: {why}; the author allows powers with: storypnt config set {story} --allow"
+            )
+        })?
+    } else {
+        Vec::new()
+    };
+    let missing: Vec<Power> = Power::ALL
+        .into_iter()
+        .filter(|power| powers.has(*power) && !allowed.contains(power))
+        .collect();
+    if !missing.is_empty() {
+        let flags: Vec<String> = missing.iter().map(|power| power.flag()).collect();
+        let names: Vec<&str> = missing.iter().map(|power| power.name()).collect();
+        let file = trust.file().map(|file| file.display().to_string()).unwrap_or_default();
+        return Err(format!(
+            "{} {} given, but {file} does not allow {} for this story; the author allows it, at a terminal, with: storypnt config set {story} --allow {}",
+            flags.join(" and "),
+            if flags.len() == 1 { "is" } else { "are" },
+            names.join(" or "),
+            names.join(",")
+        ));
+    }
+    Ok(())
+}
+
+/// Whether `powers` are allowed for a story waiting to be upgraded, which
+/// is not opened: its id is read from the file as it stands. One too old
+/// to say its id grants no power, as none can have been allowed for it.
+/// The check is made all the same, so flags the author never allowed are
+/// refused whether or not the story is upgraded yet. (AGENT-017)
+pub fn granted_unopened(path: &Path, trust: &Trust, powers: Powers) -> Result<(), String> {
+    if !Power::ALL.iter().any(|power| powers.has(*power)) {
+        return Ok(());
+    }
+    let id = Story::id_unopened(path).ok_or_else(|| {
+        format!(
+            "no power can be granted: the story is too old to say which story it is; the person runs storypnt upgrade {} first",
+            crate::cli::shell_word(path)
+        )
+    })?;
+    let path_found = path
+        .canonicalize()
+        .map_err(|error| format!("cannot find where {} is: {error}", path.display()))?;
+    granted(trust, &StoryKey { id, path: path_found }, powers, path)
+}
+
 pub fn waits_for_upgrade(path: &Path) -> Result<Option<String>, String> {
     let Some(format) = Story::older_format(path)? else {
         return Ok(None);
@@ -671,38 +727,7 @@ impl Agent {
     /// never quietly dropped. (AGENT-017)
     pub fn open_granted(path: &Path, trust: Trust, powers: Powers) -> Result<Agent, String> {
         let agent = Agent::open(path, trust, powers)?;
-        let story = crate::cli::shell_word(path);
-        // A file that cannot be read grants nothing, and the refusal says
-        // which file and why. (Family convention A12)
-        let allowed = if Power::ALL.iter().any(|power| powers.has(*power)) {
-            agent.trust.allowed_or_why(&agent.key).map_err(|why| {
-                format!(
-                    "no power can be granted: {why}; the author allows powers with: storypnt config set {story} --allow"
-                )
-            })?
-        } else {
-            Vec::new()
-        };
-        let missing: Vec<Power> = Power::ALL
-            .into_iter()
-            .filter(|power| powers.has(*power) && !allowed.contains(power))
-            .collect();
-        if !missing.is_empty() {
-            let flags: Vec<String> = missing.iter().map(|power| power.flag()).collect();
-            let names: Vec<&str> = missing.iter().map(|power| power.name()).collect();
-            let file = agent
-                .trust
-                .file()
-                .map(|file| file.display().to_string())
-                .unwrap_or_default();
-            return Err(format!(
-                "{} {} given, but {file} does not allow {} for this story; the author allows it, at a terminal, with: storypnt config set {story} --allow {}",
-                flags.join(" and "),
-                if flags.len() == 1 { "is" } else { "are" },
-                names.join(" or "),
-                names.join(",")
-            ));
-        }
+        granted(&agent.trust, &agent.key, powers, path)?;
         Ok(agent)
     }
 

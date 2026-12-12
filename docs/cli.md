@@ -93,7 +93,7 @@ calls the model.
 | `storypnt new` STORY | Make a new, empty story file. |
 | `storypnt status` STORY | The story at a glance, from the file alone: scenes written and stale, what waits in Review, and runs by how they stand. |
 | `storypnt settings show` STORY | The story's own settings: title, logline, genre, tense and the rest. |
-| `storypnt settings set` STORY KEY VALUE | Set one of them, as `settings show` names it; an empty VALUE clears it. |
+| `storypnt settings set` STORY KEY VALUE | Set one of them, as `settings show` names it; an empty VALUE clears it. Only typed at a terminal: from a script it is refused. |
 | `storypnt install` TARGET STORY | Print how to register `storypnt mcp` for the story with `mcp-claude-code` or `mcp-opencode`. `--allow` POWERS (`content,direct,spend`) adds the flags and the `storypnt config set` line each power needs; `--run` registers it. |
 | `storypnt check` STORY | Check the plan and the drafts against the story, and print what it finds. |
 | `storypnt authorship` STORY | Print who wrote the book, or one scene: you, a model or an agent. |
@@ -218,7 +218,8 @@ more.
 
 `storypnt import` STORY MANUSCRIPT brings a manuscript you have already
 written into the story, after whatever it tells: make the story with
-`storypnt new` first. A file ending `.md` or `.markdown` is read as
+`storypnt new` first. Its prose comes in as yours, so it runs only when
+typed at a terminal; from a script it is refused. A file ending `.md` or `.markdown` is read as
 Markdown, one ending `.docx` as a Word document, anything else as plain
 text.
 

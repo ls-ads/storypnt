@@ -65,8 +65,11 @@ a run stops it straight away.
 storypnt treats two things as you: the viewer, and the command line when
 it is typed at a terminal. A storypnt command run without a terminal, from
 a script or from an agent's shell, is treated as an agent is: the prose it
-saves waits for you to choose it, and it cannot revert your changes. The
-history records which of the three made each change. An agent that
+saves waits for you to choose it, and it cannot revert your changes.
+`settings set`, which can widen the content levels, and `import`, which
+brings prose in as yours, run only at a terminal; from anywhere else they
+are refused. The working copy is read only by the viewer, which always
+has a terminal. The history records which of the three made each change. An agent that
 controls a shell can pretend to be a terminal, so this is a guard against
 mistakes, not against an agent set on getting round it.
 

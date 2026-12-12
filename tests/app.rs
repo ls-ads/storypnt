@@ -5345,3 +5345,58 @@ fn tab_moves_between_the_panes_in_the_plot_as_everywhere() {
     session.keys("0");
     assert_eq!(session.status(), first);
 }
+
+/// A grade a model gives with its reading, asked or not, is shown on no
+/// surface: not in what the tools answer over MCP when a caller gives the
+/// reading back, nor in what `check` gives, nor in the viewer's checks.
+/// The command line and the file are held in tests/run.rs. (CHECK-006)
+#[test]
+fn a_models_grade_is_shown_neither_over_mcp_nor_in_the_viewer() {
+    let mut session = Session::made(|story| {
+        let fall = story.add_event_near(None, true, "The stair gives way").unwrap();
+        story
+            .save_prose(&fall, "The stair gave way under her.", AUTHOR, "")
+            .unwrap();
+    });
+    let scene = {
+        let mut story = Story::open(&session.path).unwrap();
+        let world = story.world().unwrap();
+        storypnt::plot::telling(&world)[0].clone()
+    };
+    let mut agent = session.agent("claude-code");
+    let run = |agent: &mut Agent, tool: &str, args: serde_json::Value| -> String {
+        let answer = storypnt::toolbox::run(agent, tool, &args).unwrap();
+        answer
+            .map(|answer| format!("{} {}", answer.json, answer.text))
+            .unwrap_or_else(|why| why)
+    };
+    let prepared = storypnt::toolbox::run(
+        &mut agent,
+        "check_scene",
+        &json!({ "scene": scene.as_str(), "model": "caller" }),
+    )
+    .unwrap()
+    .unwrap();
+    let mut said = run(
+        &mut agent,
+        "submit_task",
+        json!({ "scene": scene.as_str(), "task": "check_scene", "revision": prepared.json["revision"],
+                "model": "qwen3",
+                "result": { "violence": 0, "sex": 0, "against": [],
+                            "score": "8.5/10", "grade": "B-plus", "rating": "four stars", "quality": "strong" } }),
+    );
+    // A reading given back with a grade is refused whole, by the field's
+    // name and none of its values; a model on a profile has its grade
+    // dropped instead, which tests/run.rs holds.
+    assert!(said.contains("has no field"), "{said}");
+    said.push_str(&run(&mut agent, "check", json!({ "scene": scene.as_str() })));
+    said.push_str(&run(&mut agent, "check", json!({})));
+    agent.close().unwrap();
+    session.keys(":checks\n");
+    said.push_str(&session.screen().join("\n"));
+    session.keys("\u{1b}gtgtjx");
+    said.push_str(&session.screen().join("\n"));
+    for grade in ["8.5/10", "B-plus", "four stars", "strong"] {
+        assert!(!said.contains(grade), "{grade} shown:\n{said}");
+    }
+}

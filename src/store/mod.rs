@@ -171,6 +171,36 @@ impl Store {
         Ok((format < schema::FORMAT).then_some(format))
     }
 
+    /// The id of the story at `path`, read without opening it for use: a
+    /// story in a format before this one stays as it is, and no file is
+    /// made next to it. None when it cannot be read, as from a story too
+    /// old to have one.
+    pub fn id_unopened(path: &Path) -> Option<String> {
+        let mut wal = path.as_os_str().to_owned();
+        wal.push("-wal");
+        let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX | OpenFlags::SQLITE_OPEN_URI;
+        // Closed, the file is read as it stands, as immutable; open
+        // elsewhere, SQLite must read its log as well.
+        let conn = match Path::new(&wal).exists() {
+            true => Connection::open_with_flags(path, flags).ok()?,
+            false => {
+                let shown = path
+                    .to_str()?
+                    .replace('\\', "/")
+                    .replace('?', "%3f")
+                    .replace('#', "%23");
+                let rooted = if shown.starts_with('/') {
+                    shown
+                } else {
+                    format!("/{shown}")
+                };
+                Connection::open_with_flags(format!("file:{rooted}?immutable=1"), flags).ok()?
+            }
+        };
+        conn.query_row("SELECT value FROM meta WHERE key = 'story_id'", [], |row| row.get(0))
+            .ok()
+    }
+
     /// Open the story file at `path`, refusing anything that is not a story
     /// this version can read. (FILE-003)
     pub fn open(path: &Path) -> Result<Store, String> {

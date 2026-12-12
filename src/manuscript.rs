@@ -13,7 +13,10 @@
 
 use crate::export::xml;
 use crate::model::{Id, Side, Value};
+use crate::status_cli::{BY_A_PERSON, Told};
 use crate::tools::{AUTHOR, Story};
+use serde_json::json;
+use std::path::Path;
 
 /// A manuscript as read: its parts in order. A book with no parts is one
 /// part with no name.
@@ -398,6 +401,62 @@ pub fn bring_in(story: &mut Story, book: &Manuscript) -> Result<Brought, String>
         }
     }
     Ok(brought)
+}
+
+/// Bring a manuscript into the story as chapters and scenes. (OUT-013)
+///
+/// The prose comes in as the author's own, so it is brought in for
+/// someone typing at a terminal alone: from a script, which may be an
+/// agent's, it is refused before anything is read. (Convention A16, SAFE-020)
+pub fn import(path: &Path, manuscript: &Path, at_terminal: bool) -> Result<Told, String> {
+    if !at_terminal {
+        return Err(BY_A_PERSON.replace("{what}", "import brings prose in as yours"));
+    }
+    let shown = manuscript.display();
+    let bytes = std::fs::read(manuscript).map_err(|error| format!("cannot read {shown}: {error}"))?;
+    let ending = manuscript
+        .extension()
+        .and_then(|ending| ending.to_str())
+        .unwrap_or_default()
+        .to_lowercase();
+    let book = match ending.as_str() {
+        "docx" => {
+            let text = docx_markdown(&bytes).map_err(|error| format!("cannot read {shown}: {error}"))?;
+            read(&text, true)
+        }
+        "md" | "markdown" => read(&String::from_utf8_lossy(&bytes), true),
+        _ => read(&String::from_utf8_lossy(&bytes), false),
+    };
+    if book.parts.is_empty() {
+        return Err(format!("{shown} holds no text to bring in"));
+    }
+    let mut story = Story::open(path)?;
+    let brought = bring_in(&mut story, &book);
+    story.close()?;
+    let brought = brought?;
+    let parts = match brought.parts {
+        0 => String::new(),
+        1 => "1 part, ".to_string(),
+        n => format!("{n} parts, "),
+    };
+    Ok(Told {
+        // The prose comes in with no records of who and what is in it:
+        // the extract task proposes them, for review. (OUT-013)
+        text: format!(
+            "brought in {parts}{} chapters and {} scenes, {} words, as your own prose\n\
+             storypnt extract {} proposes the people, places and events it tells of, for review",
+            brought.chapters,
+            brought.scenes,
+            brought.words,
+            path.display()
+        ),
+        json: json!({
+            "parts": brought.parts,
+            "chapters": brought.chapters,
+            "scenes": brought.scenes,
+            "words": brought.words,
+        }),
+    })
 }
 
 #[cfg(test)]

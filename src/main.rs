@@ -91,7 +91,7 @@ fn told(command: Command) -> Result<Told, String> {
             out,
             piece,
         } => export_story(&story, format.as_deref(), out.as_deref(), piece.as_ref()),
-        Command::Import { story, manuscript } => import_manuscript(&story, &manuscript),
+        Command::Import { story, manuscript } => storypnt::manuscript::import(&story, &manuscript, at_a_terminal()),
         Command::Send { asked, to } => {
             let said = storypnt::send::send(&asked, to.as_deref())?;
             Ok(Told {
@@ -120,7 +120,7 @@ fn standard_command(standard: cli::Standard, json: bool) -> Result<(), String> {
         cli::Standard::Settings {
             story,
             set: Some((key, value)),
-        } => storypnt::status_cli::settings_set(&story, &key, &value)?,
+        } => storypnt::status_cli::settings_set(&story, &key, &value, at_a_terminal())?,
         cli::Standard::Install {
             target,
             story,
@@ -279,56 +279,6 @@ fn export_bible(path: &Path, out: Option<&Path>, piece: Option<&Piece>) -> Resul
     })
 }
 
-/// Bring a manuscript into the story as chapters and scenes. (OUT-013)
-fn import_manuscript(path: &Path, manuscript: &Path) -> Result<Told, String> {
-    let shown = manuscript.display();
-    let bytes = std::fs::read(manuscript).map_err(|error| format!("cannot read {shown}: {error}"))?;
-    let ending = manuscript
-        .extension()
-        .and_then(|ending| ending.to_str())
-        .unwrap_or_default()
-        .to_lowercase();
-    let book = match ending.as_str() {
-        "docx" => {
-            let text =
-                storypnt::manuscript::docx_markdown(&bytes).map_err(|error| format!("cannot read {shown}: {error}"))?;
-            storypnt::manuscript::read(&text, true)
-        }
-        "md" | "markdown" => storypnt::manuscript::read(&String::from_utf8_lossy(&bytes), true),
-        _ => storypnt::manuscript::read(&String::from_utf8_lossy(&bytes), false),
-    };
-    if book.parts.is_empty() {
-        return Err(format!("{shown} holds no text to bring in"));
-    }
-    let mut story = Story::open(path)?;
-    let brought = storypnt::manuscript::bring_in(&mut story, &book);
-    story.close()?;
-    let brought = brought?;
-    let parts = match brought.parts {
-        0 => String::new(),
-        1 => "1 part, ".to_string(),
-        n => format!("{n} parts, "),
-    };
-    Ok(Told {
-        // The prose comes in with no records of who and what is in it:
-        // the extract task proposes them, for review. (OUT-013)
-        text: format!(
-            "brought in {parts}{} chapters and {} scenes, {} words, as your own prose\n\
-             storypnt extract {} proposes the people, places and events it tells of, for review",
-            brought.chapters,
-            brought.scenes,
-            brought.words,
-            path.display()
-        ),
-        json: json!({
-            "parts": brought.parts,
-            "chapters": brought.chapters,
-            "scenes": brought.scenes,
-            "words": brought.words,
-        }),
-    })
-}
-
 /// Write the whole story as text, beside it unless told where. (FILE-009)
 /// Open the story, which brings an older one up to this format, and say
 /// what came of it. (FILE-003, convention A17)
@@ -380,6 +330,12 @@ fn load_story(text_path: &Path, out: Option<&Path>) -> Result<Told, String> {
         ),
         json: json!({ "made": place.display().to_string() }),
     })
+}
+
+/// Whether a person is typing: a terminal on standard input. Anything
+/// else is a script, which may be an agent's. (Convention A16)
+fn at_a_terminal() -> bool {
+    std::io::IsTerminal::is_terminal(&std::io::stdin())
 }
 
 /// One of the agent's tools, run for a person or a script. `check` exits

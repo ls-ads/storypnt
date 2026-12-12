@@ -13,6 +13,7 @@ use crate::model::Side;
 use crate::tools::{AUTHOR, Asked, Story, Target};
 
 /// What a person, or a script with `--json`, is told.
+#[derive(Debug)]
 pub struct Told {
     pub text: String,
     pub json: Json,
@@ -54,9 +55,13 @@ pub fn settings_show(path: &Path) -> Result<Told, String> {
     })
 }
 
-/// Set one of the story's settings, as the author: a choice by its words,
+/// What a command that only the person may run says to a script: `{what}`
+/// says why it is the person's. (Convention A16)
+pub const BY_A_PERSON: &str = "{what}, so it runs only for a person typing at a terminal, not from a script or a pipe";
+
+/// Set one of the story's settings, as the author, at a terminal: a choice by its words,
 /// a dial by its number, empty to clear it.
-pub fn settings_set(path: &Path, key: &str, value: &str) -> Result<Told, String> {
+pub fn settings_set(path: &Path, key: &str, value: &str, at_terminal: bool) -> Result<Told, String> {
     let mut story = Story::open(path)?;
     let world = story.world()?;
     let object = world.story().ok_or("the story has no settings object")?.id.clone();
@@ -67,6 +72,12 @@ pub fn settings_set(path: &Path, key: &str, value: &str) -> Result<Told, String>
         return Err(format!(
             "the story has no setting called {key}: storypnt settings show lists them"
         ));
+    }
+    // A setting is the author's to choose, and among them are the content
+    // levels, which a script must not widen. (Convention A16)
+    if !at_terminal {
+        story.close()?;
+        return Err(BY_A_PERSON.replace("{what}", "settings set changes what the author chose"));
     }
     let asked = Asked::Set {
         object: Target::Named(object.as_str().to_string()),

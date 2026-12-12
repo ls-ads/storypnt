@@ -55,7 +55,10 @@ pub fn run(path: &Path, powers: Powers) -> Result<(), String> {
     // A story in an older format is not upgraded here: the server starts,
     // and every tool says what the person runs. (Convention A17)
     let mut server = match crate::policy::waits_for_upgrade(path)? {
-        Some(sentence) => Server::waiting(powers, sentence),
+        Some(sentence) => {
+            crate::policy::granted_unopened(path, &Trust::here(), powers)?;
+            Server::waiting(powers, sentence)
+        }
         None => Server::new(Agent::open_granted(path, Trust::here(), powers)?),
     };
     let stdin = io::stdin();

@@ -149,6 +149,7 @@ The story's own settings: title, logline, genre, tense and the rest.
 Set one of them; an empty
 .I value
 clears it.
+Only typed at a terminal: from a script it is refused.
 .TP
 .BI "storypnt install" " target story " \fR[\fB\-\-allow\fR \fIpowers\fR] [\fB\-\-run\fR]
 Print how to register
@@ -257,7 +258,8 @@ The file is named for its place in the book, such as
 .RE
 .TP
 .BI "storypnt import" " story manuscript"
-Bring a manuscript already written into the story, after what it tells.
+Bring a manuscript already written into the story, after what it tells,
+as your own prose; so only typed at a terminal, and refused from a script.
 In Markdown
 .RI ( .md )
 each heading is a chapter, and with two levels of heading the higher are

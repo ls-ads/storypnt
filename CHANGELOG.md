@@ -671,6 +671,18 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A task's answer of spaces alone is empty, and a list shorter than its
+  schema allows is refused. A power given to `storypnt mcp` on a story
+  waiting for its upgrade is checked against `allow.ini` as on any other.
+
+- `settings set` and `import` run only when typed at a terminal, as
+  each acts as the author: one can widen the content levels, the other
+  brings prose in as yours. From a script they are refused.
+
+- A PDF export first removes typst's folders that a killed storypnt left
+  in the temporary folder, and refuses a book with letters its font does
+  not have, naming the script, rather than setting empty boxes.
+
 - Story format 9. Before the command line told a person at a terminal
   from a script, what it did was kept under one name and its prose as an
   agent's. A story from then is upgraded to take both as yours, so no
