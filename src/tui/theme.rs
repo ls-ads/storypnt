@@ -521,9 +521,12 @@ mod tests {
         assert!(plain.cursor_style(true).add_modifier.contains(Modifier::REVERSED));
     }
 
-    /// gridpnt's built-in themes, every colour of each, as gridpnt has
-    /// them (src/tui/theme.rs at c6bebc5, 2026-12-12). (LOOK-002)
-    const GRIDPNTS: [(&str, &str); 8] = [
+    /// The datapnt family's eight built-in themes, every colour of each,
+    /// written out here rather than read from another tool: the values
+    /// gridpnt, filepnt, modelpnt, specpnt and storypnt all held on
+    /// 2026-12-12, which the family's convention keeps identical (10.2,
+    /// 11.1). A colour changed here alone fails this test. (LOOK-002)
+    const FAMILYS: [(&str, &str); 8] = [
         (
             "catppuccin-mocha",
             "cdd6f4 a6adc8 6c7086 585b70 313244 11111b cba6f7 f38ba8 fab387 a6e3a1 94e2d5 89b4fa",
@@ -558,7 +561,7 @@ mod tests {
         ),
     ];
 
-    /// A theme's colours in the order GRIDPNTS writes them.
+    /// A theme's colours in the order FAMILYS writes them.
     fn colours(theme: &Theme) -> String {
         let all = [
             theme.text,
@@ -583,19 +586,19 @@ mod tests {
             .join(" ")
     }
 
-    /// The built-in themes are gridpnt's, by name and colour for colour,
-    /// and no others.
+    /// The built-in themes are the family's, by name and colour for
+    /// colour, and no others.
     #[test]
-    fn the_built_in_themes_are_gridpnts() {
-        for (name, expected) in GRIDPNTS {
+    fn the_built_in_themes_are_the_familys() {
+        for (name, expected) in FAMILYS {
             let theme = Theme::by_name(name).unwrap_or_else(|| panic!("no theme called {name}"));
             assert_eq!(colours(&theme), expected, "{name}");
         }
-        assert_eq!(BUILT_IN.len(), GRIDPNTS.len());
+        assert_eq!(BUILT_IN.len(), FAMILYS.len());
         for name in BUILT_IN {
             assert!(
-                GRIDPNTS.iter().any(|(theirs, _)| theirs == name),
-                "{name} is not gridpnt's"
+                FAMILYS.iter().any(|(theirs, _)| theirs == name),
+                "{name} is not the family's"
             );
         }
     }

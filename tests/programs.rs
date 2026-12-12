@@ -3,6 +3,9 @@
 //! `play`, so no vendor's program is ever run (ENG-012). It has a `main` of
 //! its own for that, and runs its tests one after another. (MODEL-002,
 //! GEN-009, SAFE-005, TEXT-003)
+//!
+//! Copied in as `typst`, it plays a typst too slow to wait for, so the
+//! time limit on setting a PDF is seen to stop it. (OUT-004)
 
 mod common;
 
@@ -17,6 +20,10 @@ use storypnt::tools::Story;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if is_typst(&args) {
+        typst(&args);
+        return;
+    }
     if args.get(1).map(String::as_str) == Some("play") {
         play(&args[2], &args[3]);
         return;
@@ -28,7 +35,7 @@ fn main() {
         std::fs::write(format!("{}.woke", args[2]), "still here").unwrap();
         return;
     }
-    let tests: [(&str, fn()); 12] = [
+    let tests: [(&str, fn()); 13] = [
         ("a_scene_is_drafted_through_an_agent_program", drafted),
         ("a_program_not_signed_in_is_told_to_sign_in_with_itself", not_signed_in),
         ("a_refusal_from_a_program_keeps_nothing", refused),
@@ -53,6 +60,7 @@ fn main() {
             "a_stop_ends_what_the_program_started_and_takes_its_folder",
             stopped_tree,
         ),
+        ("a_typst_past_its_time_is_stopped_and_leaves_nothing", slow_typst),
     ];
     if args.iter().any(|arg| arg == "--list") {
         for (name, _) in tests {
@@ -690,4 +698,89 @@ fn play(mode: &str, report: &str) {
         note(&seen);
     }
     note(&seen);
+}
+
+/// Whether this program was started as the copy called `typst`.
+fn is_typst(args: &[String]) -> bool {
+    std::path::Path::new(&args[0])
+        .file_stem()
+        .is_some_and(|name| name == "typst")
+}
+
+/// A typst that says its version at once and takes a minute to set a
+/// book, then makes a PDF: one is left only if nothing stops it.
+fn typst(args: &[String]) {
+    if args.get(1).map(String::as_str) == Some("--version") {
+        println!("typst 0.0.0 (a stand-in)");
+        return;
+    }
+    // Where it was given its folder, written beside that folder, so the
+    // test can see the folder go.
+    let here = std::env::current_dir().unwrap();
+    std::fs::write(
+        here.parent().unwrap().join("typst-was-in"),
+        here.to_string_lossy().as_bytes(),
+    )
+    .unwrap();
+    std::thread::sleep(std::time::Duration::from_secs(60));
+    if let Some(output) = args.last() {
+        std::fs::write(output, "%PDF-1.7 a stand-in").unwrap();
+    }
+}
+
+/// A typst that takes longer than its limit is stopped: the author is
+/// told so, no PDF is left beside the story, and the folder typst was
+/// given is gone. The limit is shortened to a second for the test.
+fn slow_typst() {
+    let folder = Folder::new();
+    let story = folder.file("tides.storypnt");
+    let mut made = Story::create(&story).unwrap();
+    let event = made.add_event_near(None, true, "The storm").unwrap();
+    made.save_prose(&event, "The tide came in.", storypnt::tools::AUTHOR, "")
+        .unwrap();
+    made.close().unwrap();
+    let bin = folder.file("bin");
+    let temporary = folder.file("temporary");
+    std::fs::create_dir(&bin).unwrap();
+    std::fs::create_dir(&temporary).unwrap();
+    let me = std::env::current_exe().unwrap();
+    let name = format!("typst{}", std::env::consts::EXE_SUFFIX);
+    std::fs::copy(&me, bin.join(name)).unwrap();
+    let began = std::time::Instant::now();
+    let out = Command::new(env!("CARGO_BIN_EXE_storypnt"))
+        .current_dir(folder.path())
+        .args(["export", "tides.storypnt", "--format", "pdf"])
+        .env("PATH", &bin)
+        .env("TMPDIR", &temporary)
+        .env("TMP", &temporary)
+        .env("TEMP", &temporary)
+        .env(storypnt::tools::typeset::LIMIT_FOR_TESTS, "1")
+        .output()
+        .unwrap();
+    let took = began.elapsed();
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{said}");
+    assert!(
+        said.contains("typst took more than 1 second to set the book and was stopped; nothing was written"),
+        "{said}"
+    );
+    assert!(took < std::time::Duration::from_secs(30), "took {took:?}");
+    let mut left = Vec::new();
+    let mut folders = vec![folder.path().to_path_buf()];
+    while let Some(at) = folders.pop() {
+        for entry in std::fs::read_dir(&at).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|ending| ending == "pdf") {
+                left.push(path);
+            }
+        }
+    }
+    assert!(left.is_empty(), "{left:?}");
+    let was_in = std::fs::read_to_string(temporary.join("typst-was-in")).expect("typst was never run");
+    assert!(was_in.starts_with(&*temporary.to_string_lossy()), "{was_in}");
+    assert!(!std::path::Path::new(&was_in).exists(), "{was_in} is still there");
+    let typst_folders = storypnt::tools::typeset::folders_in(&temporary);
+    assert!(typst_folders.is_empty(), "{typst_folders:?}");
 }

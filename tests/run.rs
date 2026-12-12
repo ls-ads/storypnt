@@ -827,6 +827,47 @@ fn a_change_the_story_will_not_take_is_left_out_and_the_rest_offered() {
     assert_eq!(story.proposals().unwrap().len(), 1);
 }
 
+/// A model reading the prose cannot change a locked object: what it aims
+/// at one is left out, and the rest is offered; taking all it offered
+/// leaves the locked object as it was. (WORLD-007)
+#[test]
+fn a_models_change_to_a_locked_object_is_left_out() {
+    let standin = Standin::start(vec![
+        written("the quay"),
+        read_as(
+            r#"{"changes": [{"set": "Ada", "field": "notes", "value": "drowned"}, {"delete": "Ada"}, {"add": "place", "name": "The bell tower"}]}"#,
+        ),
+    ]);
+    let bench = Bench::new(&["The storm"], &standin, "");
+    let ada = {
+        let mut story = bench.open();
+        let world = story.world().unwrap();
+        let character = world.kind_by_key("character").unwrap().id.clone();
+        let ada = story.add_object(&character, "Ada").unwrap();
+        story.toggle_lock(&ada).unwrap();
+        story.close().unwrap();
+        ada
+    };
+    let shown = ok(&bench.run(&["--yes", "--no-check"]));
+    assert!(shown.contains("1 change offered in Review; 2 left out"), "{shown}");
+    let mut story = bench.open();
+    let steps = story.run_steps(1).unwrap();
+    assert_eq!(steps[1].note.matches("locked").count(), 2, "{}", steps[1].note);
+    let waiting: Vec<_> = story
+        .proposals()
+        .unwrap()
+        .into_iter()
+        .map(|proposal| proposal.id)
+        .collect();
+    assert_eq!(waiting.len(), 1);
+    let applied = story.apply_proposals(&waiting).unwrap();
+    assert!(applied.refused.is_empty(), "{:?}", applied.refused);
+    let world = story.world().unwrap();
+    assert_eq!(world.called("Ada"), vec![ada]);
+    assert_eq!(world.called("The bell tower").len(), 1);
+    assert_eq!(world.text(&world.called("Ada")[0], "notes"), None);
+}
+
 /// How each step of run 1 stands.
 fn states(bench: &Bench) -> Vec<String> {
     let story = bench.open();

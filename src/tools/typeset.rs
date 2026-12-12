@@ -35,6 +35,28 @@ const TYPST: &str = "typst";
 /// How long one book may take to set. A long novel takes seconds.
 const LIMIT: Duration = Duration::from_secs(180);
 
+/// A shorter limit, in seconds, so a test can see a run stopped without
+/// waiting three minutes. It can only shorten the limit, never lengthen it.
+pub const LIMIT_FOR_TESTS: &str = "STORYPNT_TYPST_LIMIT_SECONDS";
+
+fn limit() -> Duration {
+    std::env::var(LIMIT_FOR_TESTS)
+        .ok()
+        .and_then(|seconds| seconds.trim().parse::<u64>().ok())
+        .map(Duration::from_secs)
+        .filter(|shorter| !shorter.is_zero() && *shorter < LIMIT)
+        .unwrap_or(LIMIT)
+}
+
+/// A limit as the author is told it.
+fn as_told(limit: Duration) -> String {
+    match limit.as_secs() {
+        seconds if seconds % 60 == 0 => format!("{} minutes", seconds / 60),
+        1 => "1 second".to_string(),
+        seconds => format!("{seconds} seconds"),
+    }
+}
+
 /// What the author is told when typst is not there.
 pub const ABSENT: &str = "a PDF is made by typst, which is not installed here (or not on PATH): \
 install it from typst.app, or export the format typst instead (typst:6x9 for a trim size) \
@@ -102,15 +124,16 @@ pub fn pdf(source: &str, made: i64) -> Result<Vec<u8>, String> {
         text
     });
     let started = Instant::now();
+    let limit = limit();
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
-            Ok(None) if started.elapsed() > LIMIT => {
+            Ok(None) if started.elapsed() > limit => {
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(format!(
-                    "{TYPST} took more than {} minutes to set the book and was stopped; nothing was written",
-                    LIMIT.as_secs() / 60
+                    "{TYPST} took more than {} to set the book and was stopped; nothing was written",
+                    as_told(limit)
                 ));
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(50)),
