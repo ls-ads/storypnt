@@ -28,6 +28,14 @@ pub struct Call {
     pub json: bool,
     /// A task sent to a model starts without asking, with `--yes`.
     pub yes: bool,
+    /// `--from FILE`: what `-` stands for, read from the file rather
+    /// than standard input, so that a person at a terminal need not pipe
+    /// it, and stays the person. (Convention A16)
+    pub from: Option<PathBuf>,
+    /// Whether a terminal is on standard input: the person typing, who is
+    /// the author, rather than a script. Set as the command starts.
+    /// (Convention A16)
+    pub at_terminal: bool,
 }
 
 /// The nouns of the tools `NAMED` gives: each is the first word of a
@@ -202,7 +210,7 @@ pub fn help(command: &str) -> Option<String> {
     let what = tool["description"].as_str().unwrap_or_default();
     let mut help = format!("Usage:\n  {line}\n\n{what}");
     if command == "save-prose" {
-        help.push_str("\n\nGive TEXT as - to read it from standard input.");
+        help.push_str("\n\nGive TEXT as - to read it from standard input, or --from FILE to read it from FILE.");
     }
     if toolbox::is_task(tool["name"].as_str().unwrap_or_default()) {
         help.push_str(
@@ -211,7 +219,10 @@ pub fn help(command: &str) -> Option<String> {
         );
     }
     if command == "task submit" {
-        help.push_str("\n\nRESULT is the answer as a JSON object, or - to read it from standard input.");
+        help.push_str(
+            "\n\nRESULT is the answer as a JSON object, - to read it from standard input, or left out with \
+             --from FILE to read it from FILE.",
+        );
     }
     if command == "proposal add" {
         help.push_str("\n\nCHANGES is the list as JSON, such as '[{\"add\": \"character\", \"name\": \"Oren\"}]'.");
@@ -232,6 +243,20 @@ pub fn parse(command: &str, args: &[OsString]) -> Option<Call> {
         .iter()
         .filter(|arg| !(task && (*arg == "--yes" || *arg == "-y")))
         .collect();
+    // What would come on standard input may come from a file instead.
+    let reads = properties.contains_key("text") || properties.contains_key("result");
+    let mut from: Option<PathBuf> = None;
+    let mut kept: Vec<&OsString> = Vec::new();
+    let mut each = args.into_iter();
+    while let Some(arg) = each.next() {
+        let text = arg.to_string_lossy();
+        match (reads, text.as_ref()) {
+            (true, "--from") => from = Some(PathBuf::from(each.next()?)),
+            (true, flag) if flag.starts_with("--from=") => from = Some(PathBuf::from(&flag["--from=".len()..])),
+            _ => kept.push(arg),
+        }
+    }
+    let args = kept;
     let mut given = Map::new();
     // A scene task's scene is positional, though it may be left out.
     let scene = [String::from("scene")];
@@ -297,6 +322,20 @@ pub fn parse(command: &str, args: &[OsString]) -> Option<Call> {
     }
     // On the command line a task's model may be left to the default one,
     // as `storypnt run`'s is. (AGENT-020)
+    // With --from, the text or result is the file's.
+    if from.is_some() {
+        for key in ["text", "result"] {
+            if properties.contains_key(key) {
+                match given.get(key) {
+                    None => {
+                        given.insert(key.to_string(), Json::String("-".to_string()));
+                    }
+                    Some(value) if value != "-" => return None,
+                    Some(_) => {}
+                }
+            }
+        }
+    }
     if required
         .iter()
         .any(|name| !given.contains_key(name) && !(task && name == "model"))
@@ -309,6 +348,8 @@ pub fn parse(command: &str, args: &[OsString]) -> Option<Call> {
         args: Json::Object(given),
         json: false,
         yes,
+        from,
+        at_terminal: false,
     })
 }
 
@@ -351,10 +392,17 @@ pub fn run(call: &Call, input: &mut dyn std::io::Read, out: &mut dyn std::io::Wr
         if args[key] != "-" {
             continue;
         }
-        let mut text = String::new();
-        input
-            .read_to_string(&mut text)
-            .map_err(|error| format!("cannot read standard input: {error}"))?;
+        let text = match &call.from {
+            Some(file) => std::fs::read_to_string(file)
+                .map_err(|error| format!("cannot read {}: {error}", crate::cli::shell_word(file)))?,
+            None => {
+                let mut text = String::new();
+                input
+                    .read_to_string(&mut text)
+                    .map_err(|error| format!("cannot read standard input: {error}"))?;
+                text
+            }
+        };
         args[key] = match key {
             "result" => serde_json::from_str::<Json>(&text)
                 .ok()
@@ -383,8 +431,14 @@ pub fn run(call: &Call, input: &mut dyn std::io::Read, out: &mut dyn std::io::Wr
     let answer = match toolbox::without_story(&call.tool, &args) {
         Some(answer) => answer?,
         None => {
-            let mut agent = Agent::open(&call.story, Trust::here(), Powers::person())?;
-            agent.call("storypnt cli");
+            // The person typing is the author; a script holds the same
+            // powers, but is guarded as an agent is. (Convention A16)
+            let (actor, powers) = match call.at_terminal {
+                true => (crate::tools::AT_TERMINAL, Powers::person()),
+                false => (crate::tools::SCRIPTED, Powers::scripted()),
+            };
+            let mut agent = Agent::open(&call.story, Trust::here(), powers)?;
+            agent.call(actor);
             let outcome =
                 toolbox::run(&mut agent, &call.tool, &args).ok_or_else(|| format!("there is no tool {}", call.tool))?;
             agent.close()?;

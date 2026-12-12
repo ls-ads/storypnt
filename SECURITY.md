@@ -32,6 +32,11 @@ what it cannot. In short:
 - An AI agent working through `storypnt mcp` proposes changes, which wait
   for you in Review, and cannot replace prose you wrote. Its other tools,
   such as a shell, are outside storypnt's reach.
+- The command line is you only when a terminal is on its standard input;
+  run any other way it is a script, held as an agent is. This guards
+  against an agent confined to `storypnt mcp`, and against accidents. It
+  does not guard against an agent with a shell of its own, which can run
+  storypnt as you would, at a terminal it makes.
 - Words from a model, an agent or the story itself are never run as a
   command, and never name a file anywhere but the story file and the
   folder of its working copy.

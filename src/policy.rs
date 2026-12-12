@@ -191,6 +191,11 @@ pub struct Powers {
     /// It is the person, at the command line: the author decides on
     /// proposals there as in the Review view.
     pub person: bool,
+    /// The command line, but without a terminal on its standard input: a
+    /// script, which may be an agent's. It holds the person's powers, but
+    /// is guarded as an agent is wherever a tool keeps what the person
+    /// wrote or decided. (Convention A16)
+    pub scripted: bool,
 }
 
 impl Powers {
@@ -202,7 +207,22 @@ impl Powers {
             spend: None,
             spend_tokens: None,
             person: true,
+            scripted: false,
         }
+    }
+
+    /// The command line run by a script. (Convention A16)
+    pub fn scripted() -> Powers {
+        Powers {
+            scripted: true,
+            ..Powers::person()
+        }
+    }
+
+    /// Whether what it does is the author's own: the person, typing at a
+    /// terminal. (Convention A16)
+    pub fn is_the_author(&self) -> bool {
+        self.person && !self.scripted
     }
 
     /// The model the author talks to in the Run view, which the author
@@ -490,7 +510,7 @@ impl Agent {
         story.act_as(&name);
         // The person is the author, whatever the command line is called:
         // what they decide no agent may take back. (SAFE-002)
-        if powers.person {
+        if powers.is_the_author() {
             story.decide_as_author();
         }
         // An agent that may not read the story is told nothing of it by
@@ -523,7 +543,14 @@ impl Agent {
 
     /// Take the name the agent gives itself.
     pub fn call(&mut self, given: &str) {
-        self.name = agent_name(given);
+        // The command line's own actors are kept as they are: they say
+        // whether the person or a script acted. (Convention A16)
+        self.name = match given {
+            crate::tools::AT_TERMINAL | crate::tools::SCRIPTED => given.to_string(),
+            _ => agent_name(given),
+        };
+        // Who decides was settled as the story opened: the author for the
+        // person, and for a script or an agent, itself.
         self.story.act_as(&self.name);
     }
 
@@ -736,7 +763,7 @@ impl Agent {
         if changes.is_empty() {
             return Ok((0, None));
         }
-        if !self.powers.person
+        if !self.powers.is_the_author()
             && let Some(own) = changes
                 .iter()
                 .find(|change| change.who == crate::tools::AUTHOR || change.decided == crate::tools::AUTHOR)
@@ -756,7 +783,7 @@ impl Agent {
     /// choose, whatever is granted. (AGENT-014, AGENT-006)
     pub fn apply_proposals(&mut self, ids: &[Id]) -> Result<Applied, String> {
         self.may_decide("apply_proposals")?;
-        if !self.powers.person {
+        if !self.powers.is_the_author() {
             let proposals = self.story.proposals()?;
             for id in ids {
                 let picks_prose = proposals
@@ -782,6 +809,17 @@ impl Agent {
     /// Keep prose for a scene as a new version, marked as this agent's.
     /// `None` if it is the current version already, word for word.
     pub fn save_prose(&mut self, target: &Id, text: &str) -> Result<Option<SavedProse>, String> {
+        // The person typing at a terminal writes as the author, whose
+        // prose is made current at once; any other caller's waits behind
+        // the author's. (Convention A16)
+        if self.powers.is_the_author() && self.name == crate::tools::AT_TERMINAL {
+            let kept = self.story.save_prose(target, text, AUTHOR, "")?;
+            return Ok(kept.map(|version| SavedProse {
+                version,
+                current: true,
+                proposal: None,
+            }));
+        }
         self.story
             .save_agent_prose(&self.name, ("", "", &self.name), target, text)
     }

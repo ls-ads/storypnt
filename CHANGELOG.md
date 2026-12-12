@@ -7,6 +7,12 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- The command line records who acted: `cli:terminal` when a terminal is
+  on standard input, `cli:script` otherwise; the viewer records `tui`.
+  At a terminal you are the author, so prose `save-prose` keeps is
+  current. A script is held as an agent is: its prose waits in Review
+  and `revert` will not take back your changes. `save-prose` and
+  `task submit` take `--from FILE` in place of `-` on standard input.
 - `storypnt plan --json` and `storypnt run --json` leave out fields that
   hold nothing, as the `plan` and `run` tools always have, so both faces
   give the same object. A run's chapter, part or scene may be named by

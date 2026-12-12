@@ -442,13 +442,24 @@ for
 .I command
 .B \-\-help
 gives one's usage and what it does.
-What
-.B propose
-and
+Typed at a terminal, these commands are yours, recorded as
+.BR cli:terminal :
+prose that
 .B save\-prose
-give is kept as an agent's work, in the name
-.BR "storypnt cli" ,
-and waits in Review as an agent's would.
+keeps is current, as in the viewer. With anything else on standard input
+they are a script's, recorded as
+.BR cli:script ,
+and held as an agent is: its prose waits in Review behind yours, and
+.B revert
+will not take back your changes.
+.B save\-prose
+and
+.B task submit
+read their text from
+.BI \-\-from " file"
+as well as from
+.B \-
+on standard input.
 .RS
 .TP
 .BI "storypnt outline" " story"

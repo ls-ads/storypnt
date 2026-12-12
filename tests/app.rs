@@ -450,6 +450,12 @@ fn an_author_fills_a_story_quits_reopens_and_undoes() {
     session.keys("j\n");
     assert!(session.line("role").contains("protagonist"));
 
+    // What is done in the viewer is the person's, recorded as the
+    // viewer's and decided by the author. (Convention A16)
+    let story = Story::open(&session.path).unwrap();
+    let change = story.history_change(story.head().unwrap()).unwrap().unwrap();
+    assert_eq!((change.who.as_str(), change.decided.as_str()), ("tui", "author"));
+
     // Quit. There is nothing to save.
     session.keys("q");
     assert!(session.app.quit);

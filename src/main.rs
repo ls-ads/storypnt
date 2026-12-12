@@ -388,7 +388,13 @@ fn load_story(text_path: &Path, out: Option<&Path>) -> Result<Told, String> {
 /// with 1 when it finds anything, so a script can stop on it. (CLI-005)
 fn run_tool(call: &storypnt::tool_cli::Call) -> ExitCode {
     let mut input = std::io::stdin().lock();
-    match storypnt::tool_cli::run(call, &mut input, &mut std::io::stdout()) {
+    // The person typing at a terminal is the author; anything else is a
+    // script. (Convention A16)
+    let call = storypnt::tool_cli::Call {
+        at_terminal: std::io::IsTerminal::is_terminal(&std::io::stdin()),
+        ..call.clone()
+    };
+    match storypnt::tool_cli::run(&call, &mut input, &mut std::io::stdout()) {
         Ok(false) => ExitCode::SUCCESS,
         Ok(true) => ExitCode::FAILURE,
         Err(error) => {

@@ -437,7 +437,7 @@ for `_`.
 | `storypnt prose` STORY | A scene's current prose (`--scene`), fifty paragraphs to a page, or a chapter's (`--chapter`), ten scenes to a page; `--version` N for an earlier one, `--offset` N to start at a paragraph or scene, counted from 0. |
 | `storypnt version list` STORY SCENE | A scene's prose versions, with their writers and words. |
 | `storypnt proposal add` STORY CHANGES | Ask for changes, as JSON: `'[{"add": "character", "name": "Oren"}]'`. |
-| `storypnt save-prose` STORY SCENE TEXT | Keep prose for a scene as a new version; TEXT as `-` reads standard input. |
+| `storypnt save-prose` STORY SCENE TEXT | Keep prose for a scene as a new version; TEXT as `-` reads standard input, or leave it out and give `--from` FILE. |
 | `storypnt proposal list` STORY | The proposals waiting in Review, with who asked and each change. |
 | `storypnt proposal apply` STORY PROPOSALS... | Apply waiting proposals, all from one proposer, as one change. |
 | `storypnt proposal reject` STORY PROPOSAL | Turn a waiting proposal down. |
@@ -449,7 +449,7 @@ for `_`.
 | `storypnt extract` STORY SCENE `--model` MODEL | What a scene's prose adds to the records, offered in Review. |
 | `storypnt scene check` STORY SCENE `--model` MODEL | A scene's prose read against its limits and the records. |
 | `storypnt find-inconsistencies` STORY `--model` MODEL | Every written scene read together for where the book contradicts itself. |
-| `storypnt task submit` STORY TASK REVISION `--model` MODEL RESULT | Give back what your model made for a prepared task; RESULT as `-` reads standard input. |
+| `storypnt task submit` STORY TASK REVISION `--model` MODEL RESULT | Give back what your model made for a prepared task; RESULT as `-` reads standard input, or leave it out and give `--from` FILE. |
 
 The task commands are the work `storypnt run` gives a model, one task at
 a time. With `--model` NAME, a model you set up with `storypnt config`,
@@ -503,10 +503,18 @@ and one model's settings, and any other `config` command its lines under
 it needs.
 
 A long list comes a page at a time: `--limit` N says how many, and the end
-of a page says the `--cursor` CURSOR for the next. What `add_proposal` and
-`save-prose` give is kept as an agent's work, in the name `storypnt cli`:
-it waits in Review as an agent's would, and never displaces prose you
-wrote.
+of a page says the `--cursor` CURSOR for the next.
+
+Who a command acts as depends on its standard input. Typed at a terminal,
+it is you, recorded as `cli:terminal`, and it is your own work: prose
+`save-prose` keeps is current, as in the viewer, and `revert` takes back
+anything. With anything else on standard input it is a script, recorded
+as `cli:script`, and a script is held as an agent is, since an agent may
+be running it: its prose waits in Review behind yours, `proposal apply`
+will not make it current, and `revert` will not take back your changes.
+The viewer is recorded as `tui`. `save-prose` and `task submit` read the
+text or result from `--from` FILE as well as from `-` on standard input,
+so at a terminal you need no pipe, and stay yourself.
 
 ```sh
 storypnt show tides.storypnt "Mira Castellan" --at "The storm"

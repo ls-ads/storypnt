@@ -24,6 +24,11 @@ use storypnt::provider::{
 /// the stand-in ignores still ends quickly.
 const WAIT: Duration = Duration::from_millis(300);
 
+/// How long a call that should be answered waits: long, because a stand-in
+/// on a machine running the whole suite at once can be slower than `WAIT`
+/// to answer, and a test that only wants the answer should not fail on it.
+const PATIENT: Duration = Duration::from_secs(10);
+
 /// How a scripted answer ends.
 #[derive(Clone, Copy)]
 enum End {
@@ -231,7 +236,7 @@ fn gemini(pieces: &[&str], end: End) -> Vec<Piece> {
 /// Call `model` and collect each piece of text as it was handed over.
 fn call(model: &Model, key: Option<&Key>, stop: &Stop) -> (provider::Answer, Vec<String>) {
     let mut handed = Vec::new();
-    let answer = provider::call(model, key, &ask(), stop, WAIT, &mut |text, _| {
+    let answer = provider::call(model, key, &ask(), stop, PATIENT, &mut |text, _| {
         handed.push(text.to_string())
     });
     (answer, handed)
@@ -502,7 +507,7 @@ fn the_vendor_is_asked_for_a_models_limits_without_any_story_text() {
     ];
     for (wire, reply, path) in replies {
         let standin = Standin::start(vec![Reply::Whole(200, reply.to_string())]);
-        let about = provider::about(&model(wire, &standin), None, WAIT).expect("the vendor answers");
+        let about = provider::about(&model(wire, &standin), None, PATIENT).expect("the vendor answers");
         let seen = &standin.requests()[0];
         assert_eq!(seen.method, "GET", "{wire:?}");
         assert_eq!(seen.path, path, "{wire:?}");
@@ -522,7 +527,7 @@ fn the_vendor_is_asked_for_a_models_limits_without_any_story_text() {
         }
     }
     let standin = Standin::start(vec![Reply::Whole(200, r#"{"data":[{"id":"other"}]}"#.to_string())]);
-    let missing = provider::about(&model(Wire::Compatible, &standin), None, WAIT).unwrap_err();
+    let missing = provider::about(&model(Wire::Compatible, &standin), None, PATIENT).unwrap_err();
     assert_eq!(missing, "OpenAI-compatible lists no model \"model-7\"");
 }
 
@@ -803,7 +808,7 @@ fn call_id(wire: Wire) -> &'static str {
 
 fn converse(model: &Model, talk: &Talk) -> (provider::Answer, Vec<String>) {
     let mut handed = Vec::new();
-    let answer = provider::converse(model, None, talk, &Stop::new(), WAIT, &mut |text, _| {
+    let answer = provider::converse(model, None, talk, &Stop::new(), PATIENT, &mut |text, _| {
         handed.push(text.to_string())
     });
     (answer, handed)

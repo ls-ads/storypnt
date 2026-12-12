@@ -98,9 +98,13 @@ quitting. Inside, press ? for the keys.
 
 The commands from outline to task submit are the tools an agent is
 given over MCP, with the same arguments and the same answers; tools lists
-them, and COMMAND --help says what each does. What proposal add and
-save-prose give is kept as an agent's work, in the name storypnt cli: it
-waits in Review as an agent's would. proposal apply and proposal reject
+them, and COMMAND --help says what each does. Typed at a terminal, they
+are yours, recorded as cli:terminal: prose you save is current, as in
+the viewer. Run with anything else on standard input they are a
+script's, recorded as cli:script, and a script is held as an agent is:
+its prose waits in Review behind yours, and it cannot revert your
+changes. Text a command reads from standard input it also reads from
+--from FILE, so you need no pipe. proposal apply and proposal reject
 decide on what waits, as a and x do in the Review view.
 
 mcp gives an agent no power unless it is granted when the server starts,
@@ -1117,6 +1121,8 @@ mod tests {
                 args: json!({}),
                 json: false,
                 yes: false,
+                from: None,
+                at_terminal: false,
             })
         );
         assert_eq!(
@@ -1127,6 +1133,8 @@ mod tests {
                 args: json!({ "scene": "The stair" }),
                 json: false,
                 yes: false,
+                from: None,
+                at_terminal: false,
             })
         );
         for word in ["check", "authorship"] {

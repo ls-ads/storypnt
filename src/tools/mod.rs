@@ -79,6 +79,18 @@ pub struct Story {
 /// was written on. (FILE-004)
 pub const AUTHOR: &str = "author";
 
+/// Who acts from the command line with a terminal on its standard input:
+/// the person, typing. (Convention A16)
+pub const AT_TERMINAL: &str = "cli:terminal";
+
+/// Who acts from the command line otherwise: a script, or whatever runs
+/// it. It is guarded as an agent is wherever a tool keeps what the person
+/// wrote or decided, as it may be one. (Convention A16)
+pub const SCRIPTED: &str = "cli:script";
+
+/// Who acts in the viewer: the person. (Convention A16)
+pub const IN_VIEWER: &str = "tui";
+
 /// The profile recorded for work an agent's own model did: the agent
 /// called no profile of the author's. (Convention 13.7)
 pub const CALLER_PROFILE: &str = "caller";
@@ -152,6 +164,17 @@ impl Story {
 
     pub fn act_as(&mut self, who: &str) {
         self.who = who.to_string();
+    }
+
+    /// Act as the person reached through a face: `AT_TERMINAL` and
+    /// `IN_VIEWER` decide as the author, and anything else, `SCRIPTED`
+    /// among them, decides as itself. (Convention A16)
+    pub fn act_for_the_person(&mut self, actor: &str) {
+        self.act_as(actor);
+        self.decider = match actor {
+            AT_TERMINAL | IN_VIEWER => Some(AUTHOR.to_string()),
+            _ => None,
+        };
     }
 
     /// Close the story, leaving one file behind. (FILE-006)

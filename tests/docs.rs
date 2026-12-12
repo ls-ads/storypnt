@@ -31,7 +31,7 @@ use storypnt::{cli, config_cli};
 /// The sources that parse the command line, where every flag storypnt
 /// takes is spelt out in quotes, or in `config set`'s table without its
 /// dashes.
-const PARSERS: [&str; 3] = ["src/cli.rs", "src/config_cli.rs", "src/run_cli.rs"];
+const PARSERS: [&str; 4] = ["src/cli.rs", "src/config_cli.rs", "src/run_cli.rs", "src/tool_cli.rs"];
 
 fn repo() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

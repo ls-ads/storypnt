@@ -387,6 +387,9 @@ impl App {
     }
 
     pub fn new(mut story: Story, title: String, theme: Theme) -> Result<App, String> {
+        // What is done here is the person's, recorded as the viewer's.
+        // (Convention A16)
+        story.act_for_the_person(crate::tools::IN_VIEWER);
         let world = story.world()?;
         let notice = story.take_notice();
         let saving = Arc::new(crate::saving::Saving::default());
