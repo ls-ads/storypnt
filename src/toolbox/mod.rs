@@ -541,7 +541,7 @@ fn list_proposals(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
                 let held_back = line.kept_from_agents && !person;
                 json!({
                     "change": line.what,
-                    "object": line.object.as_ref().map(Id::as_str),
+                    "object_id": line.object.as_ref().map(Id::as_str),
                     "name": line.name,
                     "field": line.field,
                     "before": (!held_back).then_some(&line.before),
@@ -560,7 +560,7 @@ fn list_proposals(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
             if changes.len() == 1 { "" } else { "s" }
         ));
         items.push(json!({
-            "proposal": proposal.id.as_str(),
+            "proposal_id": proposal.id.as_str(),
             "who": proposal.who,
             "at": proposal.at,
             "label": proposal.label,
@@ -601,7 +601,7 @@ fn apply_proposals(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
     let refused: Vec<Json> = applied
         .refused
         .iter()
-        .map(|(id, why)| json!({ "proposal": id.as_str(), "status": "failed", "why": why }))
+        .map(|(id, why)| json!({ "proposal_id": id.as_str(), "status": "failed", "why": why }))
         .collect();
     let text = match (applied.applied.len(), applied.refused.first()) {
         (0, Some((_, why))) => format!("Not applied: {why}"),
@@ -623,7 +623,7 @@ fn reject_proposal(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
     agent.reject_proposal(&id)?;
     Ok(Answer::plain(
         &format!("Rejected {}.", id.as_str()),
-        json!({ "changed": { "rejected": id.as_str() } }),
+        json!({ "changed": { "proposal_id": id.as_str(), "rejected": true } }),
     ))
 }
 
@@ -712,14 +712,14 @@ fn kinds_without_content(world: &World, args: &Json) -> Result<Answer, String> {
             .filter(|field| !field.hidden)
             .map(|field| {
                 json!({
-                    "id": field.id.as_str(),
+                    "field_id": field.id.as_str(),
                     "key": field.built_in.then_some(field.key.as_str()),
                     "shape": field.shape.word(),
                 })
             })
             .collect();
         json!({
-            "id": kind.id.as_str(),
+            "kind_id": kind.id.as_str(),
             "key": kind.built_in.then_some(kind.key.as_str()),
             "fields": fields,
         })
@@ -766,14 +766,13 @@ enum Passes {
 
 fn passes(key: &str) -> Option<Passes> {
     Some(match key {
-        "id" | "object" | "scene" | "event" | "chapter" | "part" | "proposal" | "story" | "told_in" | "about"
-        | "applied" | "rejected" | "scene_id" | "story_id" | "version_id" | "proposal_id" | "run_id" => Passes::Id,
+        "about" | "applied" | "object_id" | "scene_id" | "event_id" | "chapter_id" | "part_id" | "story_id"
+        | "version_id" | "proposal_id" | "run_id" | "kind_id" | "field_id" => Passes::Id,
         "kind" | "kinds" | "field" => Passes::Key,
         "count" | "words" | "scenes" | "chapters" | "position" | "number" | "version" | "written" | "drafted"
-        | "waiting" | "set" | "current" | "final" | "kept" | "branched" | "stale" | "findings" | "readings"
-        | "impacts" | "versions" | "tokens" | "cost" | "offered" | "paragraphs" | "paragraph" | "reverted" => {
-            Passes::Count
-        }
+        | "waiting" | "set" | "current" | "final" | "kept" | "rejected" | "branched" | "stale" | "findings"
+        | "readings" | "impacts" | "versions" | "tokens" | "cost" | "offered" | "paragraphs" | "paragraph"
+        | "reverted" => Passes::Count,
         "writer" | "who" | "status" | "order" | "stale_in" | "unwritten_as" | "check" | "change" | "at"
         | "next_cursor" | "task" => Passes::Code,
         "items" | "changed" | "refused" | "fields" | "shares" | "changes" | "proposals" => Passes::Holds,
@@ -935,9 +934,9 @@ fn outline(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
         .filter_map(|(n, line)| {
             let id = line.slot.id()?;
             Some(json!({
-                "scene": id.as_str(),
+                "scene_id": id.as_str(),
                 "position": from + n + 1,
-                "chapter": line.slot.chapter.as_ref().map(Id::as_str),
+                "chapter_id": line.slot.chapter.as_ref().map(Id::as_str),
                 "words": line.version.as_ref().map(|version| version.words),
                 "version": line.version.as_ref().map(|version| version.number),
                 "writer": line.version.as_ref().map(read::writer),
@@ -961,7 +960,7 @@ fn outline(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
     Ok(Answer::data(
         &text,
         json!({
-            "story": world.story().map(|story| story.id.as_str().to_string()),
+            "story_id": world.story().map(|story| story.id.as_str().to_string()),
             "chapters": crate::plot::chapters(&world).len(),
             "scenes": scenes.len(),
             "written": written,
@@ -1010,7 +1009,7 @@ fn list(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
     let lines: Vec<String> = found[from..to].iter().map(|id| read::object_line(&world, id)).collect();
     let items: Vec<Json> = found[from..to]
         .iter()
-        .map(|id| json!({ "id": id.as_str(), "kind": world.kind_of(id).map(|kind| kind.key.as_str()) }))
+        .map(|id| json!({ "object_id": id.as_str(), "kind": world.kind_of(id).map(|kind| kind.key.as_str()) }))
         .collect();
     let text = format!("{}{}", lines.join("\n"), page.more(found.len(), "objects"));
     Ok(Answer::data(
@@ -1045,7 +1044,7 @@ fn read_one(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
     Ok(Answer::data(
         &read::object(&world, &object, at.as_ref()),
         json!({
-            "id": object.as_str(),
+            "object_id": object.as_str(),
             "kind": world.kind_of(&object).map(|kind| kind.key.as_str()),
             "at": at.as_ref().map(Id::as_str),
             "fields": fields,
@@ -1077,10 +1076,10 @@ fn events(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
         .enumerate()
         .map(|(n, event)| {
             json!({
-                "event": event.as_str(),
+                "event_id": event.as_str(),
                 "position": from + n + 1,
-                "chapter": world.reference(event, "chapter").map(|chapter| chapter.as_str().to_string()),
-                "told_in": world.pointing_at("scene", "tells", event).first().map(|scene| scene.as_str().to_string()),
+                "chapter_id": world.reference(event, "chapter").map(|chapter| chapter.as_str().to_string()),
+                "scene_id": world.pointing_at("scene", "tells", event).first().map(|scene| scene.as_str().to_string()),
                 "impacts": world.pointing_at("impact", "event", event).len(),
             })
         })
@@ -1117,7 +1116,7 @@ fn brief(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
         Some(read::BRIEF),
         &format!("{}\n{prose}", brief.text()),
         json!({
-            "scene": target.as_str(),
+            "scene_id": target.as_str(),
             "version": current.as_ref().map(|version| version.number),
             "words": current.as_ref().map(|version| version.words),
             "writer": current.as_ref().map(read::writer),
@@ -1164,7 +1163,7 @@ fn check(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
         .map(|finding| {
             json!({
                 "check": finding.check.label(),
-                "scene": finding.scene.map(|n| n + 1),
+                "position": finding.scene.map(|n| n + 1),
                 "about": finding.about.iter().map(Id::as_str).collect::<Vec<_>>(),
             })
         })
@@ -1172,7 +1171,7 @@ fn check(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
     let mut answer = Answer::data(
         &text,
         json!({
-            "scene": scene.as_ref().map(Id::as_str),
+            "scene_id": scene.as_ref().map(Id::as_str),
             "drafted": counts.map(|(drafted, _)| drafted),
             "scenes": counts.map(|(_, scenes)| scenes),
             "findings": findings.len(),
@@ -1207,7 +1206,7 @@ fn prose(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
                 page.range(0)?;
                 return Ok(Answer::plain(
                     &format!("{} has no scenes yet.", world.name(&chapter)),
-                    json!({ "chapter": chapter.as_str(), "items": [] }),
+                    json!({ "chapter_id": chapter.as_str(), "items": [] }),
                 ));
             }
             let (from, to) = page.range(lines.len())?;
@@ -1218,7 +1217,7 @@ fn prose(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
                 let text = agent.prose(id)?.map(|(_, text)| text);
                 parts.push(read::scene_prose(&world, line, text.as_deref()));
                 items.push(json!({
-                    "scene": id.as_str(),
+                    "scene_id": id.as_str(),
                     "version": line.version.as_ref().map(|version| version.number),
                     "words": line.version.as_ref().map(|version| version.words),
                 }));
@@ -1227,7 +1226,7 @@ fn prose(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
             Ok(Answer::data(
                 &text,
                 json!({
-                    "chapter": chapter.as_str(),
+                    "chapter_id": chapter.as_str(),
                     "items": items,
                     "next_cursor": page.next(lines.len()),
                 }),
@@ -1251,7 +1250,7 @@ fn prose(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
                     None => {
                         return Ok(Answer::plain(
                             &format!("{} has no prose yet.", world.name(&scene)),
-                            json!({ "scene": scene.as_str() }),
+                            json!({ "scene_id": scene.as_str() }),
                         ));
                     }
                 },
@@ -1280,7 +1279,7 @@ fn prose(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
                     chosen.words
                 ),
                 json!({
-                    "scene": scene.as_str(),
+                    "scene_id": scene.as_str(),
                     "version": chosen.number,
                     "version_id": chosen.id.as_str(),
                     "writer": read::writer(chosen),
@@ -1309,7 +1308,7 @@ fn versions(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
         .map(|version| {
             let is_current = current == Some(version.id.as_str());
             json!({
-                "id": version.id.as_str(),
+                "version_id": version.id.as_str(),
                 "number": version.number,
                 "writer": read::writer(version),
                 "words": version.words,
@@ -1321,7 +1320,7 @@ fn versions(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
         .collect();
     Ok(Answer::data(
         &read::version_list(&world, &scene, &versions),
-        json!({ "scene": scene.as_str(), "items": items }),
+        json!({ "scene_id": scene.as_str(), "items": items }),
     ))
 }
 
@@ -1461,7 +1460,7 @@ fn save_prose(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
         json!({
             "changed": {
                 "kept": true,
-                "scene": version.scene.as_str(),
+                "scene_id": version.scene.as_str(),
                 "version": version.number,
                 "version_id": version.id.as_str(),
                 "words": version.words,

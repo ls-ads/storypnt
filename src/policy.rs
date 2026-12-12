@@ -582,9 +582,9 @@ impl Agent {
 
     /// Take back the story's last change, or with `to` every change after
     /// that numbered state. Redo is the same verb the other way: a revert
-    /// is a move along the history, which the author can take back. Over
-    /// MCP it needs the direct power, and an agent never takes back the
-    /// author's own changes: that is the author's act. Gives back how many
+    /// is a move along the history, which the author can take back. An
+    /// agent needs the direct power for it, and may undo only what agents
+    /// did: undoing what the author did is for the author. Gives back how many
     /// changes were taken back. (CLI-011; convention 2.3)
     pub fn revert(&mut self, to: Option<i64>) -> Result<usize, String> {
         self.may_decide("revert")?;

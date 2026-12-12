@@ -125,7 +125,7 @@ as `storypnt show tides.storypnt "Mira Castellan"`: see
 [cli.md](cli.md#the-agents-tools-as-commands).
 
 Every answer is one JSON object, on one line: the ids and counts a
-program needs, such as `scene`, `version` and `words`, and the answer in
+program needs, such as `scene_id`, `version` and `words`, and the answer in
 words as `text`. A field with nothing in it is left out; `false` and `0`
 are not nothing, and stay. `outline`, `list`, `events`, `list_proposals`, `prose` and
 a task over the book's scenes give a page at a time: the page's rows are
@@ -134,6 +134,10 @@ last page. `limit` says how many; send `next_cursor` back as `cursor`,
 whole, with the same other arguments. A cursor from another query, or
 one that starts past the end, is refused. No answer is longer than
 100,000 characters.
+
+A field that holds an id says what it identifies, as `object_id`,
+`scene_id`, `chapter_id`, `event_id` or `proposal_id` do. An argument that names a
+thing takes its id or its name.
 
 `outline` and every write give `story_version`: the change the story
 stands at, which any change moves, the author's included. `add_proposal`,

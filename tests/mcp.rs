@@ -1228,7 +1228,7 @@ fn a_write_says_why_and_an_edit_on_a_moved_story_is_refused() {
     assert_eq!(made["changed"]["waiting"], true, "{made}");
     assert_eq!(made["story_version"], read, "{made}");
     let waiting = fixture.answer("list_proposals", json!({}));
-    let proposal = waiting["items"][0]["proposal"].as_str().unwrap().to_string();
+    let proposal = waiting["items"][0]["proposal_id"].as_str().unwrap().to_string();
     assert_eq!(
         waiting["items"][0]["label"], "add character Oren Vale — the ferryman the letter needs",
         "{waiting}"
@@ -1285,4 +1285,47 @@ fn an_old_tool_name_is_refused_naming_the_new() {
             "{reply}"
         );
     }
+}
+
+/// Every field holding one id is named for what it identifies, ending
+/// `_id`, list rows included; only lists of ids keep a plain plural.
+/// (CLI-015; convention 2.6)
+#[test]
+fn every_id_field_is_named_for_what_it_identifies() {
+    fn is_id(text: &str) -> bool {
+        text.len() == 16 && text.bytes().all(|byte| byte.is_ascii_hexdigit())
+    }
+    fn walk(key: &str, value: &Json, bad: &mut Vec<String>) {
+        match value {
+            Json::Object(object) => object.iter().for_each(|(key, value)| walk(key, value, bad)),
+            Json::Array(items) if !["about", "applied"].contains(&key) => {
+                items.iter().for_each(|item| walk(key, item, bad))
+            }
+            Json::String(text) if is_id(text) && !key.ends_with("_id") => bad.push(format!("{key}: {text}")),
+            _ => {}
+        }
+    }
+    let mut fixture = Fixture::new();
+    let stair = fixture.stair.as_str().to_string();
+    let mira = fixture.mira.as_str().to_string();
+    fixture.answer(
+        "add_proposal",
+        json!({ "changes": [{ "add": "place", "name": "The Quay" }] }),
+    );
+    let mut bad = Vec::new();
+    for (tool, arguments) in [
+        ("outline", json!({})),
+        ("kinds", json!({})),
+        ("list", json!({})),
+        ("show", json!({ "object": mira })),
+        ("events", json!({})),
+        ("prose", json!({ "scene": stair })),
+        ("list_versions", json!({ "scene": stair })),
+        ("check", json!({})),
+        ("list_proposals", json!({})),
+        ("authorship", json!({})),
+    ] {
+        walk("", &fixture.answer(tool, arguments), &mut bad);
+    }
+    assert!(bad.is_empty(), "{bad:?}");
 }

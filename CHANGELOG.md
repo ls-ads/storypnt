@@ -448,6 +448,10 @@ This project follows [Semantic Versioning](https://semver.org/).
   `--offset` (`offset`) to start a read at a paragraph, or a chapter's
   scene. A task in caller mode is refused for a scene that only one of the
   author's models may take, and that scene is refused in a batch.
+- Every answer field holding an id ends `_id` and names what it
+  identifies (`scene_id`, `object_id`, `proposal_id` and the rest), list
+  rows included; `told_in` on an event is `scene_id`, and a finding's
+  scene number is `position`.
 - `storypnt revert STORY [--to STATE]`, and the tool `revert`, take back
   the last change, or every change after a numbered state. An agent needs
   `--allow-direct`, and never takes back a change of the author's.

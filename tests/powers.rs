@@ -114,7 +114,7 @@ impl Book {
 fn first_scene(book: &Book) -> String {
     let mut agent = book.agent(Powers::default());
     let outline = storypnt::toolbox::run(&mut agent, "outline", &json!({})).unwrap();
-    outline.ok().unwrap().json["items"][0]["scene"]
+    outline.ok().unwrap().json["items"][0]["scene_id"]
         .as_str()
         .unwrap()
         .to_string()
@@ -241,7 +241,7 @@ fn without_content_kinds_are_ids_and_built_in_keys() {
             .iter()
             .any(|field| field["key"] == "want")
     );
-    let guild = all.iter().find(|kind| kind["id"] == book.guild.as_str()).unwrap();
+    let guild = all.iter().find(|kind| kind["kind_id"] == book.guild.as_str()).unwrap();
     assert!(guild.get("key").is_none(), "{guild}");
     // Its own field has no key to give, only its id.
     let own = guild["fields"]
@@ -436,7 +436,7 @@ fn deciding_on_proposals_takes_the_direct_power() {
     }
     let proposals: Vec<String> = waiting(&mut proposer)
         .iter()
-        .map(|item| item["proposal"].as_str().unwrap().to_string())
+        .map(|item| item["proposal_id"].as_str().unwrap().to_string())
         .collect();
     assert_eq!(proposals.len(), 2);
 
@@ -498,7 +498,7 @@ fn no_power_lets_an_agent_make_its_prose_current_over_the_authors() {
         .into_iter()
         .find(|item| item["changes"][0]["version"] == true)
         .expect("the version waits for the author");
-    let apply = json!({ "proposals": [pick["proposal"]] });
+    let apply = json!({ "proposals": [pick["proposal_id"]] });
     let refused = storypnt::toolbox::run(&mut decider, "apply_proposals", &apply)
         .unwrap()
         .err()
@@ -572,8 +572,8 @@ fn content_granted_and_allowed_starts_and_reads() {
     assert!(read.contains(MARK));
 }
 
-/// Reverting takes the direct power over MCP, and takes back an agent's
-/// changes but never the author's own; the person reverts anything.
+/// An agent reverts only with the direct power, and only what agents did;
+/// the person reverts anything.
 /// (CLI-011; convention 2.3)
 #[test]
 fn reverting_takes_the_direct_power_and_never_the_authors_own_change() {
