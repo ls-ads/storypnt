@@ -4,6 +4,8 @@ storypnt is a harness for writing a novel from the terminal: hold the story as d
 
 Part of datapnt, with [modelpnt](https://github.com/ls-ads/modelpnt), [specpnt](https://github.com/ls-ads/specpnt), [filepnt](https://github.com/ls-ads/filepnt) and [gridpnt](https://github.com/ls-ads/gridpnt).
 
+![storypnt's Plot view of a short novel: nine events in three chapters, its arcs as lanes, magnitude and tension as dials, and below them what the event under the cursor does to whom](docs/images/plot.svg)
+
 ## What it does
 
 - Keeps a story in one SQLite file: characters, places, arcs, events, chapters, facts and who knows them, content levels, and every version of every scene. Undo reaches back to the empty story, across sessions.
