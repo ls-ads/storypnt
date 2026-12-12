@@ -514,7 +514,18 @@ pub(super) fn held_to_budget(name: &str, plan: &mut crate::harness::Plan, agent:
     }
     let left = agent.left();
     let (spent_cost, spent_tokens) = agent.spent();
-    match (plan.cost(), left.cost) {
+    // A step whose model has no price cannot be held to dollars: the plan
+    // then needs a budget in tokens, and its priced steps are still held
+    // to the dollars. (SAFE-015)
+    let unpriced = plan.steps.iter().any(|step| step.cost.is_none());
+    if unpriced && left.tokens.is_none() {
+        return Err(format!(
+            "{name} has a step on a model with no price, which a budget in dollars cannot hold: start storypnt \
+             mcp with --budget-tokens"
+        ));
+    }
+    let priced: u64 = plan.steps.iter().filter_map(|step| step.cost).sum();
+    match (Some(priced), left.cost) {
         (Some(cost), None) if cost > 0 => {
             return Err(format!(
                 "{name} is estimated at {}, and no budget in dollars was granted: start storypnt mcp with --budget",

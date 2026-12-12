@@ -58,7 +58,7 @@ command line, and you allow it for the story on this machine too:
 |---|---|
 | `--allow-content` | Read your text: names, values, briefs and prose. `brief`, `prose`, a `list` search and the prompts that draft or read prose need it. |
 | `--allow-direct` | Have its changes made at once, and apply and reject what waits in Review. |
-| `--allow-spend` with `--budget` DOLLARS, `--budget-tokens` N or both | Send a task (`draft_scene`, `check_scene` and the rest) to one of your models when its estimate is within what is left of the budgets; the run stops at what is left whatever the estimate. A budget is for the whole connection: what one run spends is gone for the next, and a refusal says how much was spent. For a model with no price only `--budget-tokens` counts; a priced one needs `--budget`. |
+| `--allow-spend` with `--budget` DOLLARS, `--budget-tokens` N or both | Send a task (`draft_scene`, `check_scene` and the rest) to one of your models when its estimate is within what is left of the budgets; the run stops at what is left whatever the estimate. A budget is for the whole connection: what one run spends is gone for the next, a run that fails still spends what it sent, and a refusal says how much was spent. It is kept by the `storypnt mcp` process and by nothing else: each time your client starts the server, the budget is whole again, so a client that starts it often can spend it more than once a day. Grant what one session may spend. A run with a step on a model that has no price needs `--budget-tokens`, which holds every step; its priced steps are held to `--budget` too, and a priced model needs `--budget`. |
 
 ```sh
 storypnt config set /path/to/book.storypnt --allow content

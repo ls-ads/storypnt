@@ -7,6 +7,10 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- A run an agent starts with a step on a model that has no price needs
+  `--budget-tokens`: a budget in dollars cannot hold that step. What a
+  run spent is counted against the connection from the story's own
+  record of it, even when the run ends in an error.
 - Without the content power, a proposal setting a value to what the
   story already holds is taken as any other is, rather than refused as
   changing nothing, and a kind or field is named by id or built-in key.

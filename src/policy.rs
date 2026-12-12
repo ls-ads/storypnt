@@ -883,11 +883,21 @@ impl Agent {
         models: &[crate::config::Configured],
     ) -> Result<(crate::harness::tasks::Ran, Vec<crate::store::StepRow>), String> {
         let run = crate::harness::start(&mut self.story, plan)?;
-        let ran = crate::harness::tasks::work_task(&self.path, run, models)?;
-        self.spent.0 += ran.cost;
-        self.spent.1 += ran.tokens;
+        let ran = crate::harness::tasks::work_task(&self.path, run, models);
+        self.charge(run)?;
+        let ran = ran?;
         let steps = self.story.run_steps(run)?;
         Ok((ran, steps))
+    }
+
+    /// Count what run `run` spent against this connection's budgets, as
+    /// the story records it step by step: a run that ended in an error
+    /// still spent what it sent. (SAFE-015)
+    fn charge(&mut self, run: i64) -> Result<(), String> {
+        let row = self.story.run_row(run)?.ok_or("the run is no longer in the story")?;
+        self.spent.0 += row.cost.max(0) as u64;
+        self.spent.1 += (row.tokens_in + row.tokens_out).max(0) as u64;
+        Ok(())
     }
 
     /// The story at a glance, in words and as one object; its title only
@@ -926,7 +936,7 @@ impl Agent {
             run,
             ..RunEnded::default()
         };
-        crate::harness::work_with(
+        let worked = crate::harness::work_with(
             &self.path,
             run,
             models,
@@ -949,9 +959,9 @@ impl Agent {
                     ended.cost = cost;
                 }
             },
-        )?;
-        self.spent.0 += ended.cost;
-        self.spent.1 += ended.tokens;
+        );
+        self.charge(run)?;
+        worked?;
         Ok(ended)
     }
 

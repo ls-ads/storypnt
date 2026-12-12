@@ -12,7 +12,7 @@ use std::process::{Command, Stdio};
 
 use common::Folder;
 use serde_json::{Value as Json, json};
-use standin::{Standin, answer};
+use standin::{Reply, Standin, answer, data};
 use storypnt::model::{Id, Side, Value};
 use storypnt::policy::{Agent, Power, Powers, StoryKey, Trust};
 use storypnt::toolbox;
@@ -712,6 +712,22 @@ fn an_unpriced_model_is_held_by_the_budget_in_tokens() {
     );
     assert_eq!(refused["result"]["isError"], true, "{refused}");
     assert!(standin.requests().iter().all(|seen| seen.method != "POST"));
+    // A hosted model with no known price cannot be held by a budget in
+    // dollars alone: it needs one in tokens. (The address never resolves,
+    // and nothing is sent.)
+    let config = book.folder.path().join("storypnt").join("providers.ini");
+    let mut ini = std::fs::read_to_string(&config).unwrap();
+    ini.push_str("\n[unpriced]\napi = compatible\nmodel = mystery-1\nurl = https://models.invalid/v1\n");
+    std::fs::write(&config, ini).unwrap();
+    let refused = over_mcp_spending(
+        &book,
+        &["--budget", "5"],
+        "draft_scene",
+        json!({ "scene": scene, "model": "unpriced" }),
+    );
+    assert_eq!(refused["result"]["isError"], true, "{refused}");
+    assert!(refused.to_string().contains("--budget-tokens"), "{refused}");
+    assert!(standin.requests().iter().all(|seen| seen.method != "POST"));
     let sent = over_mcp_spending(
         &book,
         &["--budget-tokens", "100000"],
@@ -944,6 +960,44 @@ fn a_budget_is_for_the_whole_connection_not_each_run() {
         second.contains("left of what --budget-tokens granted this connection (1500 spent)"),
         "{second}"
     );
+}
+
+/// A run that fails after its ask went out still spent what it sent, and
+/// that is gone from the connection's budget. (SAFE-015)
+#[test]
+fn a_run_that_fails_still_spends_what_it_sent() {
+    let cut = Reply::Stream(vec![data(
+        &json!({"id": "c1", "choices": [{"index": 0, "delta": {"content": "The stair"}, "finish_reason": null}]})
+            .to_string(),
+    )]);
+    let standin = Standin::start(vec![cut]);
+    let book = bench(&standin);
+    let draft = json!({ "scene": book.letter.as_str(), "model": "local" });
+    let refused = over_mcp_spending(&book, &["--budget-tokens", "1"], "draft_scene", draft.clone());
+    let said = refused.to_string();
+    let estimate: u64 = said
+        .split("estimated at ")
+        .nth(1)
+        .and_then(|rest| rest.split(' ').next())
+        .and_then(|number| number.parse().ok())
+        .unwrap_or_else(|| panic!("{said}"));
+    let budget = (estimate + 1).to_string();
+    let replies = over_one_connection(
+        &book,
+        &["--budget-tokens", &budget],
+        &[("draft_scene", draft.clone()), ("draft_scene", draft)],
+    );
+    let first = replies[0].to_string();
+    assert!(first.contains("failed"), "{first}");
+    let second = replies[1].to_string();
+    assert_eq!(replies[1]["result"]["isError"], true, "{second}");
+    let spent: u64 = second
+        .split("granted this connection (")
+        .nth(1)
+        .and_then(|rest| rest.split(' ').next())
+        .and_then(|number| number.parse().ok())
+        .unwrap_or_else(|| panic!("{second}"));
+    assert!(spent > 0, "{second}");
 }
 
 /// A scene sent only to one of the author's models reaches no agent by any

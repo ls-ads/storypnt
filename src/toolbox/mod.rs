@@ -1019,11 +1019,12 @@ fn withheld_error(world: &World, name: &str, error: &str) -> String {
 
 /// Whether `error` is one of the refusals storypnt words itself, from
 /// numbers and the names of powers and never from the story: a power
-/// missing, a run estimated past what is left of a budget, the model
-/// set-up unusable. These are shown whole without the content power, so
+/// missing, a run estimated past what is left of a budget or needing one
+/// in tokens, the model set-up unusable. These are shown whole without the content power, so
 /// an agent learns what to ask the person for. (SAFE-015, AGENT-014)
 fn in_storypnts_own_words(name: &str, error: &str) -> bool {
     error.starts_with(&format!("{name} is estimated at "))
+        || error.starts_with(&format!("{name} has a step on a model with no price"))
         || error.starts_with(&format!("{name} needs --allow-"))
         || error == tasks::SET_UP
 }
