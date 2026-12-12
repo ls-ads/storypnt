@@ -258,10 +258,20 @@ fn ran_out_of_time(error: &std::io::Error) -> bool {
 
 /// Whether a request that failed may still have reached the vendor.
 fn may_have_arrived(error: &ureq::Error) -> bool {
-    !(matches!(
-        error,
-        ureq::Error::HostNotFound | ureq::Error::ConnectionFailed | ureq::Error::Tls(_)
-    ) || refused_connection(error))
+    !(matches!(error, ureq::Error::HostNotFound | ureq::Error::ConnectionFailed)
+        || refused_connection(error)
+        || secure_connection_failed(error))
+}
+
+/// Whether the secure connection could not be made, as when a certificate
+/// is refused. ureq gives most such failures as an I/O error with rustls's
+/// own error inside, not as its `Tls` error, so both are looked for.
+fn secure_connection_failed(error: &ureq::Error) -> bool {
+    match error {
+        ureq::Error::Tls(_) => true,
+        ureq::Error::Io(io) => io.get_ref().is_some_and(|inner| inner.is::<rustls::Error>()),
+        _ => false,
+    }
 }
 
 /// Whether nothing was listening where the vendor should be.
@@ -279,7 +289,9 @@ fn unreachable(error: &ureq::Error, model: &Model) -> String {
         ureq::Error::ConnectionFailed => format!("cannot connect to {}: is it running?", host(&model.url)),
         _ if refused_connection(error) => format!("cannot connect to {}: is it running?", host(&model.url)),
         ureq::Error::Timeout(_) => format!("{} did not answer in time", model.vendor),
-        ureq::Error::Tls(_) => format!("the secure connection to {} failed: {error}", host(&model.url)),
+        _ if secure_connection_failed(error) => {
+            format!("the secure connection to {} failed: {error}", host(&model.url))
+        }
         _ => format!("cannot reach {}: {error}", host(&model.url)),
     }
 }
@@ -393,5 +405,77 @@ mod tests {
         );
         assert_eq!(said("Bad Gateway").as_deref(), Some("Bad Gateway"));
         assert_eq!(said("").as_deref(), None);
+    }
+
+    /// A server on this machine whose certificate no authority vouches for,
+    /// as a host impersonating a vendor would present. The certificate
+    /// names localhost and 127.0.0.1 and is valid for a hundred years, so
+    /// the only thing wrong with it is who issued it.
+    fn untrusted_server() -> u16 {
+        use rustls::pki_types::pem::PemObject;
+        use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+        use_ring();
+        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let certs = CertificateDer::pem_file_iter(fixtures.join("untrusted-cert.pem"))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        let key = PrivateKeyDer::from_pem_file(fixtures.join("untrusted-key.pem")).unwrap();
+        let config = std::sync::Arc::new(
+            rustls::ServerConfig::builder()
+                .with_no_client_auth()
+                .with_single_cert(certs, key)
+                .unwrap(),
+        );
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            if let Ok((mut socket, _)) = listener.accept() {
+                let mut tls = rustls::ServerConnection::new(config).unwrap();
+                // Runs until the client gives up on the certificate.
+                while tls.complete_io(&mut socket).is_ok() && tls.is_handshaking() {}
+            }
+        });
+        port
+    }
+
+    /// The trust store is the system's, not "anything goes": a certificate
+    /// that is well formed and names the right host is refused when nothing
+    /// the system trusts issued it, and the call is known not to have
+    /// reached the vendor. That the system's own store is the one consulted
+    /// needs a real vendor, which no test calls. (DIST-003)
+    #[test]
+    fn a_certificate_nothing_trusted_issued_is_refused() {
+        let port = untrusted_server();
+        let url = format!("https://localhost:{port}/v1/messages");
+        let error = agent(Duration::from_secs(10), true)
+            .get(&url)
+            .call()
+            .expect_err("an untrusted certificate was accepted");
+        let said = error.to_string().to_lowercase();
+        assert!(said.contains("certificate"), "not a certificate error: {said}");
+        assert!(
+            !may_have_arrived(&error),
+            "a refused certificate counted as sent: {error:?}"
+        );
+        let model = Model {
+            name: "impostor".to_string(),
+            wire: super::super::Wire::Compatible,
+            id: "any".to_string(),
+            url,
+            command: String::new(),
+            vendor: "Someone".to_string(),
+            key: super::super::KeySource::None,
+            prices: None,
+            context: None,
+            max_output: None,
+            tools: None,
+            said: Default::default(),
+        };
+        let told = unreachable(&error, &model);
+        assert!(
+            told.starts_with("the secure connection to localhost:") && told.contains("certificate"),
+            "the author is told: {told}"
+        );
     }
 }

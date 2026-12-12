@@ -665,6 +665,10 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A vendor whose certificate is refused is said to have failed the secure
+  connection, and the call is known not to have reached it, so it is not
+  counted as one that may have been charged. Before, it was reported as
+  an unknown failure that might have reached the vendor.
 - A brief calls a scene with no title of its own by the event it tells
   before its first prose is kept, as it does after, so a scene is not
   stale the moment its first draft is kept.
