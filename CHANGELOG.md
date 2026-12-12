@@ -436,6 +436,9 @@ This project follows [Semantic Versioning](https://semver.org/).
   book's scenes, ten at a time, each with its own status; `--limit` and
   `--cursor` page them, and `--pending` takes only the scenes that still
   need the task. The same holds over MCP with `scene` left out.
+- `storypnt run STORY compare SCENE -m A -m B` drafts one scene with each
+  model named, keeping every draft beside the scene's prose as a version
+  to set side by side with `:compare`; none replaces it.
 - Beat templates: `storypnt new STORY --template three-act` (or
   `five-act`, `mystery`, `romance`) starts the plot from placeholder
   events, and `:beats NAME` adds them to a story begun, in the arc whose

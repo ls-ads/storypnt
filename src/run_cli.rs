@@ -264,7 +264,13 @@ fn plan_for(story: &mut Story, request: &Run, models: &[Configured]) -> Result<P
         _ => {
             let world = story.world()?;
             let scope = harness::scope_named(&world, &request.what)?;
-            let mut plan = harness::plan(story, scope, models, request.model.as_deref())?;
+            let mut plan = match scope {
+                Scope::Compare(scene) => harness::plan_compare(story, scene, models, &request.models)?,
+                _ if request.models.iter().any(|model| Some(model) != request.models.first()) => {
+                    return Err("only a comparison takes more than one --model: run STORY compare SCENE".to_string());
+                }
+                scope => harness::plan(story, scope, models, request.model.as_deref())?,
+            };
             if request.no_extract {
                 plan.leave_out(story, models, Action::Extract)?;
             }

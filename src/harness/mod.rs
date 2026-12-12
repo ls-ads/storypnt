@@ -44,7 +44,7 @@ mod work;
 pub use estimate::{CACHE_MIN, SCENE_WORDS};
 pub use hold::held_elsewhere;
 pub use plan::{
-    Action, Passed, Plan, Scope, Step, default_limit, plan, plan_resume, routed, scope_named, unfinished,
+    Action, Passed, Plan, Scope, Step, default_limit, plan, plan_compare, plan_resume, routed, scope_named, unfinished,
     unfinished_run,
 };
 pub use vendors::{ask_vendors, with_what_vendors_said};

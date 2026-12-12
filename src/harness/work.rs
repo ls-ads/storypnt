@@ -547,6 +547,9 @@ impl Worker<'_> {
         // what the model wrote is kept beside theirs, not over it.
         let now_current = self.story.prose(&target)?.map(|(version, _)| version.id);
         let meanwhile = now_current != current.as_ref().map(|(version, _)| version.id.clone());
+        // A draft to compare is kept beside, whatever the scene holds: the
+        // author chooses among them. (MODEL-012)
+        let comparing = matches!(self.scope, Some(Scope::Compare(_)));
         let (brief_text, fingerprint) = (brief.text(), brief.fingerprint());
         let written = Written {
             signature: &signature,
@@ -560,7 +563,7 @@ impl Worker<'_> {
             cost: cost as i64,
         };
         self.story.act_as(&signature);
-        let saved = match meanwhile {
+        let saved = match meanwhile || comparing {
             true => self.story.save_model_prose_aside(&target, &text, &written),
             false => self.story.save_model_prose(&target, &text, &written),
         };
@@ -569,7 +572,7 @@ impl Worker<'_> {
         // scene is no longer stale, and the same revision is not sent and
         // paid for again. (D-031)
         let kept = match saved {
-            Ok(None) if !meanwhile => self.story.keep_as_built(&target),
+            Ok(None) if !meanwhile && !comparing => self.story.keep_as_built(&target),
             _ => Ok(None),
         };
         self.story.act_as(AUTHOR);
@@ -592,7 +595,9 @@ impl Worker<'_> {
             1 => note.push_str("; 1 finding"),
             n => note.push_str(&format!("; {n} findings")),
         }
-        if meanwhile {
+        if comparing && let Some(version) = &saved {
+            note.push_str(&format!("; kept beside as version {}", version.number));
+        } else if meanwhile {
             note.push_str("; kept beside the version you made while it was written");
         }
         if saved.is_none() {
@@ -620,7 +625,7 @@ impl Worker<'_> {
         action: Action,
         current: Option<&VersionRow>,
     ) -> Result<Option<String>, String> {
-        let named = matches!(self.scope, Some(Scope::Scene(_)));
+        let named = matches!(self.scope, Some(Scope::Scene(_) | Scope::Compare(_)));
         if action == Action::Keep {
             return Ok(None);
         }

@@ -329,7 +329,13 @@ cast, places, arcs and events, which wait in Review until you apply
 them; or
 .BR inconsistencies ,
 which has every written scene read together for where the book
-contradicts itself.
+contradicts itself; or
+.B compare
+and a scene's name, with
+.B \-m
+given once for each of two models or more: each drafts the scene, and
+every draft is kept beside its prose as a version to compare, none
+replacing it.
 It prints the plan, each step with its model and estimate, and waits for
 .BR y .
 A run that was stopped or killed carries on where it was the next time
@@ -344,6 +350,9 @@ its content limits and the records.
 The model to draft with, by its name in
 .IR providers.ini ,
 in place of the default.
+Only
+.B compare
+takes it more than once.
 .TP
 .BI \-\-budget " dollars"
 Stop the run once it has spent this much.

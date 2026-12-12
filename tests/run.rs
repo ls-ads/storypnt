@@ -1489,3 +1489,56 @@ fn plan_and_run_answer_as_json() {
     assert_eq!(ended["state"], "done");
     assert_eq!(ended["cost_usd"], 0.0);
 }
+
+/// One scene drafted by two models to compare: each draft is its own step
+/// with its own model, both are kept beside the scene's prose, and the
+/// prose stays as it was. One model is no comparison, and more than one
+/// model is refused for anything else. (MODEL-012)
+#[test]
+fn a_scene_is_drafted_by_several_models_to_compare_and_neither_replaces_it() {
+    let standin = Standin::start(vec![written("the quay"), written("the bell"), written("the light")]);
+    let second = format!(
+        "\n[second]\napi = compatible\nmodel = qwen3\nurl = {}/v1\n",
+        standin.url
+    );
+    let bench = Bench::new(&["The storm"], &standin, &second);
+    ok(&bench.draft(&["--yes", "-m", "local"]));
+    assert_eq!(
+        bench.prose(0).as_deref(),
+        Some("The tide came in over the quay. Nobody came.")
+    );
+
+    let alone = error(&bench.run(&["compare", "The storm", "-m", "local", "--yes"]));
+    assert!(alone.contains("a comparison takes two models or more"), "{alone}");
+    let mixed = error(&bench.run(&["scene", "The storm", "-m", "local", "-m", "second", "--yes"]));
+    assert!(
+        mixed.contains("only a comparison takes more than one --model"),
+        "{mixed}"
+    );
+
+    let shown = ok(&bench.run(&["compare", "The storm", "-m", "local", "-m", "second", "--yes"]));
+    assert!(
+        shown.contains("the scene \"The storm\", by each model, to compare"),
+        "{shown}"
+    );
+    assert!(shown.contains("drafting \"The storm\" with local"), "{shown}");
+    assert!(shown.contains("drafting \"The storm\" with second"), "{shown}");
+    assert!(shown.contains("kept beside as version 2"), "{shown}");
+    assert!(shown.contains("kept beside as version 3"), "{shown}");
+    let asked = asked(&standin);
+    assert_eq!(asked.len(), 3, "no readings for drafts that are not the scene's");
+    assert_eq!(
+        (asked[1]["model"].as_str(), asked[2]["model"].as_str()),
+        (Some("llama3.3"), Some("qwen3"))
+    );
+
+    assert_eq!(
+        bench.prose(0).as_deref(),
+        Some("The tide came in over the quay. Nobody came.")
+    );
+    let mut story = bench.open();
+    let (current, _) = story.prose(&bench.events[0]).unwrap().unwrap();
+    let versions = story.scene_versions(&current.scene).unwrap();
+    let profiles: Vec<&str> = versions.iter().map(|version| version.profile.as_str()).collect();
+    assert_eq!(profiles, ["local", "local", "second"], "{versions:?}");
+}

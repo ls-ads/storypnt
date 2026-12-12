@@ -260,6 +260,8 @@ pub struct Run {
     /// or `chapter`, `part` or `scene` and a name.
     pub what: Vec<String>,
     pub model: Option<String>,
+    /// Every `--model` given, in order: more than one only to compare.
+    pub models: Vec<String>,
     /// The budgets as typed: dollars, and tokens.
     pub budget: Option<String>,
     pub budget_tokens: Option<String>,
@@ -647,7 +649,11 @@ fn parse_run(args: &[OsString]) -> Option<Run> {
                 .or_else(|| args.next().map(|arg| arg.to_string_lossy().into_owned()))
         };
         match flag.as_str() {
-            "--model" | "-m" => run.model = Some(value()?),
+            "--model" | "-m" => {
+                let model = value()?;
+                run.models.push(model.clone());
+                run.model = Some(model);
+            }
             // A value that cannot be read is a usage error, as a flag
             // that cannot be is. (CLI-007)
             "--budget" => run.budget = Some(value()?),

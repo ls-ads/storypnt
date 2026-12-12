@@ -42,6 +42,10 @@ pub enum Scope {
     /// No scene: the whole book's prose read for where it contradicts
     /// itself, kept beside the checks' findings. (CHECK-012)
     Inconsistencies,
+    /// One scene, drafted by each of several models in turn, every draft
+    /// kept beside the scene's own prose for the author to compare; none
+    /// becomes current. (MODEL-012)
+    Compare(Id),
     /// No scene: the author talking the story over with a model, a call
     /// at a time. Nothing is planned for it, and nothing carries it on.
     /// (GEN-008)
@@ -54,6 +58,7 @@ impl Scope {
     pub fn key(&self) -> String {
         match self {
             Scope::Scene(id) => format!("scene {}", id.0),
+            Scope::Compare(id) => format!("compare {}", id.0),
             Scope::Chapter(id) => format!("chapter {}", id.0),
             Scope::Part(id) => format!("part {}", id.0),
             Scope::Book => "book".to_string(),
@@ -67,6 +72,7 @@ impl Scope {
     pub fn from_key(key: &str) -> Option<Scope> {
         match key.split_once(' ') {
             Some(("scene", id)) => Some(Scope::Scene(Id::new(id))),
+            Some(("compare", id)) => Some(Scope::Compare(Id::new(id))),
             Some(("chapter", id)) => Some(Scope::Chapter(Id::new(id))),
             Some(("part", id)) => Some(Scope::Part(Id::new(id))),
             _ if key == "book" => Some(Scope::Book),
@@ -82,6 +88,7 @@ impl Scope {
     pub fn described(&self, world: &World) -> String {
         match self {
             Scope::Scene(id) => format!("the scene \"{}\"", world.name(id)),
+            Scope::Compare(id) => format!("the scene \"{}\", by each model, to compare", world.name(id)),
             Scope::Chapter(id) => format!("the chapter \"{}\"", world.name(id)),
             Scope::Part(id) => format!("the part \"{}\"", world.name(id)),
             Scope::Book => "the book".to_string(),
@@ -96,7 +103,7 @@ impl Scope {
     fn reaches(&self, world: &World, line: &SceneLine) -> bool {
         let slot = &line.slot;
         match self {
-            Scope::Scene(id) => slot.scene.as_ref() == Some(id) || slot.events.contains(id),
+            Scope::Scene(id) | Scope::Compare(id) => slot.scene.as_ref() == Some(id) || slot.events.contains(id),
             Scope::Chapter(id) => slot.chapter.as_ref() == Some(id),
             Scope::Part(id) => slot
                 .chapter
@@ -400,6 +407,10 @@ pub fn routed(story: &mut Story, target: &Id, models: &[Configured]) -> Result<O
 /// Plan a run over `scope`, drafting with the model named `model`, or the
 /// one `providers.ini` gives for drafting.
 pub fn plan(story: &mut Story, scope: Scope, models: &[Configured], model: Option<&str>) -> Result<Plan, String> {
+    if let Scope::Compare(scene) = scope {
+        let named: Vec<String> = model.into_iter().map(str::to_string).collect();
+        return plan_compare(story, scene, models, &named);
+    }
     let mut planner = Planner::new(story, models)?;
     let run_model = planner.run_model(model)?;
     let (world, lines) = planner.read()?;
@@ -473,6 +484,79 @@ pub fn plan(story: &mut Story, scope: Scope, models: &[Configured], model: Optio
             Decided::Pass(why) => plan.passed.push(Passed { title, why }),
             Decided::Current => plan.current += 1,
         }
+    }
+    plan.gather_problems(&planner);
+    plan.set_default_limits();
+    Ok(plan)
+}
+
+/// Plan drafting one scene with each of `named` models, for the author to
+/// compare the drafts side by side: one draft step a model, and no
+/// readings, since no draft becomes the scene's prose. A model the scene's
+/// content may not go to is a problem, as on any run. (MODEL-012, AGENT-021)
+pub fn plan_compare(story: &mut Story, scene: Id, models: &[Configured], named: &[String]) -> Result<Plan, String> {
+    let mut unique: Vec<&String> = Vec::new();
+    for name in named {
+        if !unique.contains(&name) {
+            unique.push(name);
+        }
+    }
+    if unique.len() < 2 {
+        return Err(
+            "a comparison takes two models or more: storypnt run STORY compare SCENE -m NAME -m NAME".to_string(),
+        );
+    }
+    let mut planner = Planner::new(story, models)?;
+    for name in &unique {
+        planner.run_model(Some(name))?;
+    }
+    let (world, lines) = planner.read()?;
+    let book = Book::new(&world);
+    let scope = Scope::Compare(scene);
+    let mut plan = Plan {
+        described: scope.described(&world),
+        scope,
+        model: unique[0].clone(),
+        model_id: planner
+            .model(unique[0])
+            .map(|model| model.id.clone())
+            .unwrap_or_default(),
+        steps: Vec::new(),
+        passed: Vec::new(),
+        current: 0,
+        problems: Vec::new(),
+        standing: Vec::new(),
+        resumes: None,
+        limit_tokens: 0,
+        limit_cost: 0,
+    };
+    let Some(at) = lines.iter().position(|line| plan.scope.reaches(&world, line)) else {
+        return Err("that scene is not in the book".to_string());
+    };
+    let line = &lines[at];
+    let target = line.slot.id().cloned().ok_or("that scene is not in the book")?;
+    let routed = planner.content_route(&book, at).map(str::to_string);
+    for name in unique {
+        let problem = routed
+            .as_ref()
+            .filter(|routed| *routed != name)
+            .map(|routed| format!("the scene's content goes only to the model \"{routed}\", not \"{name}\""));
+        let mut step = Step {
+            target: target.clone(),
+            title: world.name(&target).to_string(),
+            action: Action::Draft,
+            drafted: line.version.is_some(),
+            model: name.clone(),
+            why: "to compare".to_string(),
+            brief_chars: 0,
+            words: 0,
+            usage: Usage::default(),
+            cost: None,
+            saved: 0,
+            problem,
+        };
+        planner.estimate(&book, &lines, at, &mut step)?;
+        plan.steps.push(step);
     }
     plan.gather_problems(&planner);
     plan.set_default_limits();
@@ -563,10 +647,10 @@ pub fn scope_named(world: &World, words: &[String]) -> Result<Scope, String> {
         ["stale"] => Ok(Scope::Stale),
         ["premise"] => Ok(Scope::Premise),
         ["inconsistencies"] => Ok(Scope::Inconsistencies),
-        [kind @ ("chapter" | "part" | "scene"), name @ ..] if !name.is_empty() => {
+        [kind @ ("chapter" | "part" | "scene" | "compare"), name @ ..] if !name.is_empty() => {
             let name = name.join(" ");
             let fits = |id: &Id| match *kind {
-                "scene" => world.is_kind(id, "scene") || world.is_kind(id, "event"),
+                "scene" | "compare" => world.is_kind(id, "scene") || world.is_kind(id, "event"),
                 kind => world.is_kind(id, kind),
             };
             let found: Vec<Id> = world.called(&name).into_iter().filter(fits).collect();
@@ -574,14 +658,16 @@ pub fn scope_named(world: &World, words: &[String]) -> Result<Scope, String> {
                 [id] => Ok(match *kind {
                     "chapter" => Scope::Chapter(id.clone()),
                     "part" => Scope::Part(id.clone()),
+                    "compare" => Scope::Compare(id.clone()),
                     _ => Scope::Scene(id.clone()),
                 }),
+                [] if *kind == "compare" => Err(format!("there is no scene called \"{name}\"")),
                 [] => Err(format!("there is no {kind} called \"{name}\"")),
                 more => Err(format!("{} of the story are called \"{name}\": rename one", more.len())),
             }
         }
         _ => Err(format!(
-            "a run takes the book, stale, premise, or a chapter, part or scene and its name, not \"{}\"",
+            "a run takes the book, stale, premise, or a chapter, part or scene and its name, or compare and a scene's name, not \"{}\"",
             words.join(" ")
         )),
     }
@@ -873,14 +959,21 @@ impl<'s> Planner<'s> {
                 "the scene \"{title}\" names the model \"{named}\", which providers.ini has not got"
             ));
         }
-        for configured in self.models {
-            if let Some((key, band)) = &configured.above
-                && book.content_limit(at, key).is_some_and(|limit| limit.level > *band)
-            {
-                return (configured.model.name.clone(), problem);
-            }
+        match self.content_route(book, at) {
+            Some(routed) => (routed.to_string(), problem),
+            None => (run_model.to_string(), problem),
         }
-        (run_model.to_string(), problem)
+    }
+
+    /// The model the scene at `at` must go to for what it shows, where a
+    /// profile in providers.ini is named for content past a level.
+    fn content_route(&self, book: &Book, at: usize) -> Option<&str> {
+        self.models.iter().find_map(|configured| {
+            let (key, band) = configured.above.as_ref()?;
+            book.content_limit(at, key)
+                .is_some_and(|limit| limit.level > *band)
+                .then_some(configured.model.name.as_str())
+        })
     }
 
     /// Fill in what `step` is expected to take, the scene at `at` being

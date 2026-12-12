@@ -302,6 +302,7 @@ view. It drafts what needs it in WHAT:
 | `scene` NAME | A scene, by its name or the name of the event it tells. |
 | `premise` | Not a draft: a model is asked for a starting state from the story's premise, a cast, places, arcs and events, which wait in Review until you apply them. |
 | `inconsistencies` | Not a draft: every written scene is read together for where the book contradicts itself; what is found shows with `check`. |
+| `compare` NAME | One scene drafted by each model that `-m` names, two or more: every draft is kept beside the scene's prose as a version of its own, and none replaces it. In Draft, `:compare vN vM` sets two of them side by side. |
 
 It prints the plan, each step with its model and estimate, then asks
 `Start? [y/N]`, and starts only on `y`. With `-y` or `--yes` it starts
@@ -322,7 +323,7 @@ says which run has not finished.
 
 | Flag | What it does |
 |---|---|
-| `-m`, `--model` NAME | The model to draft with, by its name in `providers.ini`, in place of the default. |
+| `-m`, `--model` NAME | The model to draft with, by its name in `providers.ini`, in place of the default. Only `compare` takes it more than once. |
 | `--budget` DOLLARS | Stop the run once it has spent this much, such as `5` or `2.50`. |
 | `--budget-tokens` N | Stop the run once it has used this many tokens. |
 | `--no-extract` | Leave out the reading of what each scene established. |
@@ -339,6 +340,7 @@ storypnt run tides.storypnt
 storypnt run tides.storypnt chapter "Low Water"
 storypnt run tides.storypnt stale --budget 5
 storypnt run tides.storypnt premise
+storypnt run tides.storypnt compare "The storm" -m claude -m local
 ```
 
 ## storypnt plan
