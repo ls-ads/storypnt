@@ -45,6 +45,15 @@ pub fn bible(world: &World, title: &str) -> String {
     text
 }
 
+/// One object as the bible sets it out: its name and kind, then each
+/// field that holds something. What the language server shows on hover.
+pub fn entry(world: &World, object: &Id) -> String {
+    let kind = world
+        .kind_of(object)
+        .map_or(String::new(), |kind| format!(" ({})", kind.label));
+    format!("### {}{kind}\n{}", heading(world, object), fields(world, object))
+}
+
 /// What an object is called in its heading: a relationship by its two
 /// sides, anything without a name by its kind.
 fn heading(world: &World, object: &Id) -> String {

@@ -76,6 +76,9 @@ storypnt \- a story-writing harness for the terminal
 .RI [ what ]
 .RI [ "flags of run" ]
 .br
+.B storypnt lsp
+.I story
+.br
 .B storypnt mcp
 .I story
 .RB [ \-\-allow\-content ]
@@ -358,6 +361,14 @@ Print the plan
 would print, from the same words and flags but
 .BR \-\-yes ,
 and stop: no model is asked to write anything and nothing is spent.
+.TP
+.BI "storypnt lsp" " story"
+A language server on standard input and output, for the working copy's
+files in any editor that speaks the protocol: names completed, a name's
+sheet on hover, go to where a name stands, the checks' findings as
+diagnostics, and actions to plan a redraft in a running view, check
+again, or record a selection as a fact.
+Nothing is sent to a model from the editor, and no file is written.
 .TP
 .BI "storypnt mcp" " story"
 Serve the story to an AI agent over the Model Context Protocol, on

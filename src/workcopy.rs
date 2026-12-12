@@ -161,6 +161,15 @@ impl WorkingCopy {
 
     /// Take up the working copy in `folder`, and bring it into step.
     pub fn open(story: &mut Story, folder: &Path) -> Result<(WorkingCopy, Looked), String> {
+        let mut copy = WorkingCopy::read(story, folder)?;
+        let looked = copy.look(story)?;
+        Ok((copy, looked))
+    }
+
+    /// Read what storypnt last wrote of the working copy in `folder`,
+    /// touching no file: for the language server, which only needs to
+    /// know which scene each file holds. (EDIT-006)
+    pub fn read(story: &mut Story, folder: &Path) -> Result<WorkingCopy, String> {
         let path = folder.join(MANIFEST);
         let text =
             std::fs::read_to_string(&path).map_err(|error| format!("cannot read {}: {error}", path.display()))?;
@@ -179,8 +188,24 @@ impl WorkingCopy {
         let entries = lines.filter_map(entry_of).collect();
         let mut copy = WorkingCopy::new(folder, story_id, entries);
         copy.record = text;
-        let looked = copy.look(story)?;
-        Ok((copy, looked))
+        Ok(copy)
+    }
+
+    /// The file a scene's prose is kept in, if this copy has one for it.
+    pub fn file_of(&self, scene: &Id) -> Option<PathBuf> {
+        self.entries
+            .iter()
+            .find(|entry| !entry.gone && (entry.scene.as_ref() == Some(scene) || entry.event.as_ref() == Some(scene)))
+            .map(|entry| self.folder.join(&entry.file))
+    }
+
+    /// Every file of the copy whose scene is still in the book.
+    pub fn files(&self) -> Vec<PathBuf> {
+        self.entries
+            .iter()
+            .filter(|entry| !entry.gone)
+            .map(|entry| self.folder.join(&entry.file))
+            .collect()
     }
 
     fn new(folder: &Path, story_id: String, entries: Vec<Entry>) -> WorkingCopy {

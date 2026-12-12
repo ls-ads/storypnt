@@ -89,6 +89,10 @@ is still taken in.
 - `:files off` stops keeping the files in step, and leaves them where they
   are.
 
+In an editor that speaks the Language Server Protocol, `storypnt lsp`
+completes names in these files, shows the checks' findings as you write,
+and more: [cli.md](cli.md#storypnt-lsp) says how.
+
 storypnt remembers the folder on this machine, never in the story file, and
 takes it up again when the story opens. It deletes nothing in the folder
 and writes over no file it did not make. A file whose scene has left the

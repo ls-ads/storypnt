@@ -24,6 +24,7 @@ fn main() -> ExitCode {
         }
         Command::Open(path) => open_story(&path),
         Command::Mcp { story, powers } => storypnt::mcp::run(&story, powers),
+        Command::Lsp(story) => storypnt::lsp::run(&story),
         Command::Tool(call) => return run_tool(&call),
         // A command that says what it did: in words, or with --json as one
         // object. (CLI-008)

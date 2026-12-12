@@ -436,6 +436,10 @@ This project follows [Semantic Versioning](https://semver.org/).
   book's scenes, ten at a time, each with its own status; `--limit` and
   `--cursor` page them, and `--pending` takes only the scenes that still
   need the task. The same holds over MCP with `scene` left out.
+- `storypnt lsp STORY`, a language server for the working copy's files:
+  names completed, a name's sheet on hover, go to where it is named, the
+  checks' findings as diagnostics on unsaved text, and actions to plan a
+  redraft in the open view, check again, or record a selection as a fact.
 - `storypnt send show|draft|check TARGET` drives a terminal view that is
   already open, from an editor key: it goes to the scene, plans its draft
   for your yes, or lists its findings. TARGET may be a working-copy file.

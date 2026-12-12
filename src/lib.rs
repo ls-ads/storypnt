@@ -73,6 +73,8 @@
 //! - `store` — the story file, a SQLite database. The only module that
 //!   speaks SQL.
 //! - `folders` — where storypnt keeps what is not in a story.
+//! - `lsp` — the language server, a face of the author's on the working
+//!   copy, in any editor that speaks the protocol.
 //! - `send` — requests from another program to a running terminal view,
 //!   passed through a private folder, never the network.
 //! - `os_folder` — the person's own folder as the operating system gives
@@ -106,6 +108,7 @@ pub mod history;
 pub mod inflate;
 pub mod install;
 pub mod language;
+pub mod lsp;
 pub mod manuscript;
 pub mod mcp;
 pub mod model;

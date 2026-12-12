@@ -49,6 +49,8 @@ Usage:
   storypnt mcp STORY [--allow-content] [--allow-direct]
         [--allow-spend [--budget DOLLARS] [--budget-tokens N]]
                           serve the story to an agent over MCP, on stdio
+  storypnt lsp STORY      a language server for the working copy's files,
+                          on stdio, for any editor that speaks LSP
   storypnt tools          the commands below, which are an agent's tools too
   storypnt outline STORY [--cursor CURSOR] [--limit N]
   storypnt kinds STORY [--kind KIND]
@@ -193,6 +195,8 @@ pub enum Command {
     /// `mcp STORY`: serve the story to an agent on standard input and
     /// output. (AGENT-001)
     Mcp { story: PathBuf, powers: Powers },
+    /// `lsp STORY`: the language server, on stdio. (EDIT-006)
+    Lsp(PathBuf),
     /// One of the agent's tools, as a command: `outline`, `read`, `check`,
     /// `authorship` and the rest. (CLI-005)
     Tool(crate::tool_cli::Call),
@@ -401,6 +405,7 @@ pub fn parse(args: &[OsString]) -> Command {
             Command::Misused(renamed_command(&[word]).unwrap_or_default())
         }
         [word, target] if word == "new" && !is_flag(target) => Command::New(new_story_path(target)),
+        [word, story] if word == "lsp" && !is_flag(story) => Command::Lsp(PathBuf::from(story)),
         [word, rest @ ..] if word == "mcp" => {
             parse_mcp(rest).map_or(Command::Usage, |(story, powers)| Command::Mcp { story, powers })
         }

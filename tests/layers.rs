@@ -41,6 +41,7 @@ fn faces_reach_the_story_only_through_tools() {
     let faces = |name: &str| {
         name.starts_with("tui/")
             || name.starts_with("mcp/")
+            || name.starts_with("lsp/")
             || [
                 "cli.rs",
                 "main.rs",

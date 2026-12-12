@@ -26,6 +26,7 @@ storypnt load TEXT [--out STORY]
 storypnt run STORY [WHAT] [--model NAME] [--budget DOLLARS] [--budget-tokens N]
              [--no-extract] [--no-check] [--yes] [--new]
 storypnt plan STORY [WHAT] [the flags of run but --yes]
+storypnt lsp STORY
 storypnt mcp STORY [--allow-content] [--allow-direct]
              [--allow-spend [--budget DOLLARS] [--budget-tokens N]]
 storypnt tools
@@ -363,6 +364,36 @@ both halves. An agent never replaces prose you wrote, whatever it holds:
 its version waits beside yours. Give an agent the MCP server, not a
 shell: the commands are yours and hold nothing back.
 [agents.md](agents.md) says how to connect one.
+
+## storypnt lsp
+
+`storypnt lsp` STORY is a language server, on standard input and output,
+for any editor that speaks the Language Server Protocol, on the files of
+the story's working copy (`:files` in the terminal view makes it). In
+them it gives:
+
+| What | How |
+|---|---|
+| Completion | The names in the story, as you type the first letters of one. |
+| Hover | A name's sheet: its kind, and each field that holds something. |
+| Go to definition | An event's own scene file, or the first place anything else is named in each scene's file. |
+| Diagnostics | The checks' findings on the scene, from the text as it stands in the editor, saved or not. |
+| Actions | Plan a redraft of the scene in a storypnt already open on the story, for your `y` there; check the scene again; record the words selected as a fact. |
+
+Nothing is ever sent to a model from the editor: a redraft goes to the
+terminal view through `storypnt send`, and waits for you there. A fact
+recorded is your own change, which `u` in the terminal view takes back.
+The server writes no file: the terminal view keeps the files in step.
+
+In Neovim, for one:
+
+```lua
+vim.lsp.start({
+  name = "storypnt",
+  cmd = { "storypnt", "lsp", vim.fn.expand("~/stories/tides.storypnt") },
+  root_dir = vim.fn.expand("~/stories/tides-copy"),
+})
+```
 
 ## The agent's tools as commands
 

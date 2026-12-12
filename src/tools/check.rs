@@ -108,4 +108,16 @@ impl Story {
         let text = self.current_text(&world, &book.scenes()[at])?;
         Ok(Some(check::scene(&world, at, text.as_deref())))
     }
+
+    /// The findings for a scene as if `text` were its prose: for prose
+    /// being written in an editor and not yet saved. `None` if the target
+    /// is not in the book. (EDIT-006)
+    pub fn check_text(&mut self, target: &Id, text: &str) -> Result<Option<Vec<Finding>>, String> {
+        let world = self.world()?;
+        let book = compile::Book::new(&world);
+        let Some(at) = book.position(target) else {
+            return Ok(None);
+        };
+        Ok(Some(check::scene(&world, at, Some(text))))
+    }
 }
