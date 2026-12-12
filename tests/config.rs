@@ -521,3 +521,52 @@ fn storypnt_home_moves_providers_ini() {
     assert!(moved.path().join("providers.ini").exists());
     assert!(!providers(usual.path()).exists());
 }
+
+/// The key's variable may come from a named env file; the file is kept
+/// by its whole path, and none of its values is written or printed.
+/// (SAFE-018)
+#[test]
+fn a_key_env_can_name_the_env_file_it_is_read_from() {
+    let home = Folder::new();
+    let file = home.path().join("keys.env");
+    std::fs::write(&file, "ANTHROPIC_API_KEY=sk-ant-in-the-file\n").unwrap();
+    let added = config(
+        home.path(),
+        &[
+            "set",
+            "opus",
+            "--api",
+            "anthropic",
+            "--model",
+            "claude-opus-5-5",
+            "--key-env",
+            "ANTHROPIC_API_KEY",
+            "--env-file",
+            file.to_str().unwrap(),
+        ],
+    );
+    let said = ok(&added);
+    assert!(!said.contains("sk-ant-in-the-file"), "{said}");
+    let written = std::fs::read_to_string(providers(home.path())).unwrap();
+    assert!(written.contains("env_file = "), "{written}");
+    assert!(!written.contains("sk-ant-in-the-file"), "{written}");
+    let shown = ok(&config(home.path(), &["show", "opus"]));
+    assert!(!shown.contains("sk-ant-in-the-file"), "{shown}");
+
+    let refused = config(
+        home.path(),
+        &[
+            "set",
+            "other",
+            "--api",
+            "anthropic",
+            "--model",
+            "m",
+            "--key-command",
+            "echo x",
+            "--env-file",
+            "x.env",
+        ],
+    );
+    assert!(!refused.status.success());
+}

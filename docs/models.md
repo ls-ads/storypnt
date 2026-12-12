@@ -132,6 +132,7 @@ afresh for each run it plans, so a model you add is there at once.
 | `command` | For `agent`, and needed there: the command that starts the program in its ACP mode. |
 | `vendor` | Who sells it. Left out, it follows from `api`, for `compatible` from the address, and for `agent` from the program. |
 | `key_env` | The environment variable that holds the key, when it is not the API's usual one. |
+| `env_file` | An env file of `NAME=value` lines, by its whole path, read for the key's variable before the environment is. It goes with `key_env` (or the API's usual variable), not with `key_command`. storypnt never reads a `.env` you did not name. |
 | `key_command` | A command that prints the key. A section has `key_env` or `key_command`, not both. |
 | `price_in` | Dollars a million tokens sent, such as `4` or `0.20`. Given with `price_out`. |
 | `price_out` | Dollars a million tokens written back. |
@@ -183,6 +184,7 @@ The flags of `config set`:
 | `--endpoint URL` | `url` |
 | `--vendor NAME` | `vendor` |
 | `--key-env VAR` | `key_env` |
+| `--env-file PATH` | `env_file` |
 | `--key-command CMD` | `key_command` |
 | `--price-in DOLLARS` | `price_in` |
 | `--price-out DOLLARS` | `price_out` |

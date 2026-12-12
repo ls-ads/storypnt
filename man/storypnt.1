@@ -644,6 +644,13 @@ Otherwise it is taken from the api or the url.
 The environment variable that holds the key, if not the vendor's usual
 one.
 .TP
+.BI \-\-env\-file " path"
+An env file of
+.I NAME=value
+lines to read the key's variable from, before the environment.
+Only the file named is read, it is kept by its whole path, and none of
+its values is written or printed.
+.TP
 .BI \-\-key\-command " command"
 A command that prints the key, such as a password manager's.
 .TP

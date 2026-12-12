@@ -448,6 +448,9 @@ This project follows [Semantic Versioning](https://semver.org/).
   `--offset` (`offset`) to start a read at a paragraph, or a chapter's
   scene. A task in caller mode is refused for a scene that only one of the
   author's models may take, and that scene is refused in a batch.
+- `config set --env-file PATH` reads a model's key variable from that file
+  before the environment. No other `.env` is ever read, and nothing in the
+  file is stored or shown.
 - `STORYPNT_HOME` puts `providers.ini` and the state folder in one place
   on any system. The allowance still comes only from your own folder.
 - `storypnt view`, `status` and `settings` join the commands every datapnt

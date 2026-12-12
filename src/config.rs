@@ -41,6 +41,7 @@ pub const SETTINGS: &[&str] = &[
     "command",
     "vendor",
     "key_env",
+    "env_file",
     "key_command",
     "price_in",
     "price_out",
@@ -280,6 +281,20 @@ pub fn model(section: &Section) -> Result<Configured, String> {
             Some(var) => KeySource::Env(var.to_string()),
             None => KeySource::None,
         },
+    };
+    // An env file the author named is read for the variable, and nothing
+    // else is: it takes key_env, or the vendor's usual one. (SAFE-018)
+    let key = match (section.get("env_file"), key) {
+        (None, key) => key,
+        (Some(file), KeySource::Env(name)) => KeySource::EnvFile {
+            name,
+            file: std::path::PathBuf::from(file),
+        },
+        (Some(_), _) => {
+            return Err(format!(
+                "[{name}]: env_file names where key_env is read, so it goes with key_env, not key_command"
+            ));
+        }
     };
     let vendor = section.get("vendor").map(str::to_string).unwrap_or_else(|| match wire {
         Wire::Agent => vendor_of_program(&command),

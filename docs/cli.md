@@ -437,6 +437,7 @@ storypnt mcp tides.storypnt --allow-content
 | `--command` CMD | For `agent`, the command that starts the program speaking the Agent Client Protocol, such as `codex-acp`; [models.md](models.md#subscriptions) gives others. The program starts in an empty folder of its own, every tool it asks for is refused, and it takes no key: sign in with the program itself. |
 | `--vendor` NAME | Who sells it, kept with each version it writes. Otherwise it is taken from the api or the url. |
 | `--key-env` VAR | The environment variable that holds the key, if not the vendor's usual one. |
+| `--env-file` PATH | An env file of `NAME=value` lines to read the key's variable from, before the environment. Only the file you name is read, it is kept by its whole path, and none of its values is written or printed. |
 | `--key-command` CMD | A command that prints the key, such as a password manager's. |
 | `--price-in` DOLLARS | Dollars a million tokens sent, if not those in storypnt's own table. |
 | `--price-out` DOLLARS | Dollars a million tokens written back. |

@@ -38,6 +38,7 @@ Flags for add (--price-in=4 works as --price-in 4):
                        Client Protocol, such as codex-acp
   --vendor NAME        who sells it, kept with each version it writes (else from the api or url)
   --key-env VAR        the environment variable holding the key (else the vendor's usual one)
+  --env-file PATH      an env file to read --key-env's variable from first
   --key-command CMD    a command that prints the key, such as a password manager's
   --price-in DOLLARS   dollars a million tokens sent, if not storypnt's table's
   --price-out DOLLARS  dollars a million tokens written back
@@ -323,6 +324,7 @@ const FLAGS: &[(&str, &str)] = &[
     ("command", "command"),
     ("vendor", "vendor"),
     ("key-env", "key_env"),
+    ("env-file", "env_file"),
     ("key-command", "key_command"),
     ("price-in", "price_in"),
     ("price-out", "price_out"),
@@ -358,6 +360,15 @@ fn add(path: &Path, args: &[&str], input: &mut dyn BufRead, out: &mut dyn Write,
             let value = match given {
                 Some(value) => value,
                 None => args.next().ok_or(format!("--{flag} needs a value"))?.to_string(),
+            };
+            // providers.ini is read from any folder, so an env file is
+            // kept by its whole path.
+            let value = match *key {
+                "env_file" => std::path::absolute(&value)
+                    .map_err(|error| format!("cannot tell where {value} is: {error}"))?
+                    .display()
+                    .to_string(),
+                _ => value,
             };
             entries.push((key.to_string(), value));
         } else if name.is_none() {
