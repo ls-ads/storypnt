@@ -21,7 +21,7 @@ use serde_json::Value as Json;
 
 use crate::history::Recorder;
 use crate::model::{Field, Id, Kind, Shape, Side, Value};
-use crate::store::{Edit, NewVersion, ProposalRow, ProposalState, Store, VersionRow, What};
+use crate::store::{By, Edit, NewVersion, ProposalRow, ProposalState, Store, VersionRow, What};
 use crate::values::{one_line, parsed};
 use crate::world::World;
 
@@ -211,6 +211,8 @@ pub struct Proposal {
     /// Seconds since 1970, UTC.
     pub at: i64,
     pub who: String,
+    /// The same, kept apart. (AGENT-020)
+    pub by: By,
     pub label: String,
     pub standing: Standing,
     /// The change that applied it, while that change stands.
@@ -628,14 +630,14 @@ impl Story {
     /// back, and keep them as a proposal for the author. Nothing in the
     /// story changes. (AGENT-003)
     pub(crate) fn propose(&mut self, who: &str, asked: &[Asked]) -> Result<Proposed, String> {
-        self.propose_about(who, None, asked)
+        self.propose_about((who, &By::actor(who)), None, asked)
     }
 
     /// The same, with what the edits came from heading the proposal's
     /// label: the scene a model read them in. (GEN-006)
     pub(crate) fn propose_about(
         &mut self,
-        who: &str,
+        (who, by): (&str, &By),
         about: Option<&str>,
         asked: &[Asked],
     ) -> Result<Proposed, String> {
@@ -648,7 +650,7 @@ impl Story {
                 Some(about) => format!("{about}: {label}{message}"),
                 None => format!("{label}{message}"),
             };
-            let id = store.insert_proposal(who, &label, ProposalState::Waiting, None, &edits)?;
+            let id = store.insert_proposal((who, by), &label, ProposalState::Waiting, None, &edits)?;
             Ok(((id, label, edits), read))
         })?;
         if let Some(read) = read {
@@ -675,7 +677,7 @@ impl Story {
                 Ok(((edits, label.clone(), Id::default()), label))
             },
             |store, seq, (edits, label, id)| {
-                *id = store.insert_proposal(who, label, ProposalState::Applied, seq, edits)?;
+                *id = store.insert_proposal((who, &By::actor(who)), label, ProposalState::Applied, seq, edits)?;
                 Ok(())
             },
         )?;
@@ -708,6 +710,11 @@ impl Story {
         text: &str,
     ) -> Result<Option<SavedProse>, String> {
         let (model, profile, actor) = origin;
+        let by = By {
+            actor: actor.to_string(),
+            model: model.to_string(),
+            profile: profile.to_string(),
+        };
         let text = crate::values::long_text(text);
         let world = self.world()?;
         let scene = if world.is_kind(target, "scene") {
@@ -791,7 +798,7 @@ impl Story {
             |store, _, (saved, wait, label)| {
                 if let Some(edit) = wait {
                     saved.proposal = Some(store.insert_proposal(
-                        who,
+                        (who, &by),
                         label,
                         ProposalState::Waiting,
                         None,
@@ -846,6 +853,7 @@ impl Story {
                 id: row.id,
                 at: row.at,
                 who: row.who,
+                by: row.by,
                 label: row.label,
                 standing,
                 change: row.change_seq.filter(|_| standing == Standing::Applied),

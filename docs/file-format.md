@@ -69,18 +69,18 @@ The file's `user_version` is its story format, and storypnt reads every
 format up to its own.
 
 **A newer format** is refused, and the file is left exactly as it is:
-"mybook.storypnt was made by a newer storypnt (story format 7; this one
-reads up to 6). Update storypnt to open it."
+"mybook.storypnt was made by a newer storypnt (story format 8; this one
+reads up to 7). Update storypnt to open it."
 
 **An older format** is upgraded as the story opens:
 
 1. storypnt keeps a copy of the file as it was, beside it and named for its
    format: `mybook.format-3.storypnt`, or `mybook.format-3-2.storypnt` and
    so on if that name is taken.
-2. It brings the story up to format 6 in one transaction, through every
+2. It brings the story up to format 7 in one transaction, through every
    format between, and adds any built-in kind or field the story lacks. The
    upgrade finishes, or the file is left as it was and the copy is removed.
-3. It tells you where the copy is: "upgraded to story format 6; the file as
+3. It tells you where the copy is: "upgraded to story format 7; the file as
    it was is kept as mybook.format-3.storypnt".
 
 An older storypnt cannot open the upgraded story, but it can open the copy.
@@ -474,6 +474,9 @@ removed.
 | `label` | TEXT | What it asks for, in a few words. |
 | `state` | TEXT | `waiting`, `applied` or `rejected`. |
 | `change_seq` | INTEGER | The change that applied it; NULL until then. |
+| `actor` | TEXT | Who asked, kept apart: the agent, or whoever started the run. Empty before format 7. |
+| `model` | TEXT | The model that made it, as its vendor reported it; empty for an agent's own edits. |
+| `profile` | TEXT | The entry in `providers.ini` it came through, or `caller` for the agent's own model; empty for an agent's own edits. |
 
 `proposal_edit`: one edit a proposal would make, in the shape of `edit`.
 

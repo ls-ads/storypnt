@@ -29,8 +29,8 @@ use crate::tools::{AUTHOR, Applied, Proposal, Story};
 use crate::world::World;
 
 pub use crate::tools::{
-    Asked, Checked, EditLine, Proposed, SavedProse, SceneLine, Standing, Target, VersionRow, asked_from_json,
-    told_to_agents,
+    Asked, CALLER_PROFILE, Checked, EditLine, Proposed, SavedProse, SceneLine, Standing, Target, VersionRow,
+    asked_from_json, told_to_agents,
 };
 
 /// The longest name an agent's changes carry.
@@ -688,7 +688,12 @@ impl Agent {
     /// whatever the agent may write directly. (Convention 13.8)
     pub fn offer(&mut self, model: &str, about: Option<&str>, asked: &[Asked]) -> Result<Proposed, String> {
         let who = self.submitted_by(model);
-        self.story.propose_about(&who, about, asked)
+        let by = crate::store::By {
+            actor: self.name.clone(),
+            model: agent_name(model),
+            profile: CALLER_PROFILE.to_string(),
+        };
+        self.story.propose_about((&who, &by), about, asked)
     }
 
     /// Keep prose the agent's model drafted for a task, as an agent's
@@ -781,8 +786,8 @@ impl Agent {
     /// checks' own findings as a run's reading is kept. Gives back the run
     /// that holds it.
     pub fn keep_found(&mut self, model: &str, found: &[(Id, String)], note: &str) -> Result<i64, String> {
-        let who = self.submitted_by(model);
-        self.story.keep_found(None, &who, found, note)
+        self.story
+            .keep_found(None, (CALLER_PROFILE, &agent_name(model)), found, note)
     }
 
     /// Keep what the agent's model read in a scene's prose, beside the
@@ -795,7 +800,6 @@ impl Agent {
         version: &Id,
         read: &crate::harness::tasks::Reading,
     ) -> Result<String, String> {
-        let who = self.submitted_by(model);
         let scene = self.story.scene_for(target)?;
         let world = self.story.world()?;
         let book = crate::compile::Book::new(&world);
@@ -805,7 +809,8 @@ impl Agent {
             .position(|slot| slot.scene.as_ref() == Some(&scene))
             .ok_or("the scene is not in the book")?;
         let note = crate::harness::tasks::reported(&book, at, read);
-        self.story.keep_reading(&who, &scene, version, &note)?;
+        self.story
+            .keep_reading((CALLER_PROFILE, &agent_name(model)), &scene, version, &note)?;
         Ok(note)
     }
 }

@@ -22,7 +22,7 @@ use std::time::Duration;
 use rusqlite::{Connection, OpenFlags};
 
 pub use builtin::{CONTENT, TOPICS};
-pub use proposals::{ProposalRow, ProposalState};
+pub use proposals::{By, ProposalRow, ProposalState};
 pub use rows::{Change, Edit, Move, ObjectRow, ValueRow, What, now};
 pub use runs::{ModelUse, NewRun, RunBegan, RunRow, StepEnd, StepRow};
 pub use schema::FORMAT;

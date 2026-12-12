@@ -86,12 +86,23 @@ impl Story {
         };
         let mut readings = Vec::new();
         for job in ["check", "inconsistency"] {
-            readings.extend(self.store.reading_of(job, current)?.map(|step| ModelReading {
+            let Some(step) = self.store.reading_of(job, current)? else {
+                continue;
+            };
+            // An agent's own model is named as it named it, with the agent
+            // apart; one of the author's by its profile. (AGENT-020)
+            let model = match self.store.run_row(step.run)? {
+                Some(run) if run.model == super::CALLER_PROFILE => {
+                    format!("{}, from {}", run.model_id, run.actor)
+                }
+                _ => step.model,
+            };
+            readings.push(ModelReading {
                 scene: at,
-                model: step.model,
+                model,
                 run: step.run,
                 note: step.note,
-            }));
+            });
         }
         Ok(readings)
     }

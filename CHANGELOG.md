@@ -459,6 +459,11 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- A proposal keeps who asked, the model and the profile apart, as a
+  version does, and `list_proposals` gives them as `actor`, `model` and
+  `profile`. A reading an agent's own model made is recorded as a run of
+  profile `caller`, with the model it named and the agent apart. Stories
+  move to format 7 as they open.
 - A scene that a model's `above`, or its own `model`, sends to one of your
   models only now reaches no agent at all: not by `brief` or `prose`, nor
   in the book `find_inconsistencies` hands the agent's own model, which
@@ -485,7 +490,7 @@ This project follows [Semantic Versioning](https://semver.org/).
   read before a revert is refused. A proposal the author applies, and
   whatever the author does from the command line, count as the author's
   own: no agent may revert them. `add_proposal` gives the proposal's id.
-  Stories move to format 6 as they open.
+  (Part of story format 7.)
 - `:stale` and `:authorship` read the book on a thread of their own, and
   open when they are ready; the view goes on answering keys meanwhile.
 - Draft is shown at once after a change, and which scenes are stale is

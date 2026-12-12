@@ -12,13 +12,21 @@ impl Story {
     /// Keep a reading of a scene that the caller's model made, as a run
     /// of one step that read it, as storypnt's own model's reading is
     /// kept: `check` shows it beside the checks' findings. (AGENT-020)
-    pub fn keep_reading(&mut self, model: &str, scene: &Id, version: &Id, note: &str) -> Result<(), String> {
+    /// `model` is the profile and the model it reported, kept apart, as for
+    /// any run; the actor is whoever this `Story` acts as. (AGENT-020)
+    pub fn keep_reading(
+        &mut self,
+        (profile, model_id): (&str, &str),
+        scene: &Id,
+        version: &Id,
+        note: &str,
+    ) -> Result<(), String> {
         let who = self.who.clone();
         self.store.transaction(|store| {
-            let steps = [("check", scene.as_str(), model)];
+            let steps = [("check", scene.as_str(), profile)];
             let run = store.insert_run(&NewRun {
-                model,
-                model_id: "",
+                model: profile,
+                model_id,
                 actor: &who,
                 scope: "check_scene",
                 limit_tokens: 0,
@@ -49,7 +57,7 @@ impl Story {
     pub fn keep_found(
         &mut self,
         run: Option<i64>,
-        model: &str,
+        (profile, model_id): (&str, &str),
         found: &[(Id, String)],
         note: &str,
     ) -> Result<i64, String> {
@@ -65,8 +73,8 @@ impl Story {
                 Some(run) => run,
                 None => {
                     let made = store.insert_run(&NewRun {
-                        model,
-                        model_id: "",
+                        model: profile,
+                        model_id,
                         actor: &who,
                         scope: "inconsistencies",
                         limit_tokens: 0,
@@ -79,7 +87,7 @@ impl Story {
                 }
             };
             for (scene, version, note) in &kept {
-                let n = store.add_step(run, "inconsistency", scene.as_str(), model)?;
+                let n = store.add_step(run, "inconsistency", scene.as_str(), profile)?;
                 store.end_step(
                     run,
                     n,

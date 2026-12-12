@@ -96,6 +96,7 @@ impl Store {
             }
             store.up_from_format_4(title)?;
             store.up_from_format_5()?;
+            store.up_from_format_6()?;
             let broken = store.list("PRAGMA foreign_key_check", [], |row| row.get::<_, String>(0))?;
             if !broken.is_empty() {
                 return Err(format!(
@@ -184,6 +185,31 @@ impl Store {
     /// seed adds: the kind, and its one object.
     fn up_from_format_3(&self, title: &str) -> Result<(), String> {
         self.seed_built_in(title)
+    }
+
+    /// Format 6 to 7: a proposal keeps who asked for it, the model that
+    /// made it and the profile it came through apart, as a version does.
+    /// (AGENT-020) Before, `who` held them in one line; it is kept as it
+    /// was, and the new columns are left empty.
+    fn up_from_format_6(&self) -> Result<(), String> {
+        for column in ["actor", "model", "profile"] {
+            let has: i64 = self
+                .conn
+                .query_row(
+                    "SELECT COUNT(*) FROM pragma_table_info('proposal') WHERE name = ?1",
+                    [column],
+                    |row| row.get(0),
+                )
+                .map_err(failed)?;
+            if has == 0 {
+                self.conn
+                    .execute_batch(&format!(
+                        "ALTER TABLE proposal ADD COLUMN {column} TEXT NOT NULL DEFAULT ''"
+                    ))
+                    .map_err(failed)?;
+            }
+        }
+        Ok(())
     }
 
     /// Format 5 to 6: a change keeps who decided it apart from who asked

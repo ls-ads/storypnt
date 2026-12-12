@@ -9,7 +9,7 @@
 /// The number stored in the file's `user_version`. It rises whenever what
 /// a story file holds changes, its tables or its built-in kinds, and a file
 /// with a higher number is refused. (FILE-003)
-pub const FORMAT: i32 = 6;
+pub const FORMAT: i32 = 7;
 
 /// Stored in the file's `application_id`, so a story can be told from any
 /// other SQLite database: the four letters `spnt`.
@@ -280,7 +280,10 @@ CREATE TABLE proposal (
     who        TEXT NOT NULL,
     label      TEXT NOT NULL,
     state      TEXT NOT NULL CHECK (state IN ('waiting', 'applied', 'rejected')),
-    change_seq INTEGER REFERENCES change(seq)
+    change_seq INTEGER REFERENCES change(seq),
+    actor      TEXT NOT NULL DEFAULT '',
+    model      TEXT NOT NULL DEFAULT '',
+    profile    TEXT NOT NULL DEFAULT ''
 ) STRICT;
 
 -- The edits a proposal would make, in the shape of `edit`, but for one

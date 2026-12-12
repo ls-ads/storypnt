@@ -71,6 +71,10 @@ pub struct Story {
 /// was written on. (FILE-004)
 pub const AUTHOR: &str = "author";
 
+/// The profile recorded for work an agent's own model did: the agent
+/// called no profile of the author's. (Convention 13.7)
+pub const CALLER_PROFILE: &str = "caller";
+
 /// An object as stored, with nothing in it yet.
 fn object_from(row: ObjectRow) -> Object {
     Object {

@@ -47,6 +47,24 @@ impl ProposalState {
     }
 }
 
+/// Who a proposal is by, kept apart. (AGENT-020)
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct By {
+    pub actor: String,
+    pub model: String,
+    pub profile: String,
+}
+
+impl By {
+    /// Asked for by `actor` alone, with no model of the author's.
+    pub fn actor(actor: &str) -> By {
+        By {
+            actor: actor.to_string(),
+            ..By::default()
+        }
+    }
+}
+
 /// One proposal as stored, with its edits.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProposalRow {
@@ -54,8 +72,13 @@ pub struct ProposalRow {
     pub id: Id,
     /// Seconds since 1970, UTC.
     pub at: i64,
-    /// The agent or run that asked for it.
+    /// Who asked for it, in a line, as Review shows it.
     pub who: String,
+    /// The same, kept apart: who asked (an agent, or whoever started the
+    /// run), the model that made it as its vendor reported it, and the
+    /// profile it came through (`caller` for the agent's own model).
+    /// Empty where none applies, and for proposals before format 7.
+    pub by: By,
     pub label: String,
     pub state: ProposalState,
     /// The change that applied it, once applied.
@@ -72,7 +95,7 @@ impl Store {
     /// Keep a proposal and its edits. Gives back its id.
     pub fn insert_proposal(
         &self,
-        who: &str,
+        (who, by): (&str, &By),
         label: &str,
         state: ProposalState,
         change_seq: Option<i64>,
@@ -86,11 +109,20 @@ impl Store {
         }
         let made = self.first(
             &format!(
-                "INSERT INTO proposal (id, at, who, label, state, change_seq)
-                 VALUES ({NEW_ID}, ?1, ?2, ?3, ?4, ?5)
+                "INSERT INTO proposal (id, at, who, label, state, change_seq, actor, model, profile)
+                 VALUES ({NEW_ID}, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
                  RETURNING seq, id"
             ),
-            params![now(), who, label, state.as_str(), change_seq],
+            params![
+                now(),
+                who,
+                label,
+                state.as_str(),
+                change_seq,
+                by.actor,
+                by.model,
+                by.profile
+            ],
             |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
         )?;
         let (seq, id) = made.ok_or("the story file did not keep the proposal")?;
@@ -116,7 +148,7 @@ impl Store {
     /// Every proposal, oldest first, each with its edits.
     pub fn proposals(&self) -> Result<Vec<ProposalRow>, String> {
         let mut rows = self.list(
-            "SELECT seq, id, at, who, label, state, change_seq FROM proposal ORDER BY seq",
+            "SELECT seq, id, at, who, label, state, change_seq, actor, model, profile FROM proposal ORDER BY seq",
             [],
             |row| {
                 Ok(ProposalRow {
@@ -127,6 +159,11 @@ impl Store {
                     label: row.get(4)?,
                     state: ProposalState::parse(&row.get::<_, String>(5)?),
                     change_seq: row.get(6)?,
+                    by: By {
+                        actor: row.get(7)?,
+                        model: row.get(8)?,
+                        profile: row.get(9)?,
+                    },
                     edits: Vec::new(),
                 })
             },

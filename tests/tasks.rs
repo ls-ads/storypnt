@@ -172,6 +172,29 @@ fn a_reading_and_what_the_prose_adds_are_kept_as_storypnts_own_models_would_be()
     assert_eq!(offered["offered"], 1);
     let waiting = call(&mut agent, "list_proposals", json!({})).unwrap();
     assert!(waiting.to_string().contains("qwen3, from claude-code"), "{waiting}");
+    // The three fields, kept apart: who asked, the model, the profile.
+    // (AGENT-020)
+    let offer = &waiting["items"][0];
+    assert_eq!(
+        (&offer["actor"], &offer["model"], &offer["profile"]),
+        (&json!("claude-code"), &json!("qwen3"), &json!("caller")),
+        "{offer}"
+    );
+    let story = Story::open(&book.path).unwrap();
+    let reading = story
+        .runs()
+        .unwrap()
+        .into_iter()
+        .find(|run| run.scope == "check_scene")
+        .unwrap();
+    assert_eq!(
+        (
+            reading.actor.as_str(),
+            reading.model_id.as_str(),
+            reading.model.as_str()
+        ),
+        ("claude-code", "qwen3", "caller")
+    );
 }
 
 #[test]
