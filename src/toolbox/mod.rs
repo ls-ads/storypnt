@@ -30,7 +30,7 @@ with save_prose. It is kept as a version marked as yours. The author's own words
 the current version until the author chooses yours.
 - check finds what the plan or a draft gets wrong against the story: names it lacks, \
 lengths off target, setups never paid off and more. It changes nothing.
-- To change the story: propose. Unless the author has let agents write to this story \
+- To change the story: add_proposal. Unless the author has let agents write to this story \
 directly, your changes wait in the author's Review and change nothing until applied.
 - Prose is plain text: a blank line between paragraphs, *emphasis*, a line of --- for a \
 scene break, > before each line of a quoted block, | before each line of verse. Nothing \
@@ -123,7 +123,7 @@ pub fn manifest() -> Vec<Json> {
             "annotations": reading,
         }),
         json!({
-            "name": "read",
+            "name": "show",
             "description": "One object in full: every field and value. An event also shows what it changes and who knows what just after it; a character, their relationships and the facts they know. Give at (an event) for values as they stand just after it.",
             "inputSchema": { "type": "object", "required": ["object"], "properties": {
                 "object": { "type": "string", "description": "Its name or id." },
@@ -159,7 +159,7 @@ pub fn manifest() -> Vec<Json> {
             "annotations": reading,
         }),
         json!({
-            "name": "versions",
+            "name": "list_versions",
             "description": "A scene's prose versions, oldest first: each one's number, who wrote it, its words, and which is current or final.",
             "inputSchema": { "type": "object", "required": ["scene"], "properties": {
                 "scene": { "type": "string", "description": "A scene, or the event it tells: name or id." },
@@ -183,7 +183,7 @@ pub fn manifest() -> Vec<Json> {
             "annotations": reading,
         }),
         json!({
-            "name": "propose",
+            "name": "add_proposal",
             "description": "Ask for changes to the story, applied or rejected together. Each change is {add: kind, name}, {set: object, field, value, way?} or {delete: object}. An object is a name, an id, or #N for what change N of this list adds, counting from #1. Values are typed as a person would: a choice by its words, objects by name (comma separated for several), a dial as a number. way is ab or ba, for a field held each way. Unless the author lets agents write directly, nothing changes until the author applies it.",
             "inputSchema": { "type": "object", "required": ["changes"], "properties": with(writing.clone(), json!({
                 "changes": { "type": "array", "minItems": 1, "items": { "oneOf": [
@@ -214,24 +214,24 @@ pub fn manifest() -> Vec<Json> {
             "annotations": asking,
         }),
         json!({
-            "name": "review_list",
+            "name": "list_proposals",
             "description": "The proposals waiting in Review, oldest first: who asked, and each change.",
             "inputSchema": { "type": "object", "properties": paging(50, 200) },
             "annotations": reading,
         }),
         json!({
-            "name": "review_apply",
+            "name": "apply_proposals",
             "description": "Apply waiting proposals, all from one proposer, as one change. Needs the direct power. Never makes a version of a scene's prose current.",
             "inputSchema": { "type": "object", "required": ["proposals"], "properties": with(writing.clone(), json!({
-                "proposals": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "Proposal ids, from review_list." },
+                "proposals": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "Proposal ids, from list_proposals." },
             })) },
             "annotations": deciding(true),
         }),
         json!({
-            "name": "review_reject",
+            "name": "reject_proposal",
             "description": "Turn a waiting proposal down; nothing in the story changes. Needs the direct power.",
             "inputSchema": { "type": "object", "required": ["proposal"], "properties": {
-                "proposal": { "type": "string", "description": "A proposal id, from review_list." },
+                "proposal": { "type": "string", "description": "A proposal id, from list_proposals." },
             } },
             "annotations": deciding(false),
         }),
@@ -322,6 +322,21 @@ fn is_empty(value: &Json) -> bool {
         Json::Object(object) => object.is_empty(),
         _ => false,
     }
+}
+
+/// The tools that have new names, and the new. (CLI-013)
+const RENAMED: [(&str, &str); 6] = [
+    ("propose", "add_proposal"),
+    ("review_list", "list_proposals"),
+    ("review_apply", "apply_proposals"),
+    ("review_reject", "reject_proposal"),
+    ("read", "show"),
+    ("versions", "list_versions"),
+];
+
+/// The new name of a tool that has one.
+pub fn renamed(old: &str) -> Option<&'static str> {
+    RENAMED.iter().find(|(was, _)| *was == old).map(|(_, now)| *now)
 }
 
 /// Run the tool called `name` for the model in the Run view, which reads
@@ -468,18 +483,18 @@ fn answer(agent: &mut Agent, name: &str, args: &Json) -> Result<Answer, String> 
         "outline" => outline(agent, args),
         "kinds" => kinds(agent, args),
         "list" => list(agent, args),
-        "read" => read_one(agent, args),
+        "show" => read_one(agent, args),
         "events" => events(agent, args),
         "brief" => brief(agent, args),
         "prose" => prose(agent, args),
-        "versions" => versions(agent, args),
+        "list_versions" => versions(agent, args),
         "authorship" => authorship(agent, args),
         "check" => check(agent, args),
-        "propose" => propose(agent, args),
+        "add_proposal" => propose(agent, args),
         "save_prose" => save_prose(agent, args),
-        "review_list" => review_list(agent, args),
-        "review_apply" => review_apply(agent, args),
-        "review_reject" => review_reject(agent, args),
+        "list_proposals" => list_proposals(agent, args),
+        "apply_proposals" => apply_proposals(agent, args),
+        "reject_proposal" => reject_proposal(agent, args),
         "submit_task" => tasks::submit(agent, args),
         task if tasks::is_task(task) => tasks::start(agent, task, args),
         _ => Err(format!("storypnt has no tool called {name}")),
@@ -490,7 +505,7 @@ fn answer(agent: &mut Agent, name: &str, args: &Json) -> Result<Answer, String> 
 /// so an agent without the content power is told only what each change
 /// does and to which object. A field kept from agents keeps its value
 /// back from every agent. (AGENT-014, OUT-005)
-fn review_list(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
+fn list_proposals(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
     let page = Page::from(args, 50)?;
     let person = agent.powers().person;
     let waiting: Vec<_> = agent
@@ -553,7 +568,7 @@ fn review_list(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
     ))
 }
 
-fn review_apply(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
+fn apply_proposals(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
     let ids: Vec<Id> = args["proposals"]
         .as_array()
         .into_iter()
@@ -582,7 +597,7 @@ fn review_apply(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
     ))
 }
 
-fn review_reject(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
+fn reject_proposal(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
     let id = Id::new(required(args, "proposal")?);
     agent.reject_proposal(&id)?;
     Ok(Answer::plain(
@@ -618,7 +633,7 @@ fn without_content(agent: &mut Agent, name: &str, args: &Json) -> Result<Answer,
     // built-in key. propose takes the agent's own words, and tells
     // nothing back but ids and counts.
     let mut args = args.clone();
-    if name != "propose" {
+    if name != "add_proposal" {
         by_id_only(&world, &mut args)?;
     }
     if name == "kinds" {
@@ -626,7 +641,7 @@ fn without_content(agent: &mut Agent, name: &str, args: &Json) -> Result<Answer,
     }
     // A refusal for a missing power is worded by storypnt, and quotes
     // nothing of the story.
-    if name == "review_apply" || name == "review_reject" {
+    if name == "apply_proposals" || name == "reject_proposal" {
         agent.may_decide(name)?;
     }
     let mut answer = answer(agent, name, &args).map_err(|error| withheld_error(&world, name, &error))?;
@@ -1643,7 +1658,7 @@ mod tests {
     #[test]
     fn each_kind_of_change_has_a_schema_of_its_own() {
         let tools = manifest();
-        let propose = tools.iter().find(|tool| tool["name"] == "propose").unwrap();
+        let propose = tools.iter().find(|tool| tool["name"] == "add_proposal").unwrap();
         let kinds = propose["inputSchema"]["properties"]["changes"]["items"]["oneOf"]
             .as_array()
             .unwrap();

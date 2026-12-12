@@ -602,7 +602,7 @@ pub fn used_line(call: &ToolCall, outcome: &Result<String, String>) -> String {
     let first = |text: &str| text.lines().next().unwrap_or_default().to_string();
     match outcome {
         Err(error) => line.push_str(&format!(": failed: {}", first(error))),
-        Ok(text) if matches!(call.name.as_str(), "propose" | "save_prose") => {
+        Ok(text) if matches!(call.name.as_str(), "add_proposal" | "save_prose") => {
             line.push_str(&format!(": {}", first(text)));
         }
         Ok(_) => {}
@@ -625,15 +625,15 @@ mod tests {
 
     #[test]
     fn a_tool_used_is_told_in_a_line_with_what_came_of_a_change() {
-        let read = asked("read", json!({"object": "Bram", "at": "The storm"}));
-        assert_eq!(used_line(&read, &Ok("…".to_string())), "read Bram, The storm");
-        let proposed = asked("propose", json!({"changes": [{"add": "place"}, {"set": "#1"}]}));
+        let read = asked("show", json!({"object": "Bram", "at": "The storm"}));
+        assert_eq!(used_line(&read, &Ok("…".to_string())), "show Bram, The storm");
+        let proposed = asked("add_proposal", json!({"changes": [{"add": "place"}, {"set": "#1"}]}));
         assert_eq!(
             used_line(
                 &proposed,
                 &Ok("Waiting in the author's Review: add a place.\n- …".to_string())
             ),
-            "propose 2 changes: Waiting in the author's Review: add a place."
+            "add_proposal 2 changes: Waiting in the author's Review: add a place."
         );
         let saved = asked("save_prose", json!({"scene": "Low Water", "text": "The tide…"}));
         assert_eq!(
@@ -651,6 +651,6 @@ mod tests {
         assert_eq!(system(), system());
         assert_eq!(tools(), tools());
         let names: Vec<String> = tools().into_iter().map(|tool| tool.name).collect();
-        assert!(names.contains(&"propose".to_string()) && names.contains(&"read".to_string()));
+        assert!(names.contains(&"add_proposal".to_string()) && names.contains(&"show".to_string()));
     }
 }

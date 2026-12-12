@@ -4452,7 +4452,7 @@ fn take_turn(session: &mut Session, work: TalkWork) {
 #[test]
 fn t_offers_a_talk_and_only_a_y_pressed_by_itself_begins_it() {
     let standin = Standin::start(vec![
-        asks_for("read", json!({"object": "The stair gives way"})),
+        asks_for("show", json!({"object": "The stair gives way"})),
         answer(&["Mira falls ", "six floors."], "stop"),
     ]);
     let mut session = with_a_model(&standin);
@@ -4497,12 +4497,12 @@ fn t_offers_a_talk_and_only_a_y_pressed_by_itself_begins_it() {
     assert_eq!(standin.requests().len(), 2);
     for shown in [
         "you: What happens on the stair?",
-        "· read The stair gives way",
+        "· show The stair gives way",
         "Mira falls six floors.",
     ] {
         assert!(session.shows(shown), "{shown}: {:#?}", session.screen());
     }
-    assert!(session.lists("used read"));
+    assert!(session.lists("used show"));
     assert!(session.lists("answered"));
 
     // T: the whole talk, to read back.

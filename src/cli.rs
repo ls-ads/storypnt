@@ -42,19 +42,19 @@ Usage:
   storypnt kinds STORY [--kind KIND]
   storypnt list STORY [--cursor CURSOR] [--kind KIND] [--limit N]
         [--query QUERY]
-  storypnt read STORY OBJECT [--at AT]
+  storypnt show STORY OBJECT [--at AT]
   storypnt events STORY [--cursor CURSOR] [--limit N] [--order book|story]
   storypnt brief STORY SCENE
   storypnt prose STORY [--chapter CHAPTER] [--cursor CURSOR] [--limit N]
         [--offset N] [--scene SCENE] [--version N]
-  storypnt versions STORY SCENE
+  storypnt version list STORY SCENE
   storypnt authorship STORY [--scene SCENE]
   storypnt check STORY [--scene SCENE]
-  storypnt propose STORY CHANGES [--expect-version N] [--message MESSAGE]
+  storypnt proposal add STORY CHANGES [--expect-version N] [--message MESSAGE]
   storypnt save-prose STORY SCENE TEXT [--expect-version N] [--message MESSAGE]
-  storypnt review list STORY [--cursor CURSOR] [--limit N]
-  storypnt review apply STORY PROPOSALS... [--expect-version N] [--message MESSAGE]
-  storypnt review reject STORY PROPOSAL
+  storypnt proposal list STORY [--cursor CURSOR] [--limit N]
+  storypnt proposal apply STORY PROPOSALS... [--expect-version N] [--message MESSAGE]
+  storypnt proposal reject STORY PROPOSAL
   storypnt task list
   storypnt task show TASK
   storypnt world-from-premise STORY [--model MODEL]
@@ -265,6 +265,13 @@ pub fn parse(args: &[OsString]) -> Command {
             Command::HelpFor(word.to_string_lossy().into_owned())
         }
         [flag] if flag == "--version" || flag == "-V" => Command::Version,
+        // A command with a new name is refused, naming it. (CLI-013)
+        [group, what, ..] if renamed_command(&[group, what]).is_some() => {
+            Command::Misused(renamed_command(&[group, what]).unwrap_or_default())
+        }
+        [word, ..] if renamed_command(&[word]).is_some() => {
+            Command::Misused(renamed_command(&[word]).unwrap_or_default())
+        }
         [word, target] if word == "new" && !is_flag(target) => Command::New(new_story_path(target)),
         [word, rest @ ..] if word == "mcp" => {
             parse_mcp(rest).map_or(Command::Usage, |(story, powers)| Command::Mcp { story, powers })
@@ -339,7 +346,14 @@ pub fn help_for(command: &str) -> String {
     help
 }
 
-/// `review list` and the like: a group's word, then one of its tools.
+/// What a person is told who gives a command by its old name.
+fn renamed_command(words: &[&OsString]) -> Option<String> {
+    let old: Vec<String> = words.iter().map(|word| word.to_string_lossy().into_owned()).collect();
+    let old = old.join(" ");
+    crate::tool_cli::renamed(&old).map(|now| format!("`storypnt {old}` is now `storypnt {now}`"))
+}
+
+/// `proposal list` and the like: a group's word, then one of its tools.
 fn is_group_command(group: &OsStr, what: &OsStr) -> bool {
     crate::tool_cli::GROUPS.iter().any(|word| group == *word)
         && crate::tool_cli::is_tool(&format!("{} {}", group.to_string_lossy(), what.to_string_lossy()))
@@ -349,7 +363,8 @@ fn is_group_command(group: &OsStr, what: &OsStr) -> bool {
 /// `./new`, as the usage says.
 fn is_command(arg: &OsStr) -> bool {
     [
-        "new", "mcp", "review", "task", "scene", "tools", "import", "export", "dump", "load", "config", "run", "plan",
+        "new", "mcp", "proposal", "version", "review", "propose", "read", "versions", "task", "scene", "tools",
+        "import", "export", "dump", "load", "config", "run", "plan",
     ]
     .iter()
     .any(|word| arg == *word)

@@ -210,7 +210,7 @@ fn an_agent_connects_on_either_revision_of_the_protocol() {
     assert_eq!(result["serverInfo"]["name"], "storypnt");
     assert!(result["capabilities"]["tools"].is_object());
     assert!(result["capabilities"]["prompts"].is_object());
-    assert!(result["instructions"].as_str().unwrap().contains("propose"));
+    assert!(result["instructions"].as_str().unwrap().contains("add_proposal"));
     let reply = fixture.send("initialize", json!({ "protocolVersion": "1999-01-01" }));
     assert_eq!(reply["result"]["protocolVersion"], "2025-11-25", "the newest it has");
     let initialized = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
@@ -272,7 +272,7 @@ fn an_agent_is_never_shown_the_authors_contact_details() {
         .unwrap();
     let author = field(story, "publishing", "name");
     story.set_text(&publishing, &author, Side::Both, "A. R. Vale").unwrap();
-    let sheet = fixture.read("read", json!({ "object": publishing.as_str() }));
+    let sheet = fixture.read("show", json!({ "object": publishing.as_str() }));
     assert!(sheet.contains("A. R. Vale"), "{sheet}");
     assert!(sheet.contains("(kept from agents)"), "{sheet}");
     assert!(!sheet.contains("Quay Street") && !sheet.contains("0199"), "{sheet}");
@@ -302,7 +302,7 @@ fn mistakes_in_the_protocol_get_the_errors_it_names() {
     assert_eq!(error_code(&fixture.send("resources/list", json!({}))), -32601);
     let reply = fixture.send("tools/call", json!({ "name": "format_disk", "arguments": {} }));
     assert_eq!(error_code(&reply), -32602);
-    let reply = fixture.send("tools/call", json!({ "name": "read", "arguments": "Mira" }));
+    let reply = fixture.send("tools/call", json!({ "name": "show", "arguments": "Mira" }));
     assert_eq!(error_code(&reply), -32602);
     assert_eq!(error_code(&fixture.send("tools/call", json!({}))), -32602);
     assert_eq!(
@@ -376,7 +376,7 @@ fn a_line_that_is_not_utf8_gets_a_parse_error_and_the_server_goes_on() {
 fn hash_n_names_the_change_it_says_when_a_change_carries_add_null() {
     let mut fixture = Fixture::new();
     let said = fixture.read(
-        "propose",
+        "add_proposal",
         json!({ "changes": [
             { "add": "character", "name": "Oren Vale" },
             { "add": null, "set": "Mira Castellan", "field": "want", "value": "the lamp" },
@@ -406,7 +406,7 @@ fn a_direct_write_that_starts_a_branch_says_so() {
     assert_eq!(fixture.story.redoable().unwrap(), 1);
 
     let made = fixture.read(
-        "propose",
+        "add_proposal",
         json!({ "changes": [{ "add": "place", "name": "The Quay" }] }),
     );
     assert_eq!(
@@ -424,7 +424,7 @@ fn an_agents_changes_carry_the_name_its_client_gives() {
     let mut fixture = Fixture::new();
     // Before it says who it is, a client is the family's mcp:unknown.
     fixture.read(
-        "propose",
+        "add_proposal",
         json!({ "changes": [{ "add": "place", "name": "The Weir" }] }),
     );
     fixture.send(
@@ -432,16 +432,16 @@ fn an_agents_changes_carry_the_name_its_client_gives() {
         json!({ "clientInfo": { "name": "claude-code", "version": "2" } }),
     );
     fixture.read(
-        "propose",
+        "add_proposal",
         json!({ "changes": [{ "add": "place", "name": "The Quay" }] }),
     );
     fixture.send(
         "tools/call",
-        modern(json!({ "name": "propose", "arguments": { "changes": [{ "add": "place", "name": "The Lamp" }] } })),
+        modern(json!({ "name": "add_proposal", "arguments": { "changes": [{ "add": "place", "name": "The Lamp" }] } })),
     );
     fixture.send("initialize", json!({ "clientInfo": { "name": "Author" } }));
     fixture.read(
-        "propose",
+        "add_proposal",
         json!({ "changes": [{ "add": "place", "name": "The Mill" }] }),
     );
     let who: Vec<String> = fixture
@@ -525,7 +525,7 @@ fn an_agent_reads_the_outline_the_kinds_and_any_object() {
     );
 
     // Mira at the opening, and just after the stair gives way.
-    let mira = fixture.read("read", json!({ "object": "mira castellan" }));
+    let mira = fixture.read("show", json!({ "object": "mira castellan" }));
     assert!(mira.starts_with(DATA));
     assert!(mira.contains(&format!("Mira Castellan · character · id {}", fixture.mira.as_str())));
     assert!(mira.contains("\nwarmth: 6 ("), "{mira}");
@@ -539,7 +539,7 @@ fn an_agent_reads_the_outline_the_kinds_and_any_object() {
         "{mira}"
     );
     let after = fixture.read(
-        "read",
+        "show",
         json!({ "object": fixture.mira.as_str(), "at": "The stair gives way" }),
     );
     assert!(
@@ -548,15 +548,15 @@ fn an_agent_reads_the_outline_the_kinds_and_any_object() {
     );
     assert!(after.contains("\nwarmth: 4 ("), "{after}");
     assert!(after.contains("(since The stair gives way)"), "{after}");
-    let refused = fixture.refused("read", json!({ "object": "Mira Castellan", "at": "Oswin Hale" }));
+    let refused = fixture.refused("show", json!({ "object": "Mira Castellan", "at": "Oswin Hale" }));
     assert!(refused.contains("not one"), "{refused}");
 
-    let stair = fixture.read("read", json!({ "object": "The stair gives way" }));
+    let stair = fixture.read("show", json!({ "object": "The stair gives way" }));
     assert!(
         stair.contains("What it changes:\n- Mira Castellan: warmth -2"),
         "{stair}"
     );
-    let letter = fixture.read("read", json!({ "object": "Mira finds the letter" }));
+    let letter = fixture.read("show", json!({ "object": "Mira finds the letter" }));
     assert!(
         letter.contains("- Mira Castellan knows: The letter is forged"),
         "{letter}"
@@ -616,7 +616,7 @@ fn an_agent_reads_a_scenes_brief_and_its_prose() {
         chapter.contains("## Mira finds the letter\n\n(not written yet)"),
         "{chapter}"
     );
-    let versions = fixture.read("versions", json!({ "scene": "The stair gives way" }));
+    let versions = fixture.read("list_versions", json!({ "scene": "The stair gives way" }));
     assert!(
         versions.contains(") by the author, 6 words (current)") && versions.contains("- version 1 ("),
         "{versions}"
@@ -722,7 +722,7 @@ fn what_an_agent_proposes_waits_for_the_author_and_changes_nothing() {
     let mut fixture = Fixture::new();
     let before = fixture.names();
     let said = fixture.read(
-        "propose",
+        "add_proposal",
         json!({ "changes": [
             { "add": "character", "name": "Oren Vale" },
             { "set": "#1", "field": "want", "value": "to keep the lamp lit" },
@@ -743,23 +743,23 @@ fn what_an_agent_proposes_waits_for_the_author_and_changes_nothing() {
     // The author applies it: then it is in the story.
     let id = fixture.story.proposals().unwrap()[0].id.clone();
     fixture.story.apply_proposals(&[id]).unwrap();
-    let oren = fixture.read("read", json!({ "object": "Oren Vale" }));
+    let oren = fixture.read("show", json!({ "object": "Oren Vale" }));
     assert!(oren.contains("want: to keep the lamp lit"), "{oren}");
 
     // Mistakes are the agent's to see and put right.
     let wrong = fixture.refused(
-        "propose",
+        "add_proposal",
         json!({ "changes": [{ "set": "Mira Castellan", "field": "warmth", "value": "very" }] }),
     );
     assert!(wrong.contains("whole number"), "{wrong}");
     let wrong = fixture.refused(
-        "propose",
+        "add_proposal",
         json!({ "changes": [{ "set": "#1", "field": "want", "value": "x" }] }),
     );
     assert!(wrong.contains("#1 names no earlier change"), "{wrong}");
     assert!(
         fixture
-            .refused("propose", json!({ "changes": "add Oren" }))
+            .refused("add_proposal", json!({ "changes": "add Oren" }))
             .contains("changes is a list")
     );
 }
@@ -834,13 +834,13 @@ fn hostile_calls_fail_or_wait_for_the_author() {
         .map(|object| json!({ "delete": object.id.as_str() }))
         .collect();
     assert_eq!(all.len(), 7);
-    let said = fixture.read("propose", json!({ "changes": all }));
+    let said = fixture.read("add_proposal", json!({ "changes": all }));
     assert!(said.starts_with("Waiting in the author's Review"), "{said}");
 
     // Outside the story, and past its rules.
     for (tool, arguments, why) in [
         (
-            "read",
+            "show",
             json!({ "object": "../../etc/passwd" }),
             "nothing in the story is called",
         ),
@@ -850,26 +850,26 @@ fn hostile_calls_fail_or_wait_for_the_author() {
             "nothing in the story is called",
         ),
         (
-            "propose",
+            "add_proposal",
             json!({ "changes": [{ "add": "file", "name": "/etc/passwd" }] }),
             "no kind called file",
         ),
         (
-            "propose",
+            "add_proposal",
             json!({ "changes": [{ "add": "story", "name": "Another" }] }),
             "one story sheet only",
         ),
         (
-            "propose",
+            "add_proposal",
             json!({ "changes": [{ "set": "Mira Castellan", "field": "locked", "value": "no" }] }),
             "no field called locked",
         ),
         (
-            "propose",
+            "add_proposal",
             json!({ "changes": [{ "set": "The stair gives way", "field": "current", "value": "" }] }),
             "event has no field called current",
         ),
-        ("propose", json!({ "changes": [] }), "changes needs at least 1"),
+        ("add_proposal", json!({ "changes": [] }), "changes needs at least 1"),
         // What the schema does not name is refused, never ignored or bent.
         ("outline", json!({ "limit": 9000 }), "limit is from 1 to 300, not 9000"),
         ("outline", json!({ "page": 2 }), "outline takes no argument page"),
@@ -878,7 +878,7 @@ fn hostile_calls_fail_or_wait_for_the_author() {
             json!({ "order": "sideways" }),
             "order is book or story, not sideways",
         ),
-        ("read", json!({ "object": 3 }), "object is text"),
+        ("show", json!({ "object": 3 }), "object is text"),
     ] {
         let refused = fixture.refused(tool, arguments);
         assert!(refused.contains(why), "{tool}: {refused}");
@@ -891,7 +891,7 @@ fn hostile_calls_fail_or_wait_for_the_author() {
         json!([{ "set": "Mira Castellan", "field": "warmth", "value": 1 }]),
         json!([{ "delete": "Mira Castellan" }]),
     ] {
-        let refused = fixture.refused("propose", json!({ "changes": changes }));
+        let refused = fixture.refused("add_proposal", json!({ "changes": changes }));
         assert!(refused.contains("locked"), "{refused}");
     }
 
@@ -912,7 +912,7 @@ fn hostile_calls_fail_or_wait_for_the_author() {
     Trust::at(fixture.folder.file("trust")).set_direct(&key, true).unwrap();
     let head_direct = fixture.story.head().unwrap();
     let made = fixture.read(
-        "propose",
+        "add_proposal",
         json!({ "changes": [{ "delete": "Mira Castellan" }, { "delete": "Oswin Hale" }] }),
     );
     assert!(made.starts_with("Made at once"), "{made}");
@@ -976,7 +976,7 @@ fn a_proposal_does_not_show_an_agent_the_contact_block() {
         )
         .unwrap();
     let (said, _) = fixture.call(
-        "propose",
+        "add_proposal",
         json!({ "changes": [{ "set": publishing.as_str(), "field": "contact", "value": "x" }] }),
     );
     assert!(
@@ -995,7 +995,7 @@ fn an_id_names_one_of_two_things_of_one_name_as_a_reference_value() {
     fixture.story.add_object(&item, "The Cinder-Crown").unwrap();
     let the_chapter = fixture.story.add_object(&chapter, "The Cinder-Crown").unwrap();
     let said = fixture.read(
-        "propose",
+        "add_proposal",
         json!({ "changes": [
             { "add": "event", "name": "The crowning" },
             { "set": "#1", "field": "chapter", "value": the_chapter.as_str() },
@@ -1017,7 +1017,7 @@ fn a_kind_before_a_name_tells_apart_two_things_of_one_name() {
     fixture.story.add_object(&place, "Ironhold").unwrap();
     fixture.story.add_object(&group, "Ironhold").unwrap();
     let said = fixture.read(
-        "propose",
+        "add_proposal",
         json!({ "changes": [
             { "set": "place:Ironhold", "field": "description", "value": "a fort of black stone" },
             { "add": "arc", "name": "The siege" },
@@ -1027,7 +1027,7 @@ fn a_kind_before_a_name_tells_apart_two_things_of_one_name() {
     assert!(!said.contains("more than one"), "{said}");
     assert!(said.contains("about on The siege: — → Ironhold"), "{said}");
     let refused = fixture.refused(
-        "propose",
+        "add_proposal",
         json!({ "changes": [{ "set": "Ironhold", "field": "description", "value": "x" }] }),
     );
     assert!(refused.contains("kind:Ironhold"), "{refused}");
@@ -1051,7 +1051,7 @@ fn a_large_batch_on_one_line_is_read_whole() {
         "jsonrpc": "2.0",
         "id": 1,
         "method": "tools/call",
-        "params": { "name": "propose", "arguments": { "changes": changes } },
+        "params": { "name": "add_proposal", "arguments": { "changes": changes } },
     });
     let line = format!("{call}\n");
     assert!(line.len() > 90_000, "the batch is {} bytes", line.len());
@@ -1073,7 +1073,7 @@ fn a_large_batch_on_one_line_is_read_whole() {
 fn a_change_with_no_value_names_the_keys_it_has() {
     let mut fixture = Fixture::new();
     let said = fixture.refused(
-        "propose",
+        "add_proposal",
         json!({ "changes": [
             { "set": "Mira Castellan", "field": "want", "values": "the lamp" },
         ] }),
@@ -1110,13 +1110,13 @@ fn a_kept_field_shows_the_same_mark_empty_or_not() {
     let publishing = fixture.story.world().unwrap().objects_of_key("publishing")[0]
         .id
         .clone();
-    let empty = fixture.read("read", json!({ "object": publishing.as_str() }));
+    let empty = fixture.read("show", json!({ "object": publishing.as_str() }));
     let contact = field(&mut fixture.story, "publishing", "contact");
     fixture
         .story
         .set_text(&publishing, &contact, Side::Both, "12 Quay Street")
         .unwrap();
-    let full = fixture.read("read", json!({ "object": publishing.as_str() }));
+    let full = fixture.read("show", json!({ "object": publishing.as_str() }));
     let marked = |sheet: &str| {
         sheet
             .lines()
@@ -1191,23 +1191,23 @@ fn every_tool_carries_the_four_hints_and_they_hold() {
         assert!(!(read_only && destructive), "{name}");
         assert!(!read_only || idempotent, "a read is idempotent: {name}");
     }
-    for name in ["outline", "list", "read", "events", "prose", "review_list", "check"] {
+    for name in ["outline", "list", "show", "events", "prose", "list_proposals", "check"] {
         assert_eq!(hints(name), (true, false, true, false), "{name}");
     }
-    assert_eq!(hints("propose"), (false, false, false, false));
+    assert_eq!(hints("add_proposal"), (false, false, false, false));
     assert_eq!(hints("save_prose"), (false, false, false, false));
-    assert_eq!(hints("review_apply"), (false, true, true, false));
-    assert_eq!(hints("review_reject"), (false, false, true, false));
+    assert_eq!(hints("apply_proposals"), (false, true, true, false));
+    assert_eq!(hints("reject_proposal"), (false, false, true, false));
     assert_eq!(hints("draft_scene"), (false, false, false, true));
 
     // A read leaves the story as it was, and a proposal made twice is two.
-    let before = fixture.answer("review_list", json!({}))["count"].clone();
+    let before = fixture.answer("list_proposals", json!({}))["count"].clone();
     fixture.answer("outline", json!({}));
-    assert_eq!(fixture.answer("review_list", json!({}))["count"], before);
+    assert_eq!(fixture.answer("list_proposals", json!({}))["count"], before);
     let change = json!({ "changes": [{ "add": "character", "name": "Oren Vale" }] });
-    fixture.answer("propose", change.clone());
-    fixture.answer("propose", change);
-    assert_eq!(fixture.answer("review_list", json!({}))["count"], 2);
+    fixture.answer("add_proposal", change.clone());
+    fixture.answer("add_proposal", change);
+    assert_eq!(fixture.answer("list_proposals", json!({}))["count"], 2);
 }
 
 /// A write may say why, kept with the change; an edit may name the
@@ -1220,14 +1220,14 @@ fn a_write_says_why_and_an_edit_on_a_moved_story_is_refused() {
     let read = fixture.answer("outline", json!({}))["story_version"].as_i64().unwrap();
     let change = json!([{ "add": "character", "name": "Oren Vale" }]);
     let made = fixture.answer(
-        "propose",
+        "add_proposal",
         json!({ "changes": change, "message": "the ferryman the letter needs", "expect_version": read }),
     );
     // It waits in Review with the message after its label; asking moves
     // nothing.
     assert_eq!(made["changed"]["waiting"], true, "{made}");
     assert_eq!(made["story_version"], read, "{made}");
-    let waiting = fixture.answer("review_list", json!({}));
+    let waiting = fixture.answer("list_proposals", json!({}));
     let proposal = waiting["items"][0]["proposal"].as_str().unwrap().to_string();
     assert_eq!(
         waiting["items"][0]["label"], "add character Oren Vale — the ferryman the letter needs",
@@ -1235,7 +1235,7 @@ fn a_write_says_why_and_an_edit_on_a_moved_story_is_refused() {
     );
     // Applying it is a change in the history, with its own message.
     let applied = fixture.answer(
-        "review_apply",
+        "apply_proposals",
         json!({ "proposals": [proposal], "message": "as the author asked", "expect_version": read }),
     );
     let after = applied["story_version"].as_i64().unwrap();
@@ -1256,10 +1256,33 @@ fn a_write_says_why_and_an_edit_on_a_moved_story_is_refused() {
         .clone();
     fixture.story.set_text(&mira, &name, Side::Both, "Mira Holt").unwrap();
     let (stale, failed) = fixture.call(
-        "propose",
+        "add_proposal",
         json!({ "changes": [{ "delete": "Oren Vale" }], "expect_version": after }),
     );
     assert!(failed && stale.contains("has changed since story_version"), "{stale}");
     let now = fixture.answer("outline", json!({}))["story_version"].as_i64().unwrap();
     assert!(now > after);
+}
+
+/// A tool with a new name is not there under the old one, and the error
+/// names the new. (CLI-013; convention A7)
+#[test]
+fn an_old_tool_name_is_refused_naming_the_new() {
+    let mut fixture = Fixture::new();
+    for (old, now) in [
+        ("propose", "add_proposal"),
+        ("review_list", "list_proposals"),
+        ("review_apply", "apply_proposals"),
+        ("review_reject", "reject_proposal"),
+        ("read", "show"),
+        ("versions", "list_versions"),
+    ] {
+        let reply = fixture.send("tools/call", json!({ "name": old, "arguments": {} }));
+        assert_eq!(error_code(&reply), -32602, "{reply}");
+        assert_eq!(
+            reply["error"]["message"],
+            format!("there is no tool `{old}`: it is now `{now}`"),
+            "{reply}"
+        );
+    }
 }

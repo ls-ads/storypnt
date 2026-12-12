@@ -367,7 +367,7 @@ Objects, with their ids, narrowed by
 and
 .BI \-\-query " query" .
 .TP
-.BI "storypnt read" " story object"
+.BI "storypnt show" " story object"
 One object in full;
 .BI \-\-at " at" ,
 an event, gives its values just after it.
@@ -391,10 +391,10 @@ A scene comes fifty paragraphs to a page and a chapter ten scenes;
 .BI \-\-offset " n"
 starts at a paragraph or scene, counted from 0.
 .TP
-.BI "storypnt versions" " story scene"
+.BI "storypnt version list" " story scene"
 A scene's prose versions, with their writers and words.
 .TP
-.BI "storypnt propose" " story changes"
+.BI "storypnt proposal add" " story changes"
 Ask for changes to the story, given as JSON.
 .BI \-\-message " message"
 says why, kept with the change in Review and in the history, on every
@@ -411,16 +411,16 @@ given as
 .B \-
 is read from standard input.
 .TP
-.BI "storypnt review list" " story"
+.BI "storypnt proposal list" " story"
 The proposals waiting in Review, oldest first, with who asked and each
 change.
 .TP
-.BI "storypnt review apply" " story proposals..."
+.BI "storypnt proposal apply" " story proposals..."
 Apply waiting proposals, all from one proposer, as one change, as
 .B a
 does in the Review view.
 .TP
-.BI "storypnt review reject" " story proposal"
+.BI "storypnt proposal reject" " story proposal"
 Turn a waiting proposal down, as
 .B x
 does.

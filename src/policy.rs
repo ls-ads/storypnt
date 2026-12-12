@@ -584,7 +584,7 @@ impl Agent {
     /// scene current this way: which prose stands is the author's to
     /// choose, whatever is granted. (AGENT-014, AGENT-006)
     pub fn apply_proposals(&mut self, ids: &[Id]) -> Result<Applied, String> {
-        self.may_decide("review_apply")?;
+        self.may_decide("apply_proposals")?;
         if !self.powers.person {
             let proposals = self.story.proposals()?;
             for id in ids {
@@ -604,7 +604,7 @@ impl Agent {
 
     /// Turn a waiting proposal down.
     pub fn reject_proposal(&mut self, id: &Id) -> Result<(), String> {
-        self.may_decide("review_reject")?;
+        self.may_decide("reject_proposal")?;
         self.story.reject_proposal(id)
     }
 

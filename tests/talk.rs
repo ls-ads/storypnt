@@ -91,9 +91,9 @@ fn told(heard: &[Heard]) -> (Vec<String>, String) {
 #[test]
 fn a_model_in_a_talk_reads_and_asks_for_changes_that_wait_in_review() {
     let standin = Standin::start(vec![
-        asks_for("read", json!({"object": "Bram"})),
+        asks_for("show", json!({"object": "Bram"})),
         asks_for(
-            "propose",
+            "add_proposal",
             json!({"changes": [{"add": "place", "name": "The Salt Stair"}]}),
         ),
         answer(&["I proposed ", "a place for him."], "stop"),
@@ -116,8 +116,8 @@ fn a_model_in_a_talk_reads_and_asks_for_changes_that_wait_in_review() {
 
     let (used, words) = told(&heard);
     assert_eq!(used.len(), 2, "{used:?}");
-    assert_eq!(used[0], "read Bram");
-    assert!(used[1].starts_with("propose 1 change: "), "{}", used[1]);
+    assert_eq!(used[0], "show Bram");
+    assert!(used[1].starts_with("add_proposal 1 change: "), "{}", used[1]);
     assert_eq!(words, "I proposed a place for him.");
 
     // Everything said, the author's words first, kept for the next turn.
@@ -136,7 +136,7 @@ fn a_model_in_a_talk_reads_and_asks_for_changes_that_wait_in_review() {
     // Each call is a step of the talk's run, with what it did and spent.
     let steps = setting.story.run_steps(run).unwrap();
     let notes: Vec<&str> = steps.iter().map(|step| step.note.as_str()).collect();
-    assert_eq!(notes, ["used read", "used propose", "answered"]);
+    assert_eq!(notes, ["used show", "used add_proposal", "answered"]);
     assert!(steps.iter().all(|step| step.job == talk::JOB && step.state == "done"));
     assert!(
         steps
@@ -150,7 +150,7 @@ fn a_model_in_a_talk_reads_and_asks_for_changes_that_wait_in_review() {
 #[test]
 fn a_talk_only_grows_from_call_to_call_and_from_turn_to_turn() {
     let standin = Standin::start(vec![
-        asks_for("read", json!({"object": "Bram"})),
+        asks_for("show", json!({"object": "Bram"})),
         answer(&["He keeps the ferry."], "stop"),
         answer(&["Yes."], "stop"),
     ]);
@@ -184,7 +184,10 @@ fn a_talk_only_grows_from_call_to_call_and_from_turn_to_turn() {
         .iter()
         .map(|tool| tool["function"]["name"].as_str().unwrap())
         .collect();
-    assert!(tools.contains(&"propose") && tools.contains(&"save_prose"), "{tools:?}");
+    assert!(
+        tools.contains(&"add_proposal") && tools.contains(&"save_prose"),
+        "{tools:?}"
+    );
 }
 
 #[test]
@@ -256,7 +259,7 @@ fn a_model_that_only_asks_for_tools_is_stopped_after_sixteen_calls() {
 #[test]
 fn a_tool_asked_for_wrongly_is_answered_with_why_and_the_talk_goes_on() {
     let standin = Standin::start(vec![
-        asks_for("read", json!({"object": "Brma"})),
+        asks_for("show", json!({"object": "Brma"})),
         asks_for("unheard_of", json!({})),
         answer(&["Sorry."], "stop"),
     ]);
@@ -268,7 +271,7 @@ fn a_tool_asked_for_wrongly_is_answered_with_why_and_the_talk_goes_on() {
     let ended = talk::take_turn(&turn, &mut said, WAIT, &mut |told| heard.push(told)).unwrap();
     assert_eq!(ended.state, "done");
     let (used, _) = told(&heard);
-    assert!(used[0].starts_with("read Brma: failed: "), "{}", used[0]);
+    assert!(used[0].starts_with("show Brma: failed: "), "{}", used[0]);
     assert_eq!(used[1], "unheard_of: failed: storypnt has no tool called unheard_of");
     let bodies: Vec<Json> = standin.requests().iter().map(|seen| seen.json()).collect();
     let answered = &bodies[2]["messages"].as_array().unwrap()[5];
@@ -318,7 +321,7 @@ fn a_talk_first_keeps_a_state_version_as_every_run_does() {
     // named `before run 3`", and a talk "is a run of its own". (WORLD-010)
     let standin = Standin::start(vec![
         asks_for(
-            "propose",
+            "add_proposal",
             json!({"changes": [{"add": "place", "name": "The Salt Stair"}]}),
         ),
         answer(&["Proposed."], "stop"),
@@ -395,9 +398,9 @@ fn ctrl_c_while_the_tools_run_carries_out_no_more_of_them() {
     // first tool's line shows; the change asked for next must not be made.
     let standin = Standin::start(vec![
         asks_for_two(
-            ("read", json!({"object": "Bram"})),
+            ("show", json!({"object": "Bram"})),
             (
-                "propose",
+                "add_proposal",
                 json!({"changes": [{"add": "place", "name": "The Salt Stair"}]}),
             ),
         ),

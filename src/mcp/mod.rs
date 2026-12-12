@@ -222,8 +222,8 @@ impl Server {
                 if !arguments.is_object() {
                     return Err((INVALID_PARAMS, "a tool's arguments are an object".to_string()));
                 }
-                let outcome = tools::run(&mut self.agent, name, &arguments)
-                    .ok_or_else(|| (INVALID_PARAMS, format!("there is no tool `{name}`")))?;
+                let outcome =
+                    tools::run(&mut self.agent, name, &arguments).ok_or_else(|| (INVALID_PARAMS, no_tool(name)))?;
                 Ok(tool_result(outcome.map(|answer| answer.json)))
             }
             "prompts/list" => {
@@ -284,4 +284,13 @@ fn failure(id: Json, code: i64, message: &str) -> Json {
 
 fn failure_with(id: Json, code: i64, message: &str, data: Json) -> Json {
     json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message, "data": data } })
+}
+
+/// The error for a tool there is none of, naming the new name of one that
+/// was renamed. (Convention A7; CLI-013)
+fn no_tool(name: &str) -> String {
+    match tools::renamed(name) {
+        Some(now) => format!("there is no tool `{name}`: it is now `{now}`"),
+        None => format!("there is no tool `{name}`"),
+    }
 }

@@ -26,16 +26,16 @@ storypnt tools
 storypnt outline STORY [--cursor CURSOR] [--limit N]
 storypnt kinds STORY [--kind KIND]
 storypnt list STORY [--cursor CURSOR] [--kind KIND] [--limit N] [--query QUERY]
-storypnt read STORY OBJECT [--at AT]
+storypnt show STORY OBJECT [--at AT]
 storypnt events STORY [--cursor CURSOR] [--limit N] [--order book|story]
 storypnt brief STORY SCENE
 storypnt prose STORY [--chapter CHAPTER] [--cursor CURSOR] [--limit N] [--offset N] [--scene SCENE] [--version N]
-storypnt versions STORY SCENE
-storypnt propose STORY CHANGES [--expect-version N] [--message MESSAGE]
+storypnt version list STORY SCENE
+storypnt proposal add STORY CHANGES [--expect-version N] [--message MESSAGE]
 storypnt save-prose STORY SCENE TEXT [--expect-version N] [--message MESSAGE]
-storypnt review list STORY [--cursor CURSOR] [--limit N]
-storypnt review apply STORY PROPOSALS... [--expect-version N] [--message MESSAGE]
-storypnt review reject STORY PROPOSAL
+storypnt proposal list STORY [--cursor CURSOR] [--limit N]
+storypnt proposal apply STORY PROPOSALS... [--expect-version N] [--message MESSAGE]
+storypnt proposal reject STORY PROPOSAL
 storypnt task list
 storypnt task show TASK
 storypnt world-from-premise STORY [--model MODEL]
@@ -329,16 +329,16 @@ for `_`.
 | `storypnt outline` STORY | The story at a glance: its chapters and scenes in the book's order, each scene's words and writer, and whether it is stale. |
 | `storypnt kinds` STORY | The kinds of object and their fields; `--kind` KIND for one in full. |
 | `storypnt list` STORY | Objects, with their ids; `--kind` KIND and `--query` QUERY narrow it. |
-| `storypnt read` STORY OBJECT | One object in full; `--at` AT, an event, for its values just after it. |
+| `storypnt show` STORY OBJECT | One object in full; `--at` AT, an event, for its values just after it. |
 | `storypnt events` STORY | Events in the book's order, or `--order story` for story time. |
 | `storypnt brief` STORY SCENE | What a scene's writer is told. |
 | `storypnt prose` STORY | A scene's current prose (`--scene`), fifty paragraphs to a page, or a chapter's (`--chapter`), ten scenes to a page; `--version` N for an earlier one, `--offset` N to start at a paragraph or scene, counted from 0. |
-| `storypnt versions` STORY SCENE | A scene's prose versions, with their writers and words. |
-| `storypnt propose` STORY CHANGES | Ask for changes, as JSON: `'[{"add": "character", "name": "Oren"}]'`. |
+| `storypnt version list` STORY SCENE | A scene's prose versions, with their writers and words. |
+| `storypnt proposal add` STORY CHANGES | Ask for changes, as JSON: `'[{"add": "character", "name": "Oren"}]'`. |
 | `storypnt save-prose` STORY SCENE TEXT | Keep prose for a scene as a new version; TEXT as `-` reads standard input. |
-| `storypnt review list` STORY | The proposals waiting in Review, with who asked and each change. |
-| `storypnt review apply` STORY PROPOSALS... | Apply waiting proposals, all from one proposer, as one change. |
-| `storypnt review reject` STORY PROPOSAL | Turn a waiting proposal down. |
+| `storypnt proposal list` STORY | The proposals waiting in Review, with who asked and each change. |
+| `storypnt proposal apply` STORY PROPOSALS... | Apply waiting proposals, all from one proposer, as one change. |
+| `storypnt proposal reject` STORY PROPOSAL | Turn a waiting proposal down. |
 | `storypnt task list` | The tasks a model does for a story. |
 | `storypnt task show` TASK | A task's instructions and the JSON Schema of its answer. |
 | `storypnt world-from-premise` STORY `--model` MODEL | A starting state from the premise, offered in Review. |
@@ -369,13 +369,13 @@ as an agent is sent it: one JSON object on one line, and nothing else.
 Without it, the answer is words for people, with no colour.
 
 A long list comes a page at a time: `--limit` N says how many, and the end
-of a page says the `--cursor` CURSOR for the next. What `propose` and
+of a page says the `--cursor` CURSOR for the next. What `add_proposal` and
 `save-prose` give is kept as an agent's work, in the name `storypnt cli`:
 it waits in Review as an agent's would, and never displaces prose you
 wrote.
 
 ```sh
-storypnt read tides.storypnt "Mira Castellan" --at "The storm"
+storypnt show tides.storypnt "Mira Castellan" --at "The storm"
 storypnt brief tides.storypnt "The storm" > brief.txt
 storypnt save-prose tides.storypnt "The storm" - < storm.md
 ```

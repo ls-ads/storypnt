@@ -96,7 +96,7 @@ fn agent(story: &Path, state: &Path, n: usize) -> Agent {
     for i in 0..CHANGES {
         requests.push(serde_json::json!({
             "jsonrpc": "2.0", "id": i + 2, "method": "tools/call",
-            "params": { "name": "propose", "arguments": { "changes": [
+            "params": { "name": "add_proposal", "arguments": { "changes": [
                 { "add": "character", "name": format!("Agent {n} person {i}") },
                 { "set": "#1", "field": "want", "value": format!("to be number {i}") },
             ] } },

@@ -132,12 +132,12 @@ fn calls(book: &Book) -> Vec<(&'static str, Json, bool)> {
         ("kinds", json!({ "kind": guild }), true),
         ("kinds", json!({ "kind": "character" }), true),
         ("list", json!({ "kind": guild }), true),
-        ("read", json!({ "object": member }), true),
+        ("show", json!({ "object": member }), true),
         // Named, not by id: refused, whether or not the name is there.
         ("list", json!({ "kind": format!("{MARK} guild") }), false),
-        ("read", json!({ "object": format!("Mira {MARK}") }), false),
+        ("show", json!({ "object": format!("Mira {MARK}") }), false),
         (
-            "versions",
+            "list_versions",
             json!({ "scene": format!("The {MARK}d stair gives way") }),
             false,
         ),
@@ -145,40 +145,40 @@ fn calls(book: &Book) -> Vec<(&'static str, Json, bool)> {
         ("kinds", json!({}), true),
         ("list", json!({}), true),
         ("list", json!({ "kind": "character" }), true),
-        ("read", json!({ "object": mira }), true),
-        ("read", json!({ "object": stair }), true),
-        ("read", json!({ "object": mira, "at": stair }), true),
-        ("read", json!({ "object": "nothing-here" }), false),
+        ("show", json!({ "object": mira }), true),
+        ("show", json!({ "object": stair }), true),
+        ("show", json!({ "object": mira, "at": stair }), true),
+        ("show", json!({ "object": "nothing-here" }), false),
         ("events", json!({}), true),
         ("events", json!({ "order": "story" }), true),
         ("check", json!({}), true),
         ("check", json!({ "scene": scene }), true),
         ("check", json!({ "scene": mira }), false),
-        ("versions", json!({ "scene": scene }), true),
-        ("versions", json!({ "scene": mira }), false),
+        ("list_versions", json!({ "scene": scene }), true),
+        ("list_versions", json!({ "scene": mira }), false),
         ("authorship", json!({}), true),
         ("authorship", json!({ "scene": scene }), true),
         ("authorship", json!({ "scene": mira }), false),
         (
-            "propose",
+            "add_proposal",
             json!({ "changes": [{ "set": mira, "field": "want", "value": "to stay" }] }),
             true,
         ),
         (
-            "propose",
+            "add_proposal",
             json!({ "changes": [{ "set": mira, "field": "no_such_field", "value": "x" }] }),
             false,
         ),
-        ("propose", json!({ "changes": [{ "delete": mira }] }), true),
+        ("add_proposal", json!({ "changes": [{ "delete": mira }] }), true),
         (
             "save_prose",
             json!({ "scene": scene, "text": "An agent's draft." }),
             true,
         ),
         ("save_prose", json!({ "scene": mira, "text": "Not a scene." }), false),
-        ("review_list", json!({}), true),
-        ("review_apply", json!({ "proposals": ["nothing-here"] }), false),
-        ("review_reject", json!({ "proposal": "nothing-here" }), false),
+        ("list_proposals", json!({}), true),
+        ("apply_proposals", json!({ "proposals": ["nothing-here"] }), false),
+        ("reject_proposal", json!({ "proposal": "nothing-here" }), false),
     ]
 }
 
@@ -214,8 +214,8 @@ fn without_content_no_text_the_author_wrote_reaches_the_agent() {
 fn without_content_a_name_is_no_oracle() {
     let book = Book::new();
     let mut agent = book.agent(Powers::default());
-    let (there, _) = given(&mut agent, "read", &json!({ "object": format!("Mira {MARK}") }));
-    let (not_there, _) = given(&mut agent, "read", &json!({ "object": "Nobody at all" }));
+    let (there, _) = given(&mut agent, "show", &json!({ "object": format!("Mira {MARK}") }));
+    let (not_there, _) = given(&mut agent, "show", &json!({ "object": "Nobody at all" }));
     assert_eq!(there, not_there);
     let (kind_there, _) = given(&mut agent, "list", &json!({ "kind": format!("{MARK} guild") }));
     let (kind_not, _) = given(&mut agent, "list", &json!({ "kind": "nothing" }));
@@ -251,7 +251,7 @@ fn without_content_kinds_are_ids_and_built_in_keys() {
         .filter(|field| field.get("key").is_none());
     assert!(own.count() >= 1, "{guild}");
     // A member's sheet names its own field by the field's id.
-    let read = storypnt::toolbox::run(&mut agent, "read", &json!({ "object": book.member.as_str() }))
+    let read = storypnt::toolbox::run(&mut agent, "show", &json!({ "object": book.member.as_str() }))
         .unwrap()
         .unwrap()
         .json;
@@ -276,7 +276,7 @@ fn with_content_the_same_calls_do_give_it() {
         content: true,
         ..Powers::default()
     });
-    let (read, _) = given(&mut agent, "read", &json!({ "object": book.mira.as_str() }));
+    let (read, _) = given(&mut agent, "show", &json!({ "object": book.mira.as_str() }));
     assert!(read.contains(MARK), "{read}");
     let (prose, _) = given(&mut agent, "prose", &json!({ "scene": first_scene(&book) }));
     assert!(prose.contains(MARK), "{prose}");
@@ -316,7 +316,7 @@ fn without_content_an_agent_is_given_what_storypnt_made() {
     let outline = answer(&mut agent, "outline", json!({}));
     assert_eq!(outline["scenes"], 2, "{outline}");
     assert_eq!(outline["items"][0]["words"], 6, "{outline}");
-    let read = answer(&mut agent, "read", json!({ "object": book.mira.as_str() }));
+    let read = answer(&mut agent, "show", json!({ "object": book.mira.as_str() }));
     assert_eq!(read["kind"], "character", "{read}");
     let want = read["fields"]
         .as_array()
@@ -336,7 +336,7 @@ fn an_agent_without_content_still_proposes_into_review() {
     let mut agent = book.agent(Powers::default());
     let proposed = storypnt::toolbox::run(
         &mut agent,
-        "propose",
+        "add_proposal",
         &json!({ "changes": [{ "set": book.mira.as_str(), "field": "want", "value": "to stay" }] }),
     )
     .unwrap()
@@ -416,7 +416,7 @@ fn the_instructions_name_the_powers_granted() {
 
 /// The proposals waiting, as an agent with every power is told them.
 fn waiting(agent: &mut Agent) -> Vec<Json> {
-    let listed = storypnt::toolbox::run(agent, "review_list", &json!({}))
+    let listed = storypnt::toolbox::run(agent, "list_proposals", &json!({}))
         .unwrap()
         .ok()
         .unwrap();
@@ -429,7 +429,7 @@ fn deciding_on_proposals_takes_the_direct_power() {
     let mut proposer = book.agent(Powers::default());
     for value in ["to stay", "to go"] {
         let change = json!({ "changes": [{ "set": book.mira.as_str(), "field": "want", "value": value }] });
-        storypnt::toolbox::run(&mut proposer, "propose", &change)
+        storypnt::toolbox::run(&mut proposer, "add_proposal", &change)
             .unwrap()
             .ok()
             .unwrap();
@@ -442,13 +442,13 @@ fn deciding_on_proposals_takes_the_direct_power() {
 
     // Without the power, both are refused by its name.
     let apply = json!({ "proposals": [proposals[0]] });
-    let refused = storypnt::toolbox::run(&mut proposer, "review_apply", &apply)
+    let refused = storypnt::toolbox::run(&mut proposer, "apply_proposals", &apply)
         .unwrap()
         .err()
         .unwrap();
     assert!(refused.contains("--allow-direct"), "{refused}");
     let reject = json!({ "proposal": proposals[1] });
-    let refused = storypnt::toolbox::run(&mut proposer, "review_reject", &reject)
+    let refused = storypnt::toolbox::run(&mut proposer, "reject_proposal", &reject)
         .unwrap()
         .err()
         .unwrap();
@@ -460,7 +460,7 @@ fn deciding_on_proposals_takes_the_direct_power() {
         direct: true,
         ..Powers::default()
     });
-    let applied = storypnt::toolbox::run(&mut decider, "review_apply", &apply)
+    let applied = storypnt::toolbox::run(&mut decider, "apply_proposals", &apply)
         .unwrap()
         .ok()
         .unwrap();
@@ -470,7 +470,7 @@ fn deciding_on_proposals_takes_the_direct_power() {
         "{}",
         applied.json
     );
-    storypnt::toolbox::run(&mut decider, "review_reject", &reject)
+    storypnt::toolbox::run(&mut decider, "reject_proposal", &reject)
         .unwrap()
         .ok()
         .unwrap();
@@ -499,7 +499,7 @@ fn no_power_lets_an_agent_make_its_prose_current_over_the_authors() {
         .find(|item| item["changes"][0]["version"] == true)
         .expect("the version waits for the author");
     let apply = json!({ "proposals": [pick["proposal"]] });
-    let refused = storypnt::toolbox::run(&mut decider, "review_apply", &apply)
+    let refused = storypnt::toolbox::run(&mut decider, "apply_proposals", &apply)
         .unwrap()
         .err()
         .unwrap();
@@ -568,6 +568,6 @@ fn content_granted_and_allowed_starts_and_reads() {
     );
     book.trust().set_allowed(&book.key(), Power::Content, true).unwrap();
     let mut agent = Agent::open_granted(&book.path, book.trust(), content).unwrap();
-    let (read, _) = given(&mut agent, "read", &json!({ "object": book.mira.as_str() }));
+    let (read, _) = given(&mut agent, "show", &json!({ "object": book.mira.as_str() }));
     assert!(read.contains(MARK));
 }

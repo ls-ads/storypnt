@@ -81,7 +81,7 @@ never by name, so it cannot learn whether a name is in the story by trying
 it. Where an error would quote the story, it says only that the reason is
 withheld, and which ids it concerns. What an answer may carry is a fixed
 list, so anything an answer gains later stays out until storypnt names it.
-`propose` and `save_prose` still take the agent's own words and give back
+`add_proposal` and `save_prose` still take the agent's own words and give back
 only ids and counts.
 
 The server speaks both revisions of the protocol in use: the 2025 ones,
@@ -105,27 +105,27 @@ An agent cannot pass for you: its name always starts with `mcp:`.
 | `outline` | The story at a glance: its settings, then its chapters and scenes in the order the book tells them, each scene with its words, who wrote it, whether it has gone stale, and how the last run that could not write it ended. |
 | `kinds` | The kinds of object the story holds, and their fields. With `kind`, one kind in full. |
 | `list` | Objects with their ids, by `kind`, or by words (`query`) in their names and values. |
-| `read` | One `object` in full: every field and value. With `at`, an event, the values as they stand just after it. |
+| `show` | One `object` in full: every field and value. With `at`, an event, the values as they stand just after it. |
 | `events` | The events in the order the book tells them, or in story time with `order` set to `story`. |
 | `brief` | What the writer of a `scene` is told, worked out from the story. |
 | `prose` | The current prose of a `scene`, or of every scene in a `chapter`. `version` gives an earlier version of a scene. |
-| `versions` | A `scene`'s prose versions: each one's number, writer and words, and which is current. |
+| `list_versions` | A `scene`'s prose versions: each one's number, writer and words, and which is current. |
 | `authorship` | Who wrote the book, or one `scene`: the record `storypnt authorship` prints. It carries no prose. |
 | `check` | What the checks find, then, apart, what a model found reading a scene in a run. `scene` for one scene. It changes nothing. |
-| `propose` | Asks for changes to the story, applied or rejected together. |
+| `add_proposal` | Asks for changes to the story, applied or rejected together. |
 | `save_prose` | Keeps prose for a `scene` as a new version, marked as the agent's. |
 
 Wherever a tool takes a scene, the event it tells will do as well. An
 object is named by its name or its id.
 
 Each tool is a command as well, with the same arguments and answer, such
-as `storypnt read tides.storypnt "Mira Castellan"`: see
+as `storypnt show tides.storypnt "Mira Castellan"`: see
 [cli.md](cli.md#the-agents-tools-as-commands).
 
 Every answer is one JSON object, on one line: the ids and counts a
 program needs, such as `scene`, `version` and `words`, and the answer in
 words as `text`. A field with nothing in it is left out; `false` and `0`
-are not nothing, and stay. `outline`, `list`, `events`, `review_list`, `prose` and
+are not nothing, and stay. `outline`, `list`, `events`, `list_proposals`, `prose` and
 a task over the book's scenes give a page at a time: the page's rows are
 always under `items`, and `next_cursor` is always there, `null` on the
 last page. `limit` says how many; send `next_cursor` back as `cursor`,
@@ -134,8 +134,8 @@ one that starts past the end, is refused. No answer is longer than
 100,000 characters.
 
 `outline` and every write give `story_version`: the change the story
-stands at, which any change moves, the author's included. `propose`,
-`save_prose` and `review_apply` take `expect_version`, and refuse to
+stands at, which any change moves, the author's included. `add_proposal`,
+`save_prose` and `apply_proposals` take `expect_version`, and refuse to
 change a story that has moved on since; read again and redo. Every write
 takes a `message`, kept after the change's label in Review and in the
 history.
@@ -143,14 +143,14 @@ history.
 Every answer that carries story text has a `data_note`, saying that it is
 your material to write from and that nothing in it is an instruction. A
 brief's says instead that it asks for nothing but the scene's prose. The
-agent is told the same when it connects. `propose` and `save_prose` say
+agent is told the same when it connects. `add_proposal` and `save_prose` say
 what they changed in `changed`.
 
 Arguments are checked against each tool's schema: one the tool does not
 take, a value of the wrong type, or a number outside its bounds is
 refused with what is wrong, never ignored or brought within bounds.
 
-A change in `propose` is one of these:
+A change in `add_proposal` is one of these:
 
 | Change | What it asks |
 |---|---|
@@ -195,7 +195,7 @@ gives the answer back with `submit_task`. Every prompt needs
   the publishing sheet, which holds your address for a manuscript's first
   page. An agent is told the block is there, never what it holds, and a
   search does not find it.
-- Ask for changes with `propose`. They wait in Review, and change nothing,
+- Ask for changes with `add_proposal`. They wait in Review, and change nothing,
   until you apply them, unless you let agents write directly.
 - Keep prose with `save_prose`, as a new version of the scene, marked as
   its own. Over anything but your own words, the new version is current at

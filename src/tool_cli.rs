@@ -30,13 +30,18 @@ pub struct Call {
     pub yes: bool,
 }
 
-/// Tools in a group, named `GROUP_WHAT`, are the command `GROUP WHAT`:
-/// `review_list` is `storypnt review list`. (CLI-011) The others in the
-/// list are the nouns of the tools `NAMED` gives.
-pub const GROUPS: [&str; 3] = ["review", "task", "scene"];
+/// The nouns of the tools `NAMED` gives: each is the first word of a
+/// command of two.
+pub const GROUPS: [&str; 4] = ["proposal", "version", "task", "scene"];
 
-/// Tools named VERB_NOUN, whose command is NOUN VERB. (Convention 2.1)
-const NAMED: [(&str, &str); 5] = [
+/// Tools named VERB_NOUN, whose command is NOUN VERB. (Convention 2.1,
+/// A8, A13; CLI-011, CLI-013)
+const NAMED: [(&str, &str); 10] = [
+    ("add_proposal", "proposal add"),
+    ("list_proposals", "proposal list"),
+    ("apply_proposals", "proposal apply"),
+    ("reject_proposal", "proposal reject"),
+    ("list_versions", "version list"),
     ("list_tasks", "task list"),
     ("show_task", "task show"),
     ("submit_task", "task submit"),
@@ -65,6 +70,22 @@ pub fn command_of(tool: &str) -> String {
         Some((group, what)) if GROUPS.contains(&group) => format!("{group} {}", what.replace('_', "-")),
         _ => tool.replace('_', "-"),
     }
+}
+
+/// The commands that have new names, and the new: an old name is
+/// refused, naming the new one, never kept beside it. (CLI-013)
+const RENAMED: [(&str, &str); 6] = [
+    ("propose", "proposal add"),
+    ("review list", "proposal list"),
+    ("review apply", "proposal apply"),
+    ("review reject", "proposal reject"),
+    ("read", "show"),
+    ("versions", "version list"),
+];
+
+/// The new name of a command that has one.
+pub fn renamed(old: &str) -> Option<&'static str> {
+    RENAMED.iter().find(|(was, _)| *was == old).map(|(_, now)| *now)
 }
 
 /// The tool a command names, if it names one.
@@ -184,7 +205,7 @@ pub fn help(command: &str) -> Option<String> {
     if command == "task submit" {
         help.push_str("\n\nRESULT is the answer as a JSON object, or - to read it from standard input.");
     }
-    if command == "propose" {
+    if command == "proposal add" {
         help.push_str("\n\nCHANGES is the list as JSON, such as '[{\"add\": \"character\", \"name\": \"Oren\"}]'.");
     }
     Some(help)
@@ -428,8 +449,8 @@ mod tests {
 
     #[test]
     fn required_arguments_follow_the_story_and_the_rest_are_flags() {
-        let call = parsed("read", &["tides", "Mira", "--at", "The storm"]).unwrap();
-        assert_eq!(call.tool, "read");
+        let call = parsed("show", &["tides", "Mira", "--at", "The storm"]).unwrap();
+        assert_eq!(call.tool, "show");
         assert_eq!(call.story, PathBuf::from("tides"));
         assert_eq!(call.args, json!({ "object": "Mira", "at": "The storm" }));
         let call = parsed("events", &["tides", "--order=story", "--limit", "5"]).unwrap();
@@ -437,20 +458,20 @@ mod tests {
         let call = parsed("save-prose", &["tides", "The storm", "-"]).unwrap();
         assert_eq!(call.tool, "save_prose");
         assert_eq!(call.args, json!({ "scene": "The storm", "text": "-" }));
-        let call = parsed("propose", &["tides", r#"[{"add":"place","name":"Quay"}]"#]).unwrap();
+        let call = parsed("proposal add", &["tides", r#"[{"add":"place","name":"Quay"}]"#]).unwrap();
         assert_eq!(call.args["changes"][0]["add"], "place");
     }
 
     #[test]
     fn what_the_table_does_not_allow_is_a_usage_error() {
         for (command, args) in [
-            ("read", &["tides"][..]),
-            ("read", &["tides", "Mira", "Oren"]),
-            ("read", &["tides", "Mira", "--when", "now"]),
+            ("show", &["tides"][..]),
+            ("show", &["tides", "Mira", "Oren"]),
+            ("show", &["tides", "Mira", "--when", "now"]),
             ("events", &["tides", "--order", "sideways"]),
             ("events", &["tides", "--limit", "many"]),
             ("outline", &["tides", "--limit", "5", "--limit", "6"]),
-            ("propose", &["tides", "{}"]),
+            ("proposal add", &["tides", "{}"]),
             ("save_prose", &["tides", "x", "y"]),
             ("outline", &[]),
         ] {
@@ -471,6 +492,6 @@ mod tests {
             assert!(line.starts_with(&format!("storypnt {command}{story}")), "{line}");
             assert!(help(&command).unwrap().contains(&line));
         }
-        assert_eq!(usage_line("read").unwrap(), "storypnt read STORY OBJECT [--at AT]");
+        assert_eq!(usage_line("show").unwrap(), "storypnt show STORY OBJECT [--at AT]");
     }
 }

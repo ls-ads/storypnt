@@ -837,3 +837,36 @@ fn config_sets_and_shows_a_storys_powers() {
         text(&wrong.stderr)
     );
 }
+
+/// A command with a new name is refused, naming the new one; the old name
+/// is never kept beside it. (CLI-013; convention 2.1, 2.3)
+#[test]
+fn an_old_command_name_is_refused_naming_the_new() {
+    for (old, now) in [
+        (
+            &["propose", "tides", "[]"][..],
+            "`storypnt propose` is now `storypnt proposal add`",
+        ),
+        (
+            &["review", "list", "tides"][..],
+            "`storypnt review list` is now `storypnt proposal list`",
+        ),
+        (
+            &["review", "apply", "tides", "x"][..],
+            "`storypnt review apply` is now `storypnt proposal apply`",
+        ),
+        (
+            &["review", "reject", "tides", "x"][..],
+            "`storypnt review reject` is now `storypnt proposal reject`",
+        ),
+        (&["read", "tides", "Mira"][..], "`storypnt read` is now `storypnt show`"),
+        (
+            &["versions", "tides", "The storm"][..],
+            "`storypnt versions` is now `storypnt version list`",
+        ),
+    ] {
+        let output = storypnt(old);
+        assert_eq!(output.status.code(), Some(2), "{old:?}");
+        assert_eq!(text(&output.stderr), format!("storypnt: {now}\n"), "{old:?}");
+    }
+}

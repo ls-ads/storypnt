@@ -104,7 +104,7 @@ fn a_draft_prepared_for_the_caller_is_kept_from_its_answer_as_a_version_of_its_o
     assert_eq!(kept["status"], "recorded");
     assert_eq!(kept["version"], 1);
     // The model the caller named, and the agent, are both on the version.
-    let versions = call(&mut agent, "versions", json!({ "scene": scene })).unwrap();
+    let versions = call(&mut agent, "list_versions", json!({ "scene": scene })).unwrap();
     assert!(versions.to_string().contains("qwen3, from claude-code"), "{versions}");
 
     // The scene has moved on: the same revision is stale now.
@@ -162,7 +162,7 @@ fn a_reading_and_what_the_prose_adds_are_kept_as_storypnts_own_models_would_be()
     )
     .unwrap();
     assert_eq!(offered["offered"], 1);
-    let waiting = call(&mut agent, "review_list", json!({})).unwrap();
+    let waiting = call(&mut agent, "list_proposals", json!({})).unwrap();
     assert!(waiting.to_string().contains("qwen3, from claude-code"), "{waiting}");
 }
 
