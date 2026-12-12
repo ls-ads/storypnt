@@ -17,8 +17,8 @@ An AI agent you already use can work on a story too, through
 ## Set up a model
 
 ```sh
-storypnt config add opus --api anthropic --model claude-opus-5-5
-storypnt config add local --api compatible --model llama3.3 --endpoint http://localhost:11434/v1
+storypnt config set opus --api anthropic --model claude-opus-5-5
+storypnt config set local --api compatible --model llama3.3 --endpoint http://localhost:11434/v1
 storypnt config check opus
 ```
 
@@ -27,7 +27,7 @@ you use it everywhere else: `storypnt run --model opus`, a scene's
 `model` field, and the plan of a run. `config check opus` asks the vendor
 whether the model answers, and sends nothing of any story.
 
-At a terminal, `config add` asks for what the flags leave out: the API,
+At a terminal, `config set` asks for what the flags leave out: the API,
 the vendor's name for the model, the address for `compatible`, and where
 the key is. Where nobody can answer, as in a script, it asks nothing and
 stops on what is missing.
@@ -79,10 +79,11 @@ folder:
 | Windows | `%APPDATA%\storypnt` |
 | Linux and macOS | `$XDG_CONFIG_HOME/storypnt`, or `~/.config/storypnt` when that is not set |
 
-`storypnt config edit` opens it in the editor `VISUAL` or `EDITOR` names,
-or else `vi`, or Notepad on Windows, run as `e` runs it in the terminal
-view. It makes the file first if there is none, and checks it when the
-editor closes.
+`storypnt config edit` opens a copy of it in the editor `VISUAL` or
+`EDITOR` names, or else `vi`, or Notepad on Windows, run as `e` runs it in
+the terminal view. When the editor closes it checks the copy, and puts it
+in the file's place only if it is right; otherwise the file is left as it
+was, and the next `config edit` opens your copy again.
 
 ## The format of providers.ini
 
@@ -110,7 +111,7 @@ as `setting = value`.
 - A name is one word, and no two sections share one.
 - A line that starts with `;` or `#` is a comment. So is the rest of a line
   after a space and a `;` or `#`. A value cannot hold either, then, and
-  that includes a `key_command` or a `command`: `storypnt config add`
+  that includes a `key_command` or a `command`: `storypnt config set`
   refuses one that does, and one with a line break, and writes nothing. A
   command that needs them can go in a script.
 - Setting names are read in any case, and so are the words `api`, `for`
@@ -157,23 +158,23 @@ Some things are refused, whatever else the section says:
 - a setting called `key`, `api_key`, `apikey`, `token`, `secret` or
   `password`;
 - a value that looks like a key itself, in any setting but `key_command`;
-- from `config add`, a `url` with a password in it.
+- from `config set`, a `url` with a password in it.
 
 ## storypnt config
 
 | Command | What it does |
 |---|---|
 | `storypnt config` | Prints where `providers.ini` is, then lists the models. |
-| `storypnt config add NAME [FLAGS]` | Adds a model, or changes one. `set` is the same. |
+| `storypnt config set NAME [FLAGS]` | Adds a model, or changes one. `add` is the same. |
 | `storypnt config list` | Lists the models: each one's name, the vendor's name for it, the vendor, and its price with where the price comes from. `ls` is the same. |
 | `storypnt config show NAME` | Prints one model's section. |
 | `storypnt config check` | Checks `providers.ini`, and counts the models. |
 | `storypnt config check NAME` | Asks the vendor, with the model's key, whether the model answers, how much it reads and writes, whether it can use tools where the vendor says, and what it costs. It sends nothing of any story. |
-| `storypnt config edit` | Opens `providers.ini` in your editor, then checks it. |
-| `storypnt config remove NAME` | Removes a model. `rm` is the same. |
+| `storypnt config edit` | Edits a copy of `providers.ini`, which replaces it once it checks out. |
+| `storypnt config remove NAME [--yes]` | Removes a model, after asking. `rm` is the same. |
 | `storypnt config path` | Prints where `providers.ini` is. |
 
-The flags of `config add`:
+The flags of `config set`:
 
 | Flag | Sets |
 |---|---|
@@ -215,8 +216,8 @@ A key comes from one of two places:
   of waiting.
 
 ```sh
-storypnt config add opus --api anthropic --model claude-opus-5-5 --key-command "pass show anthropic"
-storypnt config add sonnet --api anthropic --model claude-sonnet-5-5 --key-env WORK_ANTHROPIC_KEY
+storypnt config set opus --api anthropic --model claude-opus-5-5 --key-command "pass show anthropic"
+storypnt config set sonnet --api anthropic --model claude-sonnet-5-5 --key-env WORK_ANTHROPIC_KEY
 ```
 
 When there is no key to be had, storypnt says why, such as
@@ -254,7 +255,7 @@ the table is shown as an estimate.
 Your own price always comes first. To use one:
 
 ```sh
-storypnt config add opus --price-in 4 --price-out 20 --price-cache 0.20 --force
+storypnt config set opus --price-in 4 --price-out 20 --price-cache 0.20 --force
 ```
 
 When nothing gives a price, the plan says
@@ -679,7 +680,7 @@ Set one up with `api = agent` and the command that starts the program in
 its ACP mode:
 
 ```sh
-storypnt config add claude --api agent --command "npx -y @agentclientprotocol/claude-agent-acp"
+storypnt config set claude --api agent --command "npx -y @agentclientprotocol/claude-agent-acp"
 storypnt config check claude
 ```
 

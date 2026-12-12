@@ -29,7 +29,7 @@ use storypnt::tools::Story;
 use storypnt::{cli, config_cli};
 
 /// The sources that parse the command line, where every flag storypnt
-/// takes is spelt out in quotes, or in `config add`'s table without its
+/// takes is spelt out in quotes, or in `config set`'s table without its
 /// dashes.
 const PARSERS: [&str; 3] = ["src/cli.rs", "src/config_cli.rs", "src/run_cli.rs"];
 
@@ -99,7 +99,7 @@ fn flags(text: &str) -> BTreeSet<String> {
 }
 
 /// The commands a usage text lists, as `storypnt new` or `storypnt
-/// config add`: its lines that start with `prefix`, up to the first word
+/// config set`: its lines that start with `prefix`, up to the first word
 /// that is not a command (a name in capitals, or an argument).
 fn commands(usage: &str, prefix: &str) -> Vec<String> {
     usage

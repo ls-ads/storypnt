@@ -448,6 +448,10 @@ This project follows [Semantic Versioning](https://semver.org/).
   `--offset` (`offset`) to start a read at a paragraph, or a chapter's
   scene. A task in caller mode is refused for a scene that only one of the
   author's models may take, and that scene is refused in a batch.
+- `storypnt config set NAME` is the name for adding or changing a model;
+  `add` still works. `config remove` asks first, or takes `--yes`, and
+  `config edit` edits a copy, which replaces `providers.ini` only once it
+  checks out.
 - The MCP prompts are the model tasks, one to each: `build_world` is now
   `world_from_premise`, and `extract` and `check_scene` join them. Each
   starts its task for the agent's own model and needs `--allow-content`.

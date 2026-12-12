@@ -128,7 +128,7 @@ A model drafts once one is set up. Give it a name of your own, the API its
 vendor speaks and the vendor's id for the model:
 
 ```sh
-storypnt config add opus --api anthropic --model claude-opus-5-5
+storypnt config set opus --api anthropic --model claude-opus-5-5
 storypnt config check opus
 ```
 

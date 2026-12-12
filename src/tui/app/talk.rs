@@ -107,7 +107,7 @@ impl App {
     fn offer_next_model(&mut self) {
         let Some(talk_box) = &self.talk_box else { return };
         let Some(next) = talk_box.next_model() else {
-            return self.say("there is no other model to talk with: storypnt config add sets one up");
+            return self.say("there is no other model to talk with: storypnt config set sets one up");
         };
         match talk::offer(&self.story, &next, talk_box.limit_cost) {
             Ok(offer) => {

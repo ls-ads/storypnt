@@ -82,10 +82,13 @@ fn a_model_is_added_listed_shown_and_removed() {
         "{changed}"
     );
 
-    assert_eq!(ok(&config(home.path(), &["remove", "opus"])), "removed opus\n");
+    // Removing cannot be undone: it asks, and with nobody to ask it waits
+    // for --yes. (CLI-017)
+    assert!(error(&config(home.path(), &["remove", "opus"])).contains("add --yes"));
+    assert_eq!(ok(&config(home.path(), &["remove", "opus", "--yes"])), "removed opus\n");
     assert_eq!(
         ok(&config(home.path(), &["list"])),
-        "no models yet: storypnt config add NAME\n"
+        "no models yet: storypnt config set NAME\n"
     );
 }
 
@@ -385,7 +388,7 @@ fn removing_a_model_keeps_the_comment_over_the_next() {
         home.path(),
         "[opus]\napi = anthropic\nmodel = claude-opus-5-5\n\n; on this machine, for rough drafts\n[local]\napi = compatible\nmodel = llama3.3\nurl = http://localhost:11434/v1\n",
     );
-    ok(&config(home.path(), &["remove", "opus"]));
+    ok(&config(home.path(), &["remove", "opus", "--yes"]));
     let file = std::fs::read_to_string(providers(home.path())).unwrap();
     assert!(file.contains("; on this machine, for rough drafts"), "{file}");
 }
@@ -442,4 +445,40 @@ fn config_edit_runs_the_editor_line_through_the_shell() {
     assert_eq!(ok(&output), "providers.ini is fine: 1 model\n");
     let file = std::fs::read_to_string(providers(home.path())).unwrap();
     assert!(file.contains("[pico]"), "{file}");
+}
+
+/// `config edit` works on a copy: one that does not check out leaves
+/// providers.ini as it was, and the next edit opens the copy again.
+/// (CLI-017)
+#[test]
+fn a_broken_edit_leaves_providers_ini_as_it_was() {
+    let home = Folder::new();
+    ok(&config(
+        home.path(),
+        &[
+            "set",
+            "pico",
+            "--api",
+            "compatible",
+            "--model",
+            "qwen3",
+            "--endpoint",
+            "http://localhost:11434/v1",
+        ],
+    ));
+    let before = std::fs::read_to_string(providers(home.path())).unwrap();
+    let broken = home.path().join("broken.ini");
+    std::fs::write(&broken, "[pico]\napi = nonsense\n").unwrap();
+    let reader = if cfg!(windows) { "type" } else { "cat" };
+    let editor = format!("{reader} \"{}\" >>", broken.display());
+    let output = Command::new(env!("CARGO_BIN_EXE_storypnt"))
+        .args(["config", "edit"])
+        .env("APPDATA", home.path())
+        .env("XDG_CONFIG_HOME", home.path())
+        .env("VISUAL", &editor)
+        .output()
+        .expect("storypnt should start");
+    assert!(error(&output).contains("left as it was"));
+    assert_eq!(std::fs::read_to_string(providers(home.path())).unwrap(), before);
+    assert!(providers(home.path()).with_file_name("providers.ini.edit").exists());
 }

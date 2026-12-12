@@ -501,7 +501,7 @@ Where
 .I providers.ini
 is, and the models in it.
 .TP
-.BI "storypnt config add" " name" " \fR[\fPflags\fR]\fP"
+.BI "storypnt config set" " name" " \fR[\fPflags\fR]\fP"
 Add a model, or change one.
 At a terminal it asks for what the flags leave out.
 .TP
@@ -540,12 +540,12 @@ to see that it is signed in.
 Neither sends any of a story.
 .TP
 .B storypnt config edit
-Open
+Edit a copy of
 .I providers.ini
-in your editor, then check it.
+in your editor; it takes the file's place only once it checks out.
 .TP
-.BI "storypnt config remove" " name"
-Remove a model.
+.BI "storypnt config remove" " name " \fR[\fB\-\-yes\fR]
+Remove a model, after asking.
 .TP
 .B storypnt config path
 Print where
@@ -553,7 +553,7 @@ Print where
 is.
 .PP
 The flags of
-.BR "config add" ;
+.BR "config set" ;
 .B \-\-price\-in=4
 works as
 .BR "\-\-price\-in 4" :
@@ -977,7 +977,7 @@ five dollars:
 .PP
 .RS
 .nf
-storypnt config add opus \-\-api anthropic \-\-model claude\-opus\-5\-5
+storypnt config set opus \-\-api anthropic \-\-model claude\-opus\-5\-5
 storypnt run tides.storypnt \-\-budget 5
 .fi
 .RE

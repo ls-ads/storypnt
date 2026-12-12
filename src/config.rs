@@ -516,7 +516,7 @@ fn comments_above(lines: &[&str]) -> Vec<String> {
     })
 }
 
-/// A section's lines as `config add` writes them.
+/// A section's lines as `config set` writes them.
 pub fn section_lines(section: &Section) -> Vec<String> {
     let mut lines = vec![format!("[{}]", section.name)];
     for key in SETTINGS {

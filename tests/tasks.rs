@@ -682,8 +682,8 @@ fn a_scene_set_up_for_another_model_is_not_prepared_for_the_caller() {
     assert_eq!(statuses, ["prepared", "refused"], "{answer}");
 }
 
-/// One scene's prose pages by paragraphs, and a read may start at a known
-/// paragraph and go on by cursor. (AGENT-021, convention 13.13)
+/// A scene is read a page of paragraphs at a time, and a read may start
+/// at a known paragraph and go on by cursor. (AGENT-021, convention 13.13)
 #[test]
 fn a_long_scene_is_read_a_page_of_paragraphs_at_a_time() {
     let book = Book::new();

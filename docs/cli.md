@@ -390,14 +390,14 @@ keeps it nowhere. [models.md](models.md) says more.
 | Command | What it does |
 |---|---|
 | `storypnt config` | Where `providers.ini` is, and the models in it. |
-| `storypnt config add` NAME [FLAGS] | Add a model, or change one. At a terminal it asks for what the flags leave out. |
+| `storypnt config set` NAME [FLAGS] | Add a model, or change one. At a terminal it asks for what the flags leave out. |
 | `storypnt config list` | List the models. |
 | `storypnt config show` NAME | Print one model's section. |
 | `storypnt config set` STORY `--allow` POWERS | Set the powers this machine lets an agent hold for a story: `content`, `direct` and `spend` with commas between, or `none`. Granting asks you to type the story's name at a terminal; taking away asks nothing. |
 | `storypnt config show` STORY | Print the powers allowed for a story, taking a name ending `.storypnt` as a story's. |
 | `storypnt config check` [NAME] | Check `providers.ini`. With a name, ask the vendor about the model, or start an agent program to see that it is signed in: neither sends any story, and neither costs anything. |
-| `storypnt config edit` | Open `providers.ini` in `$VISUAL` or `$EDITOR`, then check it. |
-| `storypnt config remove` NAME | Remove a model. |
+| `storypnt config edit` | Edit a copy of `providers.ini` in `$VISUAL` or `$EDITOR`; it takes the file's place only once it checks out. |
+| `storypnt config remove` NAME [`--yes`] | Remove a model, after asking; `--yes` does not ask. |
 | `storypnt config path` | Print where `providers.ini` is. |
 | `storypnt config --help` | Print the usage of these commands. `storypnt config -h` does the same. |
 
@@ -413,7 +413,7 @@ storypnt config set tides.storypnt --allow content,direct
 storypnt mcp tides.storypnt --allow-content
 ```
 
-`storypnt config add` takes these flags, and `--price-in=4` works as
+`storypnt config set` takes these flags, and `--price-in=4` works as
 `--price-in` 4:
 
 | Flag | What it does |
@@ -440,9 +440,9 @@ model's price, it says so, since no run can then be held to a limit in
 money.
 
 ```sh
-storypnt config add opus --api anthropic --model claude-opus-5-5
-storypnt config add local --api compatible --model llama3.3 --endpoint http://localhost:11434/v1
-storypnt config add codex --api agent --command codex-acp
+storypnt config set opus --api anthropic --model claude-opus-5-5
+storypnt config set local --api compatible --model llama3.3 --endpoint http://localhost:11434/v1
+storypnt config set codex --api agent --command codex-acp
 storypnt config check opus
 ```
 
@@ -586,7 +586,7 @@ Set up a model, then draft the book without the terminal view, within five
 dollars:
 
 ```sh
-storypnt config add opus --api anthropic --model claude-opus-5-5
+storypnt config set opus --api anthropic --model claude-opus-5-5
 storypnt run tides.storypnt --budget 5
 ```
 

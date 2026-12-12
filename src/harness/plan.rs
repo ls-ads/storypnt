@@ -692,7 +692,7 @@ impl<'s> Planner<'s> {
     /// `providers.ini` gives for drafting.
     fn run_model(&self, named: Option<&str>) -> Result<String, String> {
         if self.models.is_empty() {
-            return Err("no model is set up: storypnt config add NAME".to_string());
+            return Err("no model is set up: storypnt config set NAME".to_string());
         }
         match named {
             Some(name) if self.models.iter().any(|model| model.model.name == name) => Ok(name.to_string()),

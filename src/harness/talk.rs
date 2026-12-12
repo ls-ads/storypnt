@@ -110,7 +110,7 @@ pub fn chosen<'a>(models: &'a [Configured], named: Option<&str>) -> Result<&'a C
         .find(|model| model.default)
         .or_else(|| talkers().next())
         .ok_or_else(|| match models.is_empty() {
-            true => "no model is set up: storypnt config add sets one up".to_string(),
+            true => "no model is set up: storypnt config set sets one up".to_string(),
             false => "agent programs are not talked with here: they work through storypnt mcp".to_string(),
         })
 }

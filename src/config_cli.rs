@@ -13,13 +13,15 @@ storypnt config — the models storypnt may call, in providers.ini (never keys)
 
 Usage:
   storypnt config                   where providers.ini is, and its models
-  storypnt config add NAME [FLAGS]  add a model, or change one (asks for what the flags leave out)
+  storypnt config set NAME [FLAGS]  add a model, or change one (asks for what the flags leave out)
   storypnt config list              list the models
   storypnt config show NAME         print one model's section
   storypnt config check [NAME]      check providers.ini; with NAME, ask the vendor about the model,
                                     or start the agent program and see that it is signed in
-  storypnt config edit              open providers.ini in $VISUAL or $EDITOR, then check it
-  storypnt config remove NAME       remove a model
+  storypnt config edit              edit a copy of providers.ini in $VISUAL or $EDITOR; it
+                                    replaces the file only once it checks out
+  storypnt config remove NAME [--yes]
+                                    remove a model (asks first, unless --yes)
   storypnt config path              print where providers.ini is
   storypnt config set STORY --allow POWERS
                                     the powers agents may hold for a story on this machine:
@@ -78,9 +80,22 @@ pub fn run(args: &[String], input: &mut dyn BufRead, out: &mut dyn Write, asking
             }
             Ok(())
         }
-        ["remove" | "rm", name] => {
+        ["remove" | "rm", name] | ["remove" | "rm", name, "--yes" | "-y"] | ["remove" | "rm", "--yes" | "-y", name] => {
             let text = read(&path)?;
             find(&config::parse(&text), name)?;
+            // Asked first, as removing cannot be undone. (CLI-017)
+            let yes = words.iter().any(|word| *word == "--yes" || *word == "-y");
+            if !yes {
+                if !asking {
+                    return Err(format!(
+                        "removing {name} waits for your yes: add --yes to remove it without being asked"
+                    ));
+                }
+                let answer = ask(input, out, &format!("Remove {name}? (y/N)"), None)?;
+                if !matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
+                    return writeln!(out, "{name} is left as it was").map_err(written);
+                }
+            }
             write(&path, &config::with_section(&text, name, &[]))?;
             writeln!(out, "removed {name}").map_err(written)
         }
@@ -146,7 +161,7 @@ fn list(path: &Path, out: &mut dyn Write) -> Result<(), String> {
     let models = config::models(&config::parse(&read(path)?))?;
     let written = |error: std::io::Error| format!("cannot write: {error}");
     if models.is_empty() {
-        return writeln!(out, "no models yet: storypnt config add NAME").map_err(written);
+        return writeln!(out, "no models yet: storypnt config set NAME").map_err(written);
     }
     for configured in &models {
         let model = &configured.model;
@@ -271,17 +286,29 @@ fn thousands(n: u64) -> String {
     out
 }
 
-/// Open the file in the author's editor, then check what they saved.
+/// Open a copy of the file in the author's editor, and put it in the
+/// file's place only once it checks out: a mistake never leaves storypnt
+/// unable to read its models. A copy that does not check out is kept,
+/// and the next edit opens it again. (CLI-017)
 fn edit(path: &Path, out: &mut dyn Write) -> Result<(), String> {
-    if !path.exists() {
-        write(
-            path,
-            "; storypnt's models: storypnt config --help says what goes here\n",
-        )?;
+    let copy = path.with_file_name("providers.ini.edit");
+    if !copy.exists() {
+        let text = match path.exists() {
+            true => read(path)?,
+            false => "; storypnt's models: storypnt config --help says what goes here\n".to_string(),
+        };
+        write(&copy, &text)?;
     }
     // The same editor as `e` in the terminal view, run the same way.
-    crate::tui::editor::open(path)?;
-    let models = config::models(&config::parse(&read(path)?))?;
+    crate::tui::editor::open(&copy)?;
+    let models = config::models(&config::parse(&read(&copy)?)).map_err(|why| {
+        format!(
+            "{why}\nproviders.ini is left as it was; storypnt config edit opens your copy again, {}",
+            copy.display()
+        )
+    })?;
+    std::fs::rename(&copy, path)
+        .map_err(|error| format!("cannot put the copy in place of {}: {error}", path.display()))?;
     writeln!(out, "providers.ini is fine: {}", count(models.len())).map_err(|error| format!("cannot write: {error}"))
 }
 
@@ -342,7 +369,7 @@ fn add(path: &Path, args: &[&str], input: &mut dyn BufRead, out: &mut dyn Write,
     let name = match name {
         Some(name) => name,
         None if asking => ask(input, out, "A name for it, one word (such as opus)", None)?,
-        None => return Err("add needs a name for the model: storypnt config add NAME".to_string()),
+        None => return Err("add needs a name for the model: storypnt config set NAME".to_string()),
     };
     let text = read(path)?;
     let sections = config::parse(&text);

@@ -307,7 +307,7 @@ impl App {
         let Some(plan_box) = self.plan_box.take() else { return };
         let Some(next) = plan_box.next_model() else {
             self.plan_box = Some(plan_box);
-            self.say("there is no other model to choose: storypnt config add sets one up");
+            self.say("there is no other model to choose: storypnt config set sets one up");
             return;
         };
         match harness::plan(

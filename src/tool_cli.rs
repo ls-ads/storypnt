@@ -339,7 +339,7 @@ pub fn run(call: &Call, input: &mut dyn std::io::Read, out: &mut dyn std::io::Wr
     {
         let models = crate::config::load()?;
         let chosen = crate::config::chosen(&models, task.job())
-            .ok_or("no model is set up: storypnt config add NAME, or give --model caller")?;
+            .ok_or("no model is set up: storypnt config set NAME, or give --model caller")?;
         args["model"] = Json::String(chosen.model.name.clone());
     }
     if toolbox::is_task(&call.tool) && args["model"] != "caller" && !call.yes {

@@ -248,8 +248,8 @@ Treat a stranger's story as you would a stranger's script.
 storypnt calls models too, once one is set up:
 
 ```sh
-storypnt config add opus --api anthropic --model claude-opus-5-5
-storypnt config add local --api compatible --model llama3.3 --endpoint http://localhost:11434/v1
+storypnt config set opus --api anthropic --model claude-opus-5-5
+storypnt config set local --api compatible --model llama3.3 --endpoint http://localhost:11434/v1
 storypnt config check opus     # asks the vendor; sends no story
 ```
 
@@ -269,7 +269,7 @@ A subscription to Claude, ChatGPT, Gemini or GitHub Copilot drafts too,
 where its vendor allows it, through the vendor's own agent program:
 
 ```sh
-storypnt config add gemini --api agent --command "gemini --acp"
+storypnt config set gemini --api agent --command "gemini --acp"
 ```
 
 storypnt starts the program, signed in as you signed it in, and talks to it

@@ -2699,7 +2699,7 @@ fn m_plans_the_run_again_with_the_next_model_and_its_readings_follow() {
     session.keys("m");
     assert_eq!(
         session.status(),
-        "there is no other model to choose: storypnt config add sets one up"
+        "there is no other model to choose: storypnt config set sets one up"
     );
     session.keys("\x1b");
 
