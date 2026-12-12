@@ -348,11 +348,11 @@ fn mcp_upgrades_no_story_and_names_the_command_that_does() {
     assert!(upgraded.status.success(), "{}", text(&upgraded.stderr));
     assert_eq!(
         text(&upgraded.stdout).trim(),
-        "upgraded to story format 8; the file as it was is kept as old.format-7.storypnt"
+        "upgraded to story format 9; the file as it was is kept as old.format-7.storypnt"
     );
     let again = storypnt(&["upgrade", story.to_str().unwrap(), "--json"]);
     let told: serde_json::Value = serde_json::from_str(text(&again.stdout).trim()).unwrap();
-    assert_eq!(told, serde_json::json!({ "format": 8, "upgraded_from": null }));
+    assert_eq!(told, serde_json::json!({ "format": 9, "upgraded_from": null }));
 }
 
 #[test]

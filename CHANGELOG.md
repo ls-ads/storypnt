@@ -671,6 +671,18 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Story format 9. Before the command line told a person at a terminal
+  from a script, what it did was kept under one name and its prose as an
+  agent's. A story from then is upgraded to take both as yours, so no
+  agent can take back a change it made or put prose over its prose.
+
+- An agent kept from a scene for your own model is given nothing made of
+  it: `outline` gives its place and id without words, version or writer
+  and leaves it out of the totals; its versions and who wrote it are
+  refused; and its title, guessed, is answered as a name nothing bears.
+  Its name is taken out in any case and with a plural or possessive
+  ending, and anywhere in a script written without spaces.
+
 - A vendor whose certificate is refused is said to have failed the secure
   connection, and the call is known not to have reached it, so it is not
   counted as one that may have been charged. Before, it was reported as

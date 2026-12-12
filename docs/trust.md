@@ -106,8 +106,23 @@ mistakes, not against an agent set on getting round it.
   therefore always starts with agents proposing, and no agent can read or
   change the setting. Direct changes still appear in Review and are undone
   with `u`.
+- A direct change can overwrite a value you set, as a change of your own
+  would: that is what turning direct on allows. Your value is not lost. It
+  stays in the history, the change is listed in Review under the agent's
+  name, and `u` brings your value back.
 - Even an agent allowed to change a story directly cannot revert a change
   you made or make its own prose current over yours.
+- A scene you keep for your own model is kept from every agent, which is
+  given its place and id and nothing made of it: not its prose, words,
+  versions, writer, or its title, which is answered as a name nothing in
+  the story bears. No agent can take a scene from your model by changing
+  it or its events, directly or through a proposal it applies. Routing is
+  read from storypnt's own folder as well as any folder an agent's launch
+  names, so a launch cannot switch it off. Its name is taken out of what
+  agents are given wherever it stands as a word, in any case and with a
+  plural or possessive ending; in a script written without spaces,
+  wherever it stands. Other spellings and forms of it, and a former name
+  an agent learned before you changed it, are not caught.
 - An agent's prose is kept as a version under the agent's name. Like a
   model's, it never takes the place of your words unless you choose it.
 - An agent is always named in the history and in the authorship record,

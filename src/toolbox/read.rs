@@ -39,15 +39,20 @@ pub fn find(world: &World, text: &str) -> Result<Id, String> {
     let found = world.called(text);
     match found.as_slice() {
         [one] => Ok(one.clone()),
-        [] => Err(format!("nothing in the story is called {text}: list finds names")),
-        many => {
-            let named: Vec<String> = many.iter().take(NAMES).map(|id| labelled(world, id)).collect();
-            Err(format!(
-                "more than one thing is called {text}; give an id: {}",
-                named.join("; ")
-            ))
-        }
+        [] => Err(not_called(text)),
+        many => Err(called_by_several(world, text, many)),
     }
+}
+
+/// What is said of a name nothing in the story bears.
+pub fn not_called(text: &str) -> String {
+    format!("nothing in the story is called {text}: list finds names")
+}
+
+/// What is said of a name `many` bear, naming the first few.
+pub fn called_by_several(world: &World, text: &str, many: &[Id]) -> String {
+    let named: Vec<String> = many.iter().take(NAMES).map(|id| labelled(world, id)).collect();
+    format!("more than one thing is called {text}; give an id: {}", named.join("; "))
 }
 
 /// A kind by its key, its name or its plural, in any case.

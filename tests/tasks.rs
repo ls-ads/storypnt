@@ -1872,3 +1872,91 @@ fn an_agent_cannot_take_a_scene_from_the_authors_model() {
     assert_eq!(level, Some(Value::Number(3)), "the level was lowered");
     assert_eq!(story.proposals().unwrap().len(), 1, "the proposal no longer waits");
 }
+
+/// Nothing left over from a scene kept from agents reaches one: outline
+/// gives its place and id but not its words, version or writer, and
+/// leaves its words out of the total; its versions and who wrote it are
+/// refused; the book's authorship counts none of it; and its title,
+/// guessed, is answered as a name nothing bears. (AGENT-021, 13.12)
+#[test]
+fn nothing_left_of_a_kept_scene_is_given_to_an_agent() {
+    let standin = Standin::start(Vec::new());
+    let book = bench(&standin);
+    let config = book.folder.path().join("storypnt").join("providers.ini");
+    let mut ini = std::fs::read_to_string(&config).unwrap();
+    ini.push_str(&format!(
+        "\n[other]\napi = compatible\nmodel = qwen3\nurl = {}/v1\nabove = sex 2\n",
+        standin.url
+    ));
+    std::fs::write(&config, ini).unwrap();
+    let mut story = Story::open(&book.path).unwrap();
+    let world = story.world().unwrap();
+    let events = world.kind_by_key("event").unwrap().id.clone();
+    let sex = world.field_by_key(&events, "sex").unwrap().id.clone();
+    story
+        .set_value(&book.letter, &sex, Side::Both, Some(Value::Number(3)))
+        .unwrap();
+    story
+        .save_prose(
+            &book.letter,
+            "Kept for the author's own model, all nine words.",
+            AUTHOR,
+            "",
+        )
+        .unwrap();
+    drop(story);
+    let letter = book.letter.as_str();
+    let replies = over_one_connection_with(
+        &book,
+        &[Power::Content],
+        &["--allow-content"],
+        &[
+            ("outline", json!({})),
+            ("list_versions", json!({ "scene": letter })),
+            ("authorship", json!({ "scene": letter })),
+            ("authorship", json!({})),
+            ("show", json!({ "object": "mira finds the letter" })),
+            ("show", json!({ "object": "Nobody finds anything" })),
+        ],
+    );
+    let answer = |n: usize| -> Json {
+        serde_json::from_str(replies[n]["result"]["content"][0]["text"].as_str().unwrap())
+            .unwrap_or_else(|_| panic!("{}", replies[n]))
+    };
+    let outline = answer(0);
+    let items = outline["items"].as_array().unwrap();
+    let kept: Vec<&Json> = items.iter().filter(|item| item["kept"] == true).collect();
+    assert_eq!(kept.len(), 1, "{outline}");
+    let kept = kept[0];
+    for hidden in ["words", "version", "writer", "stale"] {
+        assert!(kept.get(hidden).is_none(), "{hidden} given: {kept}");
+    }
+    let open: i64 = items.iter().filter_map(|item| item["words"].as_i64()).sum();
+    assert_eq!(outline["words"].as_i64(), Some(open), "{outline}");
+    assert!(!replies[0].to_string().contains("nine"), "{}", replies[0]);
+    for n in [1, 2] {
+        assert_eq!(replies[n]["result"]["isError"], true, "{}", replies[n]);
+    }
+    let whole = answer(3);
+    let total: i64 = whole["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|item| item["words"].as_i64())
+        .sum();
+    assert_eq!(whole["words"].as_i64(), Some(total), "{whole}");
+    let routed = &whole["items"][kept["position"].as_u64().unwrap() as usize - 1];
+    assert_eq!(
+        (routed["words"].as_i64(), routed["versions"].as_i64()),
+        (Some(0), Some(0)),
+        "{whole}"
+    );
+    assert!(routed.get("shares").is_none(), "{whole}");
+    assert!(!replies[3].to_string().contains("nine"), "{}", replies[3]);
+    let guessed = replies[4].to_string().replace("mira finds the letter", "NAME");
+    let unknown = replies[5].to_string().replace("Nobody finds anything", "NAME");
+    assert_eq!(
+        guessed.replace("\"id\":6", "\"id\":N"),
+        unknown.replace("\"id\":7", "\"id\":N")
+    );
+}

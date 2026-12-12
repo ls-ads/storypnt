@@ -515,28 +515,76 @@ impl Routed {
     }
 }
 
-/// `text` with each whole-word `name` replaced by `KEPT_NAME`. A name of
-/// fewer than three characters is left, as hiding it would garble every
-/// answer and say little.
+/// `text` with each `name` replaced by `KEPT_NAME`: in any case, and with
+/// a plural or possessive ending taken with it (`stairs`, `Mira's`,
+/// `Mira’s`, `Bess'`), where it stands as a word of its own. A name in a
+/// script written without spaces, as Chinese or Thai is, is taken out
+/// wherever it stands, since no space marks where its words end. A name
+/// of fewer than three characters is left, as hiding it would garble
+/// every answer and say little. Stated limits: other inflections, a
+/// name spelt otherwise, and a former name the agent learned before it
+/// changed are not caught. (AGENT-021, 13.12)
 fn put_out_of_sight(text: &str, name: &str) -> String {
     if name.chars().count() < 3 {
         return text.to_string();
     }
+    let unspaced = name.chars().any(unspaced_script);
     let word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
     let mut out = String::new();
-    let mut rest = text;
-    while let Some(at) = rest.find(name) {
-        let before = rest[..at].chars().next_back();
-        let after = rest[at + name.len()..].chars().next();
-        out.push_str(&rest[..at]);
-        match word(before) || word(after) {
-            true => out.push_str(name),
-            false => out.push_str(KEPT_NAME),
+    let mut at = 0;
+    while at < text.len() {
+        let rest = &text[at..];
+        let found = starts_with_any_case(rest, name).map(|length| length + ending(&rest[length..]));
+        let before = text[..at].chars().next_back();
+        match found {
+            Some(length) if unspaced || !(word(before) || word(rest[length..].chars().next())) => {
+                out.push_str(KEPT_NAME);
+                at += length;
+            }
+            _ => {
+                let next = rest.chars().next().map_or(1, char::len_utf8);
+                out.push_str(&rest[..next]);
+                at += next;
+            }
         }
-        rest = &rest[at + name.len()..];
     }
-    out.push_str(rest);
     out
+}
+
+/// How many bytes of `text` spell `name` from its start, in any case.
+fn starts_with_any_case(text: &str, name: &str) -> Option<usize> {
+    let mut length = 0;
+    let mut letters = text.chars();
+    for wanted in name.chars() {
+        let got = letters.next()?;
+        if !got.to_lowercase().eq(wanted.to_lowercase()) {
+            return None;
+        }
+        length += got.len_utf8();
+    }
+    Some(length)
+}
+
+/// The plural or possessive ending that starts `text`, in bytes: `'s`,
+/// `’s`, `'`, `’`, `es` or `s`, or nothing.
+fn ending(text: &str) -> usize {
+    ["'s", "’s", "'S", "’S", "es", "ES", "s", "S", "'", "’"]
+        .iter()
+        .find(|suffix| text.starts_with(**suffix))
+        .map_or(0, |suffix| suffix.len())
+}
+
+/// Whether `c` belongs to a script written without spaces between words.
+fn unspaced_script(c: char) -> bool {
+    matches!(c,
+        '\u{0E00}'..='\u{0EFF}'   // Thai, Lao
+        | '\u{1000}'..='\u{109F}' // Myanmar
+        | '\u{1780}'..='\u{17FF}' // Khmer
+        | '\u{3040}'..='\u{30FF}' // Hiragana, Katakana
+        | '\u{3400}'..='\u{4DBF}' // Han
+        | '\u{4E00}'..='\u{9FFF}'
+        | '\u{F900}'..='\u{FAFF}'
+        | '\u{20000}'..='\u{2FA1F}')
 }
 
 /// What is left of a budget granted, in millionths of a dollar and in
@@ -723,7 +771,13 @@ impl Agent {
         self.story.scene_lines()
     }
 
+    /// A scene's versions. An agent is given none of a scene kept from
+    /// it: how many there are, who wrote them and their length are made
+    /// of the scene. (AGENT-021, 13.12)
     pub fn scene_versions(&self, scene: &Id) -> Result<Vec<VersionRow>, String> {
+        if let Some(why) = self.routed.of(scene) {
+            return Err(why);
+        }
         self.story.scene_versions(scene)
     }
 
@@ -742,13 +796,26 @@ impl Agent {
     }
 
     /// Who wrote the book, scene by scene. (SAFE-009, AGENT-013)
+    /// Who wrote the book, scene by scene. A scene kept from an agent is
+    /// given with no versions and no writers, and counts for no words.
+    /// (AGENT-021, 13.12)
     pub fn authorship(&mut self) -> Result<crate::authorship::Book, String> {
         let title = self.file_title.clone();
-        self.story.authorship(&title)
+        let mut book = self.story.authorship(&title)?;
+        for (at, scene) in book.scenes.iter_mut().enumerate() {
+            if self.routed.at(at).is_some() {
+                scene.versions.clear();
+                scene.shares.clear();
+            }
+        }
+        Ok(book)
     }
 
     /// Who wrote one scene. `None` when it is not in the book.
     pub fn scene_authorship(&mut self, target: &Id) -> Result<Option<crate::authorship::Scene>, String> {
+        if let Some(why) = self.routed.of(target) {
+            return Err(why);
+        }
         self.story.scene_authorship(target)
     }
 
@@ -1265,7 +1332,18 @@ mod tests {
             put_out_of_sight("since \"The stair\", and The stair again", "The stair"),
             "since \"[kept from agents]\", and [kept from agents] again"
         );
-        assert_eq!(put_out_of_sight("The stairs held", "The stair"), "The stairs held");
+        // Inside a longer word it stays; any case, a plural and a
+        // possessive go; in a script without spaces it goes wherever it is.
+        assert_eq!(
+            put_out_of_sight("The stairways held", "The stair"),
+            "The stairways held"
+        );
+        assert_eq!(
+            put_out_of_sight("the STAIR, the stairs, The stair's step and Moss’ coat", "The stair"),
+            "[kept from agents], [kept from agents], [kept from agents] step and Moss’ coat"
+        );
+        assert_eq!(put_out_of_sight("Moss’ coat", "Moss"), "[kept from agents] coat");
+        assert_eq!(put_out_of_sight("她在雨巷里走", "雨巷里"), "她在[kept from agents]走");
         assert_eq!(put_out_of_sight("At dawn", "At"), "At dawn");
     }
 

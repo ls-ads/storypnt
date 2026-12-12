@@ -71,7 +71,7 @@ fn a_format_1_story_is_upgraded_with_its_old_self_kept_and_nothing_lost() {
     let mut story = Story::open(&path).unwrap();
     assert_eq!(
         story.take_notice().as_deref(),
-        Some("upgraded to story format 8; the file as it was is kept as carried.format-1.storypnt")
+        Some("upgraded to story format 9; the file as it was is kept as carried.format-1.storypnt")
     );
     // Said once.
     assert_eq!(story.take_notice(), None);
@@ -113,7 +113,7 @@ fn a_format_1_story_is_upgraded_with_its_old_self_kept_and_nothing_lost() {
     // The copy is the story as it was, still format 1; the story is format 4
     // and opens again without another upgrade.
     assert_eq!(format_of(&folder.file("carried.format-1.storypnt")), 1);
-    assert_eq!(format_of(&path), 8);
+    assert_eq!(format_of(&path), 9);
     let mut again = Story::open(&path).unwrap();
     assert_eq!(again.take_notice(), None);
     again.close().unwrap();
@@ -128,7 +128,7 @@ fn a_format_2_story_is_upgraded_with_its_old_self_kept_and_nothing_lost() {
     let mut story = Story::open(&path).unwrap();
     assert_eq!(
         story.take_notice().as_deref(),
-        Some("upgraded to story format 8; the file as it was is kept as carried.format-2.storypnt")
+        Some("upgraded to story format 9; the file as it was is kept as carried.format-2.storypnt")
     );
 
     // What format 3 added: a scene can say which model writes it, and a
@@ -167,7 +167,7 @@ fn a_format_2_story_is_upgraded_with_its_old_self_kept_and_nothing_lost() {
     story.close().unwrap();
     assert_eq!(folder.names(), ["carried.format-2.storypnt", "carried.storypnt"]);
     assert_eq!(format_of(&folder.file("carried.format-2.storypnt")), 2);
-    assert_eq!(format_of(&path), 8);
+    assert_eq!(format_of(&path), 9);
 }
 
 #[test]
@@ -178,7 +178,7 @@ fn a_format_3_story_is_upgraded_with_its_old_self_kept_and_nothing_lost() {
     let mut story = Story::open(&path).unwrap();
     assert_eq!(
         story.take_notice().as_deref(),
-        Some("upgraded to story format 8; the file as it was is kept as carried.format-3.storypnt")
+        Some("upgraded to story format 9; the file as it was is kept as carried.format-3.storypnt")
     );
     has_its_publishing_sheet(&mut story);
     holds_what_format_3_made(&mut story);
@@ -186,7 +186,7 @@ fn a_format_3_story_is_upgraded_with_its_old_self_kept_and_nothing_lost() {
     story.close().unwrap();
     assert_eq!(folder.names(), ["carried.format-3.storypnt", "carried.storypnt"]);
     assert_eq!(format_of(&folder.file("carried.format-3.storypnt")), 3);
-    assert_eq!(format_of(&path), 8);
+    assert_eq!(format_of(&path), 9);
 }
 
 /// The sheet format 4 adds, with nothing set on it but what a new one
@@ -211,7 +211,7 @@ fn a_story_made_on_another_machine_opens_here_with_nothing_lost() {
     // Format 4 gains only the character's alive field. (D-040)
     assert_eq!(
         story.take_notice().as_deref(),
-        Some("upgraded to story format 8; the file as it was is kept as carried.format-4.storypnt")
+        Some("upgraded to story format 9; the file as it was is kept as carried.format-4.storypnt")
     );
 
     // The book's publishing details.
@@ -522,9 +522,9 @@ fn a_format_5_story_is_upgraded_to_record_who_decided_and_each_move() {
     let mut story = Story::open(&path).unwrap();
     assert_eq!(
         story.take_notice().as_deref(),
-        Some("upgraded to story format 8; the file as it was is kept as five.format-5.storypnt")
+        Some("upgraded to story format 9; the file as it was is kept as five.format-5.storypnt")
     );
-    assert_eq!(format_of(&path), 8);
+    assert_eq!(format_of(&path), 9);
     let head = story.head().unwrap();
     let change = story.history_change(head).unwrap().unwrap();
     assert_eq!(
@@ -545,4 +545,47 @@ fn a_format_5_story_is_upgraded_to_record_who_decided_and_each_move() {
         )
         .unwrap();
     assert_eq!(has, 1);
+}
+
+/// Before the command line told the person at a terminal from a script,
+/// all it did was kept under one name, and its prose as an agent's. A
+/// story from then, at format 8 or before, is upgraded to take that as the
+/// author's: its prose is the author's and the changes it made are the
+/// author's decisions, so no agent may take them back. (SAFE-002, SAFE-020)
+#[test]
+fn what_the_command_line_did_before_it_told_a_script_apart_is_the_authors() {
+    let folder = Folder::new();
+    let path = folder.file("eight.storypnt");
+    let mut story = Story::create(&path).unwrap();
+    story.act_as("storypnt cli");
+    let scene = story.add_event_near(None, true, "The stair gives way").unwrap();
+    story
+        .save_prose(&scene, "The stair gave way under her.", AUTHOR, "")
+        .unwrap();
+    story.close().unwrap();
+    {
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "UPDATE version SET writer = 'agent', name = 'storypnt cli', actor = 'storypnt cli';
+             UPDATE change SET decided = 'storypnt cli' WHERE who = 'storypnt cli';
+             PRAGMA user_version = 8;",
+        )
+        .unwrap();
+    }
+
+    let mut story = Story::open(&path).unwrap();
+    assert_eq!(
+        story.take_notice().as_deref(),
+        Some("upgraded to story format 9; the file as it was is kept as eight.format-8.storypnt")
+    );
+    let versions = story.versions().unwrap();
+    assert_eq!(versions.len(), 1);
+    assert_eq!(versions[0].writer, "author");
+    let _ = scene;
+    let head = story.head().unwrap();
+    let change = story.history_change(head).unwrap().unwrap();
+    assert_eq!(
+        (change.who.as_str(), change.decided.as_str()),
+        ("storypnt cli", "author")
+    );
 }

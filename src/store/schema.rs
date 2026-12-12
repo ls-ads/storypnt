@@ -9,7 +9,7 @@
 /// The number stored in the file's `user_version`. It rises whenever what
 /// a story file holds changes, its tables or its built-in kinds, and a file
 /// with a higher number is refused. (FILE-003)
-pub const FORMAT: i32 = 8;
+pub const FORMAT: i32 = 9;
 
 /// Stored in the file's `application_id`, so a story can be told from any
 /// other SQLite database: the four letters `spnt`.

@@ -374,9 +374,13 @@ pub fn run(agent: &mut Agent, name: &str, args: &Json) -> Option<Result<Answer, 
     };
     // Which scenes go only to the author's models, worked out once for
     // the call: everything it answers keeps them from the agent. (13.12)
+    let mut given = given;
     if !agent.powers().person {
         let models = agent.routing_models().map_err(|_| tasks::SET_UP.to_string());
         if let Err(error) = agent.route(models.as_deref().map_err(String::clone)) {
+            return Some(Err(error));
+        }
+        if let Err(error) = past_kept_names(agent, &mut given) {
             return Some(Err(error));
         }
     }
@@ -842,6 +846,45 @@ fn changes_by_id_only(world: &World, args: &Json) -> Result<(), String> {
     Ok(())
 }
 
+/// A thing named, not given by id, is looked up as if the scenes kept
+/// from the agent, and the events they tell, were not there: a name only
+/// they bear is answered as a name nothing bears, and one other thing
+/// that bears it is taken. A guessed title tells nothing. (AGENT-021,
+/// 13.12)
+fn past_kept_names(agent: &mut Agent, args: &mut Json) -> Result<(), String> {
+    if agent.routed_away().is_empty() {
+        return Ok(());
+    }
+    let world = agent.world()?;
+    let Some(given) = args.as_object_mut() else {
+        return Ok(());
+    };
+    for key in ADDRESSES {
+        let Some(Json::String(text)) = given.get(key) else {
+            continue;
+        };
+        let text = text.trim().to_string();
+        if world.contains(&Id::new(&text)) {
+            continue;
+        }
+        let called = world.called(&text);
+        let open: Vec<Id> = called
+            .iter()
+            .filter(|id| agent.routed_away().of(id).is_none())
+            .cloned()
+            .collect();
+        match (called.len() == open.len(), open.as_slice()) {
+            (true, _) => {}
+            (false, []) => return Err(read::not_called(&text)),
+            (false, [one]) => {
+                given.insert(key.to_string(), json!(one.as_str()));
+            }
+            (false, many) => return Err(read::called_by_several(&world, &text, many)),
+        }
+    }
+    Ok(())
+}
+
 /// The arguments that name a thing in the story.
 const ADDRESSES: [&str; 6] = ["object", "scene", "event", "chapter", "part", "at"];
 
@@ -1131,12 +1174,40 @@ fn allowed(tool: &Json, args: &Json) -> Result<(), String> {
 fn outline(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
     let page = Page::from(args, 80)?;
     let world = agent.world()?;
-    let scenes = agent.scene_lines()?;
+    let mut scenes = agent.scene_lines()?;
     let person = agent.powers().person;
+    // A scene kept from the agent is given by its place and id alone: its
+    // words, versions, writer and staleness are made of it, and are left
+    // out of the totals too. (AGENT-021, 13.12)
+    let kept: Vec<bool> = scenes
+        .iter()
+        .map(|line| line.slot.id().is_some_and(|id| agent.routed_away().of(id).is_some()))
+        .collect();
+    for (line, kept) in scenes.iter_mut().zip(&kept) {
+        if *kept {
+            line.version = None;
+            line.stale.clear();
+            line.unwritten = None;
+        }
+    }
     let (from, to) = page.range(scenes.len())?;
     let shown = &scenes[from..to];
     let mut text = read::story_head(&world, &scenes);
-    text.push_str(&read::outline_lines(&world, shown, from, person).join("\n"));
+    let mut lines = read::outline_lines(&world, shown, from, person);
+    for (n, line) in shown.iter().enumerate() {
+        let Some(id) = line.slot.id().filter(|_| kept[from + n]) else {
+            continue;
+        };
+        let ending = format!(" · id {}", id.as_str());
+        if let Some(said) = lines.iter_mut().find(|said| said.ends_with(&ending)) {
+            *said = format!(
+                "  {}. {} · its scene goes only to the author's model{ending}",
+                from + n + 1,
+                crate::policy::KEPT_NAME
+            );
+        }
+    }
+    text.push_str(&lines.join("\n"));
     text.push_str(&page.more(scenes.len(), "scenes"));
     let items: Vec<Json> = shown
         .iter()
@@ -1146,6 +1217,7 @@ fn outline(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
             Some(json!({
                 "scene_id": id.as_str(),
                 "position": from + n + 1,
+                "kept": kept[from + n].then_some(true),
                 "chapter_id": line.slot.chapter.as_ref().map(Id::as_str),
                 "words": line.version.as_ref().map(|version| version.words),
                 "version": line.version.as_ref().map(|version| version.number),

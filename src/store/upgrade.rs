@@ -98,6 +98,7 @@ impl Store {
             store.up_from_format_5()?;
             store.up_from_format_6()?;
             store.up_from_format_7()?;
+            store.up_from_format_8()?;
             let broken = store.list("PRAGMA foreign_key_check", [], |row| row.get::<_, String>(0))?;
             if !broken.is_empty() {
                 return Err(format!(
@@ -243,6 +244,27 @@ impl Store {
                 )
                 .map_err(failed)?;
         }
+        Ok(())
+    }
+
+    /// Format 8 to 9: before the command line told the person at a
+    /// terminal from a script (convention A16), everything it did was kept
+    /// under one name, `storypnt cli`, and its prose as an agent's. Which
+    /// of the two it was is not known, so it is taken to be the author:
+    /// its prose is the author's and each change it made is the author's
+    /// decision, which no agent may take back or put its own prose over.
+    /// (SAFE-002, SAFE-020)
+    fn up_from_format_8(&self) -> Result<(), String> {
+        const OLD_CLI: &str = "storypnt cli";
+        self.conn
+            .execute(
+                "UPDATE version SET writer = 'author' WHERE writer = 'agent' AND (name = ?1 OR actor = ?1)",
+                [OLD_CLI],
+            )
+            .map_err(failed)?;
+        self.conn
+            .execute("UPDATE change SET decided = 'author' WHERE who = ?1", [OLD_CLI])
+            .map_err(failed)?;
         Ok(())
     }
 

@@ -77,10 +77,10 @@ reads up to 8). Update storypnt to open it."
 1. storypnt keeps a copy of the file as it was, beside it and named for its
    format: `mybook.format-3.storypnt`, or `mybook.format-3-2.storypnt` and
    so on if that name is taken.
-2. It brings the story up to format 8 in one transaction, through every
+2. It brings the story up to format 9 in one transaction, through every
    format between, and adds any built-in kind or field the story lacks. The
    upgrade finishes, or the file is left as it was and the copy is removed.
-3. It tells you where the copy is: "upgraded to story format 8; the file as
+3. It tells you where the copy is: "upgraded to story format 9; the file as
    it was is kept as mybook.format-3.storypnt".
 
 `storypnt upgrade` STORY upgrades a story and does nothing else.
