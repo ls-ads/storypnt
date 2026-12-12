@@ -459,6 +459,13 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Every undo, redo and revert is recorded in the story's history with who
+  moved, why (`revert --message`) and the changes left and reached, and an
+  agent's `story_version` now rises with each, so an edit made on what was
+  read before a revert is refused. A proposal the author applies, and
+  whatever the author does from the command line, count as the author's
+  own: no agent may revert them. `add_proposal` gives the proposal's id.
+  Stories move to format 6 as they open.
 - `:stale` and `:authorship` read the book on a thread of their own, and
   open when they are ready; the view goes on answering keys meanwhile.
 - Draft is shown at once after a change, and which scenes are stale is

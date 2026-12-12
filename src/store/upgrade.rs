@@ -95,6 +95,7 @@ impl Store {
                 store.up_from_format_3(title)?;
             }
             store.up_from_format_4(title)?;
+            store.up_from_format_5()?;
             let broken = store.list("PRAGMA foreign_key_check", [], |row| row.get::<_, String>(0))?;
             if !broken.is_empty() {
                 return Err(format!(
@@ -183,6 +184,39 @@ impl Store {
     /// seed adds: the kind, and its one object.
     fn up_from_format_3(&self, title: &str) -> Result<(), String> {
         self.seed_built_in(title)
+    }
+
+    /// Format 5 to 6: a change keeps who decided it apart from who asked
+    /// for it (an agent's proposal applied by the author is the author's
+    /// decision), and every move through the history is recorded. Each
+    /// change before this was decided by whoever it is recorded under.
+    fn up_from_format_5(&self) -> Result<(), String> {
+        let has: i64 = self
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('change') WHERE name = 'decided'",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(failed)?;
+        if has == 0 {
+            self.conn
+                .execute_batch("ALTER TABLE change ADD COLUMN decided TEXT NOT NULL DEFAULT ''")
+                .map_err(failed)?;
+        }
+        self.conn
+            .execute_batch(
+                "UPDATE change SET decided = who WHERE decided = '';
+                 CREATE TABLE IF NOT EXISTS move (
+                     seq       INTEGER PRIMARY KEY,
+                     at        INTEGER NOT NULL,
+                     actor     TEXT NOT NULL,
+                     message   TEXT NOT NULL,
+                     left_at   INTEGER NOT NULL,
+                     reached   INTEGER NOT NULL
+                 ) STRICT;",
+            )
+            .map_err(failed)
     }
 
     /// Format 4 to 5: a character has the built-in `alive` field (D-040),

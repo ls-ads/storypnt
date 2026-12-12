@@ -519,7 +519,9 @@ does;
 .BI \-\-to " n"
 takes back every change after numbered state
 .IR n .
-Redo brings them back.
+Each revert is recorded in the history, with
+.B \-\-message
+saying why, and redo brings the changes back.
 .TP
 .B "storypnt task list"
 The tasks a model does for a story.

@@ -289,13 +289,15 @@ impl<'s> Recorder<'s> {
 
     /// Write the edits as one change made on the current one, and make it
     /// current. Nothing is written if nothing was edited.
-    pub fn commit(self, who: &str, label: &str) -> Result<Option<Committed>, String> {
+    /// Keep the edits as one change asked for by `who` and decided by
+    /// `decided`: the same, but for a proposal another applied.
+    pub fn commit(self, (who, decided): (&str, &str), label: &str) -> Result<Option<Committed>, String> {
         if self.edits.is_empty() {
             return Ok(None);
         }
         let head = self.store.head()?;
         let branched = redo_path(self.store, head)?.len();
-        let seq = self.store.insert_change(head, who, label, &self.edits)?;
+        let seq = self.store.insert_change(head, (who, decided), label, &self.edits)?;
         self.store.set_head(seq)?;
         Ok(Some(Committed {
             seq,

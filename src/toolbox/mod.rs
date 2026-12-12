@@ -240,6 +240,7 @@ pub fn manifest() -> Vec<Json> {
             "description": "Take back the last change, or every change after state to. Needs the direct power; never the author's own changes.",
             "inputSchema": { "type": "object", "properties": {
                 "to": { "type": "integer", "minimum": 1, "description": "A numbered state." },
+                "message": writing["message"].clone(),
                 "expect_version": writing["expect_version"].clone(),
             } },
             "annotations": json!({ "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false }),
@@ -582,13 +583,27 @@ fn list_proposals(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
 
 fn revert(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
     let to = whole(args, "to")?.map(|number| number as i64);
-    let reverted = agent.revert(to)?;
+    let (reverted, recorded) = agent.revert(to)?;
     let text = match reverted {
         0 => "The story is at that state already: nothing was taken back.".to_string(),
-        1 => "Took back 1 change. Redo brings it back.".to_string(),
-        n => format!("Took back {n} changes. Redo brings them back."),
+        1 => "Took back 1 change, recorded in the history. Redo brings it back.".to_string(),
+        n => format!("Took back {n} changes, recorded in the history. Redo brings them back."),
     };
-    Ok(Answer::plain(&text, json!({ "changed": { "reverted": reverted } })))
+    // The move as the history keeps it: who, why, from which change to
+    // which. (CLI-011)
+    let moved = recorded.map(|recorded| {
+        json!({
+            "move_id": recorded.seq,
+            "actor": recorded.actor,
+            "message": recorded.message,
+            "left": recorded.left,
+            "reached": recorded.reached,
+        })
+    });
+    Ok(Answer::plain(
+        &text,
+        json!({ "changed": { "reverted": reverted, "recorded": moved } }),
+    ))
 }
 
 fn apply_proposals(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
@@ -1390,6 +1405,7 @@ fn propose(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
         &text,
         json!({
             "changed": {
+                "proposal_id": proposed.id.as_str(),
                 "applied": proposed.applied,
                 "waiting": !proposed.applied,
                 "changes": proposed.lines.len(),

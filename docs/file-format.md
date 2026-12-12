@@ -69,18 +69,18 @@ The file's `user_version` is its story format, and storypnt reads every
 format up to its own.
 
 **A newer format** is refused, and the file is left exactly as it is:
-"mybook.storypnt was made by a newer storypnt (story format 6; this one
-reads up to 5). Update storypnt to open it."
+"mybook.storypnt was made by a newer storypnt (story format 7; this one
+reads up to 6). Update storypnt to open it."
 
 **An older format** is upgraded as the story opens:
 
 1. storypnt keeps a copy of the file as it was, beside it and named for its
    format: `mybook.format-3.storypnt`, or `mybook.format-3-2.storypnt` and
    so on if that name is taken.
-2. It brings the story up to format 5 in one transaction, through every
+2. It brings the story up to format 6 in one transaction, through every
    format between, and adds any built-in kind or field the story lacks. The
    upgrade finishes, or the file is left as it was and the copy is removed.
-3. It tells you where the copy is: "upgraded to story format 5; the file as
+3. It tells you where the copy is: "upgraded to story format 6; the file as
    it was is kept as mybook.format-3.storypnt".
 
 An older storypnt cannot open the upgraded story, but it can open the copy.
@@ -350,6 +350,23 @@ changes there.
 | `label` | TEXT | The change in a few words, as the screen reports it. |
 | `state` | TEXT | `applied` if it lies on the way from the start to the head, `undone` if not. |
 | `visited` | INTEGER | Rises each time it becomes the current change, so redo can follow the branch walked last. |
+| `decided` | TEXT | Who decided it: `author` for an agent's proposal the author applied, and for whatever the author does from the command line; otherwise the same as `who`. An agent may never take back a change the author made or decided. Before format 6, the same as `who`. |
+
+`move`: one move through the history, an undo, a redo, a revert or a
+step to another branch. Moving changes no row of `change`, so this is
+where a revert is recorded.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `seq` | INTEGER | Counts the moves as they were made. |
+| `at` | INTEGER | When it was made. |
+| `actor` | TEXT | Who moved: `author`, an agent, or the command line. |
+| `message` | TEXT | Why, in the mover's words; empty if none were given. |
+| `left_at` | INTEGER | The `seq` of the change the story stood at before; 0 for none. |
+| `reached` | INTEGER | The `seq` of the change it stands at after; 0 for none. |
+
+An agent's `story_version` is the number of rows in `change` and `move`
+together, so every change and every move raises it.
 
 `edit`: one edit of a change.
 

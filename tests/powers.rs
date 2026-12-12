@@ -600,11 +600,30 @@ fn reverting_takes_the_direct_power_and_never_the_authors_own_change() {
     assert_eq!(made.json["changed"]["applied"], true, "{}", made.json);
     let before = made.json["story_version"].as_i64().unwrap();
 
-    let reverted = storypnt::toolbox::run(&mut agent, "revert", &json!({}))
+    let reverted = storypnt::toolbox::run(&mut agent, "revert", &json!({ "message": "wrong want" }))
         .unwrap()
         .unwrap();
     assert_eq!(reverted.json["changed"]["reverted"], 1, "{}", reverted.json);
-    assert!(reverted.json["story_version"].as_i64().unwrap() < before);
+    // The version still rises, so an edit made on what was read before the
+    // revert is refused; and the move is recorded, never silent. (CLI-011)
+    assert!(reverted.json["story_version"].as_i64().unwrap() > before);
+    let recorded = &reverted.json["changed"]["recorded"];
+    assert_eq!(recorded["message"], "wrong want", "{recorded}");
+    assert_eq!(
+        recorded["left"].as_i64().unwrap() - 1,
+        recorded["reached"].as_i64().unwrap(),
+        "{recorded}"
+    );
+    assert_eq!(recorded["actor"], "agent", "{recorded}");
+    let stale = storypnt::toolbox::run(
+        &mut agent,
+        "add_proposal",
+        &json!({ "changes": [{ "set": book.mira.as_str(), "field": "want", "value": "to stay" }], "expect_version": before }),
+    )
+    .unwrap()
+    .err()
+    .unwrap();
+    assert!(stale.contains("has changed since story_version"), "{stale}");
 
     // What is left on top is the author's: the agent may not take it back.
     let refused = storypnt::toolbox::run(&mut agent, "revert", &json!({}))
@@ -624,4 +643,36 @@ fn reverting_takes_the_direct_power_and_never_the_authors_own_change() {
         .unwrap()
         .unwrap();
     assert_eq!(reverted.json["changed"]["reverted"], 1, "{}", reverted.json);
+}
+
+/// A proposal the author applies is the author's decision, whoever asked
+/// for it: an agent with the direct power may not revert it. (SAFE-002)
+#[test]
+fn an_agents_proposal_the_author_applied_is_the_authors_to_take_back() {
+    let book = Book::new();
+    let mut asking = book.agent(Powers {
+        content: true,
+        ..Powers::default()
+    });
+    let change = json!({ "changes": [{ "set": book.mira.as_str(), "field": "want", "value": "to sail" }] });
+    let made = storypnt::toolbox::run(&mut asking, "add_proposal", &change)
+        .unwrap()
+        .unwrap();
+    let proposal = made.json["changed"]["proposal_id"].as_str().unwrap().to_string();
+    let mut person = book.agent(Powers::person());
+    storypnt::toolbox::run(&mut person, "apply_proposals", &json!({ "proposals": [proposal] }))
+        .unwrap()
+        .unwrap();
+
+    book.trust().set_direct(&book.key(), true).unwrap();
+    let mut agent = book.agent(Powers {
+        direct: true,
+        content: true,
+        ..Powers::default()
+    });
+    let refused = storypnt::toolbox::run(&mut agent, "revert", &json!({}))
+        .unwrap()
+        .err()
+        .unwrap();
+    assert!(refused.contains("the author's own change"), "{refused}");
 }

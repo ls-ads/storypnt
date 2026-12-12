@@ -61,6 +61,9 @@ pub struct Change {
     /// Seconds since 1970, UTC.
     pub at: i64,
     pub who: String,
+    /// Who decided it: the author for a proposal the author applied,
+    /// whoever asked for it otherwise. (SAFE-002)
+    pub decided: String,
     pub label: String,
     /// On the path from the start to the current change.
     pub applied: bool,
@@ -168,10 +171,23 @@ fn read_change(row: &Row<'_>) -> rusqlite::Result<Change> {
         label: row.get(4)?,
         visited: row.get(5)?,
         applied: state == "applied",
+        decided: row.get(7)?,
     })
 }
 
-const CHANGE_COLUMNS: &str = "seq, parent, at, who, label, visited, state";
+const CHANGE_COLUMNS: &str = "seq, parent, at, who, label, visited, state, decided";
+
+/// One move through the history, as `move` keeps it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Move {
+    pub seq: i64,
+    pub at: i64,
+    pub actor: String,
+    pub message: String,
+    /// The change the story stood at before, and after; 0 for none.
+    pub left: i64,
+    pub reached: i64,
+}
 
 fn read_object(row: &Row<'_>) -> rusqlite::Result<ObjectRow> {
     Ok(ObjectRow {
@@ -541,6 +557,47 @@ impl Store {
         self.set_meta("head", &seq.to_string())
     }
 
+    /// Record a move through the history. (CLI-011)
+    pub fn insert_move(&self, actor: &str, message: &str, left: i64, reached: i64) -> Result<i64, String> {
+        self.first(
+            "INSERT INTO move (at, actor, message, left_at, reached) VALUES (?1, ?2, ?3, ?4, ?5) RETURNING seq",
+            params![now(), actor, message, left, reached],
+            |row| row.get::<_, i64>(0),
+        )?
+        .ok_or_else(|| "the story file did not number the move".to_string())
+    }
+
+    /// Every move through the history, oldest first.
+    pub fn moves(&self) -> Result<Vec<Move>, String> {
+        self.list(
+            "SELECT seq, at, actor, message, left_at, reached FROM move ORDER BY seq",
+            [],
+            |row| {
+                Ok(Move {
+                    seq: row.get(0)?,
+                    at: row.get(1)?,
+                    actor: row.get(2)?,
+                    message: row.get(3)?,
+                    left: row.get(4)?,
+                    reached: row.get(5)?,
+                })
+            },
+        )
+    }
+
+    /// A number every change and every move through the history raises,
+    /// and nothing lowers: an edit made on an earlier one is refused, even
+    /// after a revert has brought the story back to a change it stood at
+    /// before. (AGENT-016, CLI-011)
+    pub fn story_version(&self) -> Result<i64, String> {
+        self.first(
+            "SELECT (SELECT COUNT(*) FROM change) + (SELECT COUNT(*) FROM move)",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .map(Option::unwrap_or_default)
+    }
+
     pub fn change(&self, seq: i64) -> Result<Option<Change>, String> {
         self.first(
             &format!("SELECT {CHANGE_COLUMNS} FROM change WHERE seq = ?1"),
@@ -636,15 +693,21 @@ impl Store {
 
     /// Write a change made on `parent`, with its edits, as applied and as
     /// the one visited last. Gives back its number.
-    pub fn insert_change(&self, parent: i64, who: &str, label: &str, edits: &[Edit]) -> Result<i64, String> {
+    pub fn insert_change(
+        &self,
+        parent: i64,
+        (who, decided): (&str, &str),
+        label: &str,
+        edits: &[Edit],
+    ) -> Result<i64, String> {
         let seq = self.first(
             &format!(
-                "INSERT INTO change (id, parent, at, who, label, state, visited)
+                "INSERT INTO change (id, parent, at, who, label, state, visited, decided)
                  VALUES ({NEW_ID}, ?1, ?2, ?3, ?4, 'applied',
-                         (SELECT COALESCE(MAX(visited), 0) + 1 FROM change))
+                         (SELECT COALESCE(MAX(visited), 0) + 1 FROM change), ?5)
                  RETURNING seq"
             ),
-            params![(parent > 0).then_some(parent), now(), who, label],
+            params![(parent > 0).then_some(parent), now(), who, label, decided],
             |row| row.get::<_, i64>(0),
         )?;
         let seq = seq.ok_or("the story file did not number the change")?;

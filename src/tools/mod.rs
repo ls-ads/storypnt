@@ -61,6 +61,9 @@ pub struct Story {
     /// Why, in the words of whoever makes the next change, kept with it in
     /// the history and in Review. (AGENT-016)
     message: Option<String>,
+    /// Who decides what is done here, where that is not `who`: the author,
+    /// working through the command line under its own name. (SAFE-002)
+    decider: Option<String>,
 }
 
 /// Who made a change, when the author made it. Never a person's or a
@@ -111,10 +114,17 @@ impl Story {
             cache: None,
             branched: None,
             message: None,
+            decider: None,
         }
     }
 
     /// Record changes made from here on as made by `who` (an agent's name).
+    /// Record the changes made from here on as decided by the author,
+    /// whatever name they are made under. (SAFE-002)
+    pub fn decide_as_author(&mut self) {
+        self.decider = Some(AUTHOR.to_string());
+    }
+
     pub fn act_as(&mut self, who: &str) {
         self.who = who.to_string();
     }
@@ -232,6 +242,9 @@ impl Story {
     ) -> Result<T, String> {
         let cached = self.cache.clone();
         let message = self.message.take();
+        // Whoever acts here decides: for a proposal applied, the one who
+        // applied it, whoever asked for it. (SAFE-002)
+        let decided = self.decider.clone().unwrap_or_else(|| self.who.clone());
         let (value, committed, read) = self.store.transaction(|store| {
             let (world, read) = world_under_lock(store, cached)?;
             let mut recorder = Recorder::new(store);
@@ -240,7 +253,7 @@ impl Story {
                 Some(message) => format!("{label} — {message}"),
                 None => label,
             };
-            let committed = recorder.commit(who, &label)?;
+            let committed = recorder.commit((who, &decided), &label)?;
             then(store, committed.as_ref().map(|committed| committed.seq), &mut value)?;
             Ok((value, committed, read))
         })?;
@@ -261,16 +274,43 @@ impl Story {
     /// Take back the current change. `None` when there is nothing to undo.
     /// Works on changes from earlier sessions too.
     pub fn undo(&mut self) -> Result<Option<Receipt>, String> {
-        let undone = self.store.transaction(history::undo);
+        let undone = self.moving(history::undo);
         self.after_moving(undone.as_ref().map(|receipt| receipt.iter().collect()));
         undone
     }
 
     /// Go forward along the branch visited last, if there is anywhere to go.
     pub fn redo(&mut self) -> Result<Option<Receipt>, String> {
-        let redone = self.store.transaction(history::redo);
+        let redone = self.moving(history::redo);
         self.after_moving(redone.as_ref().map(|receipt| receipt.iter().collect()));
         redone
+    }
+
+    /// Move through the history by `step`, and record the move with who
+    /// made it, why, and the change left and reached, in the same
+    /// transaction: a revert is never silent. (CLI-011)
+    fn moving<T>(&mut self, step: impl FnOnce(&Store) -> Result<T, String>) -> Result<T, String> {
+        let actor = self.who.clone();
+        let message = self.message.take().unwrap_or_default();
+        self.store.transaction(|store| {
+            let left = store.head()?;
+            let moved = step(store)?;
+            let reached = store.head()?;
+            if reached != left {
+                store.insert_move(&actor, &message, left, reached)?;
+            }
+            Ok(moved)
+        })
+    }
+
+    /// Every move through the history, oldest first. (CLI-011)
+    pub fn moves(&self) -> Result<Vec<crate::store::Move>, String> {
+        self.store.moves()
+    }
+
+    /// The number every change and move raises. (AGENT-016)
+    pub fn story_version(&self) -> Result<i64, String> {
+        self.store.story_version()
     }
 
     /// After a move through the history: what the steps taken touched is
@@ -378,7 +418,7 @@ impl Story {
 
     /// Go to the state just after change `seq`, wherever it is in the tree.
     pub fn go_to_change(&mut self, seq: i64) -> Result<Vec<Receipt>, String> {
-        let steps = self.store.transaction(|store| history::goto(store, seq));
+        let steps = self.moving(|store| history::goto(store, seq));
         self.after_moving(steps.as_ref().map(|steps| steps.iter().collect()));
         steps
     }

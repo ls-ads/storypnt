@@ -72,7 +72,7 @@ Usage:
   storypnt proposal list STORY [--cursor CURSOR] [--limit N]
   storypnt proposal apply STORY PROPOSALS... [--expect-version N] [--message MESSAGE]
   storypnt proposal reject STORY PROPOSAL
-  storypnt revert STORY [--expect-version N] [--to N]
+  storypnt revert STORY [--expect-version N] [--message MESSAGE] [--to N]
   storypnt task list
   storypnt task show TASK
   storypnt world-from-premise STORY [--model MODEL]

@@ -392,6 +392,11 @@ impl Agent {
         let key = StoryKey::of(&story, path)?;
         let name = agent_name("");
         story.act_as(&name);
+        // The person is the author, whatever the command line is called:
+        // what they decide no agent may take back. (SAFE-002)
+        if powers.person {
+            story.decide_as_author();
+        }
         let file_title = path.file_stem().map_or_else(
             || path.display().to_string(),
             |stem| stem.to_string_lossy().into_owned(),
@@ -559,7 +564,7 @@ impl Agent {
     /// The story's version: the change it stands at, which every change,
     /// the author's or an agent's, moves. (AGENT-016)
     pub fn story_version(&self) -> Result<i64, String> {
-        self.story.head()
+        self.story.story_version()
     }
 
     // ---- deciding ----
@@ -586,7 +591,7 @@ impl Agent {
     /// agent needs the direct power for it, and may undo only what agents
     /// did: undoing what the author did is for the author. Gives back how many
     /// changes were taken back. (CLI-011; convention 2.3)
-    pub fn revert(&mut self, to: Option<i64>) -> Result<usize, String> {
+    pub fn revert(&mut self, to: Option<i64>) -> Result<(usize, Option<crate::store::Move>), String> {
         self.may_decide("revert")?;
         let target = match to {
             Some(number) => self
@@ -606,10 +611,12 @@ impl Agent {
             .changes_after(target)?
             .ok_or("that state is not behind the story as it stands")?;
         if changes.is_empty() {
-            return Ok(0);
+            return Ok((0, None));
         }
         if !self.powers.person
-            && let Some(own) = changes.iter().find(|change| change.who == crate::tools::AUTHOR)
+            && let Some(own) = changes
+                .iter()
+                .find(|change| change.who == crate::tools::AUTHOR || change.decided == crate::tools::AUTHOR)
         {
             return Err(format!(
                 "that would take back the author's own change \"{}\"; only the author can",
@@ -617,7 +624,8 @@ impl Agent {
             ));
         }
         self.story.go_to_change(target)?;
-        Ok(changes.len())
+        let recorded = self.story.moves()?.pop();
+        Ok((changes.len(), recorded))
     }
 
     /// Apply waiting proposals. An agent never makes a version of a

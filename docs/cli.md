@@ -43,7 +43,7 @@ storypnt save-prose STORY SCENE TEXT [--expect-version N] [--message MESSAGE]
 storypnt proposal list STORY [--cursor CURSOR] [--limit N]
 storypnt proposal apply STORY PROPOSALS... [--expect-version N] [--message MESSAGE]
 storypnt proposal reject STORY PROPOSAL
-storypnt revert STORY [--expect-version N] [--to N]
+storypnt revert STORY [--expect-version N] [--message MESSAGE] [--to N]
 storypnt task list
 storypnt task show TASK
 storypnt world-from-premise STORY [--model MODEL]
@@ -428,7 +428,7 @@ for `_`.
 | `storypnt proposal list` STORY | The proposals waiting in Review, with who asked and each change. |
 | `storypnt proposal apply` STORY PROPOSALS... | Apply waiting proposals, all from one proposer, as one change. |
 | `storypnt proposal reject` STORY PROPOSAL | Turn a waiting proposal down. |
-| `storypnt revert` STORY | Take back the last change, as `u` does; `--to` N takes back every change after numbered state N. Redo brings them back. |
+| `storypnt revert` STORY | Take back the last change, as `u` does; `--to` N takes back every change after numbered state N. Each revert is recorded in the history, with `--message` saying why, and can itself be taken back: redo brings the changes back. |
 | `storypnt task list` | The tasks a model does for a story. |
 | `storypnt task show` TASK | A task's instructions and the JSON Schema of its answer. |
 | `storypnt world-from-premise` STORY `--model` MODEL | A starting state from the premise, offered in Review. |

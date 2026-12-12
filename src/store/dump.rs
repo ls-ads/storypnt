@@ -731,8 +731,13 @@ fn write_row(out: &mut Writer, table: &str, row: &Row, columns: &[Column]) -> Re
     Ok(())
 }
 
+/// The oldest format whose text loads with only what the seed adds: from
+/// 4 to 5 a built-in field and empty columns came, and from 5 to 6 only
+/// the history, which the text does not hold.
+const OLDEST_TEXT: i32 = 4;
+
 /// The first record says which format the text is in.
-/// Whether the text can be loaded, and if so whether it is of the format
+/// Whether the text can be loaded, and if so whether it is of a format
 /// before this one, which needs only what the seed adds.
 fn check_format(first: &Record) -> Result<bool, String> {
     let format = match first.words.as_slice() {
@@ -741,14 +746,13 @@ fn check_format(first: &Record) -> Result<bool, String> {
     };
     match format {
         Some(format) if format == FORMAT => Ok(false),
-        Some(format) if format == FORMAT - 1 => Ok(true),
+        Some(format) if (OLDEST_TEXT..FORMAT).contains(&format) => Ok(true),
         Some(format) if format > FORMAT => Err(format!(
             "it was written by a newer storypnt (story format {format}; this one reads {FORMAT}). \
              Update storypnt to load it."
         )),
         Some(format) => Err(format!(
-            "it is in story format {format}, and this storypnt reads only formats {} and {FORMAT}",
-            FORMAT - 1
+            "it is in story format {format}, and this storypnt reads formats {OLDEST_TEXT} to {FORMAT}"
         )),
         None => Err("it is not a story written out by storypnt dump: it does not begin with its format".to_string()),
     }

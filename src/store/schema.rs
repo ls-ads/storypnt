@@ -9,7 +9,7 @@
 /// The number stored in the file's `user_version`. It rises whenever what
 /// a story file holds changes, its tables or its built-in kinds, and a file
 /// with a higher number is refused. (FILE-003)
-pub const FORMAT: i32 = 5;
+pub const FORMAT: i32 = 6;
 
 /// Stored in the file's `application_id`, so a story can be told from any
 /// other SQLite database: the four letters `spnt`.
@@ -148,10 +148,24 @@ CREATE TABLE change (
     who       TEXT NOT NULL,
     label     TEXT NOT NULL,
     state     TEXT NOT NULL CHECK (state IN ('applied', 'undone')),
-    visited   INTEGER NOT NULL
+    visited   INTEGER NOT NULL,
+    decided   TEXT NOT NULL DEFAULT ''
 ) STRICT;
 
 CREATE INDEX change_by_parent ON change(parent);
+
+-- Each move through the history: an undo, a redo, a revert, a step to
+-- another branch. Who moved it and why, and the change the story stood
+-- at before and after (0 for the story as it was made). A move changes
+-- no row of `change`, so without this a revert would leave no trace.
+CREATE TABLE move (
+    seq       INTEGER PRIMARY KEY,
+    at        INTEGER NOT NULL,
+    actor     TEXT NOT NULL,
+    message   TEXT NOT NULL,
+    left_at   INTEGER NOT NULL,
+    reached   INTEGER NOT NULL
+) STRICT;
 
 -- The edits one change is made of, in the order they were made.
 --   add, delete:  an object shown or hidden (add: field and after hold its name).
