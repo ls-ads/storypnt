@@ -571,3 +571,57 @@ fn content_granted_and_allowed_starts_and_reads() {
     let (read, _) = given(&mut agent, "show", &json!({ "object": book.mira.as_str() }));
     assert!(read.contains(MARK));
 }
+
+/// Reverting takes the direct power over MCP, and takes back an agent's
+/// changes but never the author's own; the person reverts anything.
+/// (CLI-011; convention 2.3)
+#[test]
+fn reverting_takes_the_direct_power_and_never_the_authors_own_change() {
+    let book = Book::new();
+    let mut without = book.agent(Powers::default());
+    let refused = storypnt::toolbox::run(&mut without, "revert", &json!({}))
+        .unwrap()
+        .err()
+        .unwrap();
+    assert!(refused.contains("--allow-direct"), "{refused}");
+
+    book.trust().set_direct(&book.key(), true).unwrap();
+    // With content too, so the refusal's reason, which names the change,
+    // is not withheld.
+    let mut agent = book.agent(Powers {
+        direct: true,
+        content: true,
+        ..Powers::default()
+    });
+    let change = json!({ "changes": [{ "set": book.mira.as_str(), "field": "want", "value": "to sail" }] });
+    let made = storypnt::toolbox::run(&mut agent, "add_proposal", &change)
+        .unwrap()
+        .unwrap();
+    assert_eq!(made.json["changed"]["applied"], true, "{}", made.json);
+    let before = made.json["story_version"].as_i64().unwrap();
+
+    let reverted = storypnt::toolbox::run(&mut agent, "revert", &json!({}))
+        .unwrap()
+        .unwrap();
+    assert_eq!(reverted.json["changed"]["reverted"], 1, "{}", reverted.json);
+    assert!(reverted.json["story_version"].as_i64().unwrap() < before);
+
+    // What is left on top is the author's: the agent may not take it back.
+    let refused = storypnt::toolbox::run(&mut agent, "revert", &json!({}))
+        .unwrap()
+        .err()
+        .unwrap();
+    assert!(refused.contains("the author's own change"), "{refused}");
+    let refused = storypnt::toolbox::run(&mut agent, "revert", &json!({ "to": 99 }))
+        .unwrap()
+        .err()
+        .unwrap();
+    assert!(refused.contains("there is no state 99"), "{refused}");
+
+    // The person may.
+    let mut person = book.agent(Powers::person());
+    let reverted = storypnt::toolbox::run(&mut person, "revert", &json!({}))
+        .unwrap()
+        .unwrap();
+    assert_eq!(reverted.json["changed"]["reverted"], 1, "{}", reverted.json);
+}

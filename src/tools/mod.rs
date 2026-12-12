@@ -295,6 +295,37 @@ impl Story {
         Ok(history::redo_path(&self.store, self.store.head()?)?.len())
     }
 
+    /// The changes the story stands on after change `seq`, newest first;
+    /// `None` when `seq` is not behind the story on its line of changes.
+    pub fn changes_after(&self, seq: i64) -> Result<Option<Vec<crate::store::Change>>, String> {
+        let parents: HashMap<i64, i64> = self
+            .store
+            .tree()?
+            .into_iter()
+            .map(|(seq, parent, _)| (seq, parent))
+            .collect();
+        let mut at = self.store.head()?;
+        let mut line = Vec::new();
+        while at != seq {
+            if at == 0 {
+                return Ok(None);
+            }
+            line.push(self.store.change(at)?.ok_or("a change in the history is missing")?);
+            at = parents.get(&at).copied().unwrap_or(0);
+        }
+        Ok(Some(line))
+    }
+
+    /// The change that was current when numbered state `number` was made.
+    pub fn state_head(&self, number: i64) -> Result<Option<i64>, String> {
+        Ok(self
+            .store
+            .state_versions()?
+            .into_iter()
+            .find(|row| row.number == number)
+            .map(|row| row.head))
+    }
+
     /// One change in the history, by its number: who made it, what it
     /// was, and whether the story stands after it.
     pub fn history_change(&self, seq: i64) -> Result<Option<crate::store::Change>, String> {

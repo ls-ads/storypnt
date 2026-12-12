@@ -114,6 +114,8 @@ An agent cannot pass for you: its name always starts with `mcp:`.
 | `check` | What the checks find, then, apart, what a model found reading a scene in a run. `scene` for one scene. It changes nothing. |
 | `add_proposal` | Asks for changes to the story, applied or rejected together. |
 | `save_prose` | Keeps prose for a `scene` as a new version, marked as the agent's. |
+| `list_proposals`, `apply_proposals`, `reject_proposal` | What waits in Review, and deciding on it. Deciding needs `--allow-direct`. |
+| `revert` | Takes back the newest change; given `to`, every change after that numbered state. Needs `--allow-direct`, and never takes back a change of yours. |
 
 Wherever a tool takes a scene, the event it tells will do as well. An
 object is named by its name or its id.

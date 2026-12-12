@@ -448,6 +448,9 @@ This project follows [Semantic Versioning](https://semver.org/).
   `--offset` (`offset`) to start a read at a paragraph, or a chapter's
   scene. A task in caller mode is refused for a scene that only one of the
   author's models may take, and that scene is refused in a batch.
+- `storypnt revert STORY [--to STATE]`, and the tool `revert`, take back
+  the last change, or every change after a numbered state. An agent needs
+  `--allow-direct`, and never takes back a change of the author's.
 - Commands and tools take the family's names: `proposal add` (the tool
   `add_proposal`), `proposal list` (`list_proposals`), `proposal apply`
   (`apply_proposals`), `proposal reject` (`reject_proposal`), `show` (was `read`) and `version list` (`list_versions`, was `versions`).

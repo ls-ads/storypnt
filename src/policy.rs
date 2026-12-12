@@ -580,6 +580,46 @@ impl Agent {
         Err(needs(tool, Power::Direct))
     }
 
+    /// Take back the story's last change, or with `to` every change after
+    /// that numbered state. Redo is the same verb the other way: a revert
+    /// is a move along the history, which the author can take back. Over
+    /// MCP it needs the direct power, and an agent never takes back the
+    /// author's own changes: that is the author's act. Gives back how many
+    /// changes were taken back. (CLI-011; convention 2.3)
+    pub fn revert(&mut self, to: Option<i64>) -> Result<usize, String> {
+        self.may_decide("revert")?;
+        let target = match to {
+            Some(number) => self
+                .story
+                .state_head(number)?
+                .ok_or_else(|| format!("there is no state {number}: the history view lists them"))?,
+            None => {
+                let head = self.story.head()?;
+                if head == 0 {
+                    return Err("there is nothing to revert".to_string());
+                }
+                self.story.history_change(head)?.map_or(0, |change| change.parent)
+            }
+        };
+        let changes = self
+            .story
+            .changes_after(target)?
+            .ok_or("that state is not behind the story as it stands")?;
+        if changes.is_empty() {
+            return Ok(0);
+        }
+        if !self.powers.person
+            && let Some(own) = changes.iter().find(|change| change.who == crate::tools::AUTHOR)
+        {
+            return Err(format!(
+                "that would take back the author's own change \"{}\"; only the author can",
+                own.label
+            ));
+        }
+        self.story.go_to_change(target)?;
+        Ok(changes.len())
+    }
+
     /// Apply waiting proposals. An agent never makes a version of a
     /// scene current this way: which prose stands is the author's to
     /// choose, whatever is granted. (AGENT-014, AGENT-006)

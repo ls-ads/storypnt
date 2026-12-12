@@ -107,7 +107,7 @@ pub fn manifest() -> Vec<Json> {
         }),
         json!({
             "name": "kinds",
-            "description": "The kinds of object the story holds and their fields. Give kind for one kind in full: each field's type, options or scale, and what it means.",
+            "description": "The kinds of object and their fields; kind gives one in full: each field's type, options or scale, and meaning.",
             "inputSchema": { "type": "object", "properties": {
                 "kind": { "type": "string", "description": "A kind's name, such as character." },
             } },
@@ -124,7 +124,7 @@ pub fn manifest() -> Vec<Json> {
         }),
         json!({
             "name": "show",
-            "description": "One object in full: every field and value. An event also shows what it changes and who knows what just after it; a character, their relationships and the facts they know. Give at (an event) for values as they stand just after it.",
+            "description": "One object in full: every field and value; an event with what it changes and who then knows what; a character with relationships and facts known. at (an event) gives values just after it.",
             "inputSchema": { "type": "object", "required": ["object"], "properties": {
                 "object": { "type": "string", "description": "Its name or id." },
                 "at": { "type": "string", "description": "An event's name or id." },
@@ -141,7 +141,7 @@ pub fn manifest() -> Vec<Json> {
         }),
         json!({
             "name": "brief",
-            "description": "What a scene's writer is told, worked out from the story: people and places as they stand then, who knows what, the targets, the content limits, and how the scene before ends.",
+            "description": "What a scene's writer is told: people and places as they then stand, who knows what, targets, content limits, and where the scene before leaves off.",
             "inputSchema": { "type": "object", "required": ["scene"], "properties": {
                 "scene": { "type": "string", "description": "The scene, or the event it tells: name or id." },
             } },
@@ -168,7 +168,7 @@ pub fn manifest() -> Vec<Json> {
         }),
         json!({
             "name": "authorship",
-            "description": "Who wrote the book, or one scene: how much the author wrote, edited or chose, and how much a model or agent wrote, by which, and when.",
+            "description": "Who wrote the book, or one scene: the author's share, written, edited or chosen, and each model's or agent's, and when.",
             "inputSchema": { "type": "object", "properties": {
                 "scene": { "type": "string", "description": "One scene, or the event it tells: name or id." },
             } },
@@ -176,7 +176,7 @@ pub fn manifest() -> Vec<Json> {
         }),
         json!({
             "name": "check",
-            "description": "What plain rules find wrong: in the plan (a setup never paid off, an effect before its cause, an arc that never ends…) and in drafts (a name the story lacks, length, sentence and paragraph length off target, banned phrases, strong language past the scene's level, wrong tense or person, an unnamed point-of-view character, a speaker in none of the scene's events, a repeated phrase). Then, apart, what a model found reading a scene's prose: violence and sexual content against its limits, and contradictions of the records. scene gives one scene.",
+            "description": "What plain rules find wrong: in the plan (a setup never paid off, an effect before its cause, an arc that never ends…) and in drafts (unknown names, lengths off target, banned or repeated phrases, language past the scene's level, wrong tense or person, a speaker not in the scene…). Then, apart, what a model found reading the prose: content against its limits, and contradictions. scene gives one scene.",
             "inputSchema": { "type": "object", "properties": {
                 "scene": { "type": "string", "description": "A scene, or the event it tells: name or id." },
             } },
@@ -184,7 +184,7 @@ pub fn manifest() -> Vec<Json> {
         }),
         json!({
             "name": "add_proposal",
-            "description": "Ask for changes to the story, applied or rejected together. Each change is {add: kind, name}, {set: object, field, value, way?} or {delete: object}. An object is a name, an id, or #N for what change N of this list adds, counting from #1. Values are typed as a person would: a choice by its words, objects by name (comma separated for several), a dial as a number. way is ab or ba, for a field held each way. Unless the author lets agents write directly, nothing changes until the author applies it.",
+            "description": "Ask for changes, applied or rejected together. An object is a name, an id, or #N for what change N here adds (from #1). Values as a person types them: a choice's words, objects by name (commas for several), a dial's number. way is ab or ba for a field held each way. Unless the author lets agents write directly, nothing changes until applied.",
             "inputSchema": { "type": "object", "required": ["changes"], "properties": with(writing.clone(), json!({
                 "changes": { "type": "array", "minItems": 1, "items": { "oneOf": [
                     { "type": "object", "required": ["add"], "additionalProperties": false, "properties": {
@@ -206,7 +206,7 @@ pub fn manifest() -> Vec<Json> {
         }),
         json!({
             "name": "save_prose",
-            "description": "Keep prose for a scene as a new version, marked as yours. It becomes the current version, unless the author's own words are current: then it waits in Review for the author to choose it.",
+            "description": "Keep prose for a scene as a new version, marked as yours. It becomes current unless the author's own words are; then it waits in Review.",
             "inputSchema": { "type": "object", "required": ["scene", "text"], "properties": with(writing.clone(), json!({
                 "scene": { "type": "string", "description": "The scene, or the event it tells: name or id." },
                 "text": { "type": "string", "description": "The whole scene." },
@@ -234,6 +234,15 @@ pub fn manifest() -> Vec<Json> {
                 "proposal": { "type": "string", "description": "A proposal id, from list_proposals." },
             } },
             "annotations": deciding(false),
+        }),
+        json!({
+            "name": "revert",
+            "description": "Take back the last change, or every change after state to. Needs the direct power; never the author's own changes.",
+            "inputSchema": { "type": "object", "properties": {
+                "to": { "type": "integer", "minimum": 1, "description": "A numbered state." },
+                "expect_version": writing["expect_version"].clone(),
+            } },
+            "annotations": json!({ "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false }),
         }),
     ];
     tools.extend(tasks::manifest());
@@ -494,6 +503,7 @@ fn answer(agent: &mut Agent, name: &str, args: &Json) -> Result<Answer, String> 
         "save_prose" => save_prose(agent, args),
         "list_proposals" => list_proposals(agent, args),
         "apply_proposals" => apply_proposals(agent, args),
+        "revert" => revert(agent, args),
         "reject_proposal" => reject_proposal(agent, args),
         "submit_task" => tasks::submit(agent, args),
         task if tasks::is_task(task) => tasks::start(agent, task, args),
@@ -566,6 +576,17 @@ fn list_proposals(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
         &text,
         json!({ "count": waiting.len(), "items": items, "next_cursor": page.next(waiting.len()) }),
     ))
+}
+
+fn revert(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
+    let to = whole(args, "to")?.map(|number| number as i64);
+    let reverted = agent.revert(to)?;
+    let text = match reverted {
+        0 => "The story is at that state already: nothing was taken back.".to_string(),
+        1 => "Took back 1 change. Redo brings it back.".to_string(),
+        n => format!("Took back {n} changes. Redo brings them back."),
+    };
+    Ok(Answer::plain(&text, json!({ "changed": { "reverted": reverted } })))
 }
 
 fn apply_proposals(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
@@ -641,7 +662,7 @@ fn without_content(agent: &mut Agent, name: &str, args: &Json) -> Result<Answer,
     }
     // A refusal for a missing power is worded by storypnt, and quotes
     // nothing of the story.
-    if name == "apply_proposals" || name == "reject_proposal" {
+    if name == "apply_proposals" || name == "reject_proposal" || name == "revert" {
         agent.may_decide(name)?;
     }
     let mut answer = answer(agent, name, &args).map_err(|error| withheld_error(&world, name, &error))?;
@@ -750,7 +771,9 @@ fn passes(key: &str) -> Option<Passes> {
         "kind" | "kinds" | "field" => Passes::Key,
         "count" | "words" | "scenes" | "chapters" | "position" | "number" | "version" | "written" | "drafted"
         | "waiting" | "set" | "current" | "final" | "kept" | "branched" | "stale" | "findings" | "readings"
-        | "impacts" | "versions" | "tokens" | "cost" | "offered" | "paragraphs" | "paragraph" => Passes::Count,
+        | "impacts" | "versions" | "tokens" | "cost" | "offered" | "paragraphs" | "paragraph" | "reverted" => {
+            Passes::Count
+        }
         "writer" | "who" | "status" | "order" | "stale_in" | "unwritten_as" | "check" | "change" | "at"
         | "next_cursor" | "task" => Passes::Code,
         "items" | "changed" | "refused" | "fields" | "shares" | "changes" | "proposals" => Passes::Holds,
