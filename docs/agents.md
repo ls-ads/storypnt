@@ -116,6 +116,10 @@ An agent cannot pass for you: its name always starts with `mcp:`.
 | `save_prose` | Keeps prose for a `scene` as a new version, marked as the agent's. |
 | `list_proposals`, `apply_proposals`, `reject_proposal` | What waits in Review, and deciding on it. Deciding needs `--allow-direct`. |
 | `revert` | Takes back the newest change; given `to`, every change after that numbered state. Needs `--allow-direct`, and never takes back a change you made or a proposal you applied. Each revert is recorded in the history with its `message`, and the answer says what was recorded. |
+| `status` | What `storypnt status` prints: how many scenes, how many written and stale, the words, what waits in Review, and the runs by how they stand. The story's title only with `--allow-content`. |
+| `plan` | What `run` would do, step by step, on which models and at what cost, starting nothing; what `storypnt plan --json` prints. `what` is `book` (the default), `stale`, `premise`, `inconsistencies`, or `chapter`, `part`, `scene` or `compare` with `object`, its id. `model`, `budget`, `budget_tokens`, `new`, `no_extract` and `no_check` are the command's flags. A run that stopped before it finished is carried on unless `new` is set. Titles and reasons only with `--allow-content`. |
+| `run` | Plans as `plan` does and works the run through to its end, giving how it ended and what it spent, as `storypnt run --json` does. Needs `--allow-spend`; the person said yes when granting it, so `run` does not ask again, and it is held to what is left of the connection's budget. |
+| `export` | Writes the book, or one `chapter` or `part` by id, beside the story in a `format` (`markdown` by default), and gives its path, as `storypnt export --json` does. Needs `--allow-direct`. An agent does not choose where it goes, and the bible is not among its formats. |
 
 Wherever a tool takes a scene, the event it tells will do as well. An
 object is named by its name or its id.

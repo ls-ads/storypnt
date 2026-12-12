@@ -1058,3 +1058,116 @@ fn a_caller_gets_the_context_once_and_a_long_one_in_parts() {
     let refused = call(&mut agent, "check_scene", json!({ "model": "local", "limit": 51 })).unwrap_err();
     assert!(refused.contains("limit is at most 50"), "{refused}");
 }
+
+/// What a tool call gave back: its answer, or its refusal in words.
+fn told(reply: &Json) -> Result<Json, String> {
+    let text = reply["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    match reply["result"]["isError"].as_bool() {
+        Some(false) => Ok(serde_json::from_str(&text).unwrap_or_else(|_| panic!("not JSON: {text}"))),
+        _ => Err(text),
+    }
+}
+
+/// `status`, `plan`, `run` and `export` are tools as well as commands, on
+/// the same operation: the tool's answer is what the command's --json
+/// prints, a run held to the connection's budget, and an export written
+/// beside the story with its path given back. (CLI-013)
+#[test]
+fn status_plan_run_and_export_are_tools_giving_what_the_commands_give() {
+    let standin = Standin::start(vec![answer(&["The stair held, for now."], "stop")]);
+    let book = bench(&standin);
+    let path = book.path.to_str().unwrap();
+    let scene = book.stair.as_str().to_string();
+    let asked = json!({ "what": "scene", "object": scene, "model": "local", "no_extract": true, "no_check": true });
+    let replies = over_one_connection_with(
+        &book,
+        &[Power::Content, Power::Spend],
+        &["--allow-content", "--allow-spend", "--budget-tokens", "100000"],
+        &[
+            ("status", json!({})),
+            ("plan", asked.clone()),
+            ("run", asked.clone()),
+            ("status", json!({})),
+            ("export", json!({})),
+            ("plan", json!({ "what": "chapter", "object": scene })),
+        ],
+    );
+    let before = told(&replies[0]).unwrap();
+    assert!(before.get("runs").is_none(), "{before}");
+    // The same as the command's --json, once the run is done, but for the
+    // tool's own text.
+    let mut command: Json =
+        serde_json::from_slice(&storypnt(&book, &["status", path, "--json"]).output().unwrap().stdout).unwrap();
+    for field in ["text", "data_note"] {
+        command.as_object_mut().unwrap().remove(field);
+    }
+    let mut tool = told(&replies[3]).unwrap();
+    for field in ["text", "data_note"] {
+        tool.as_object_mut().unwrap().remove(field);
+    }
+    assert_eq!(tool, command);
+
+    let plan = told(&replies[1]).unwrap();
+    assert_eq!(plan["steps"].as_array().unwrap().len(), 1, "{plan}");
+    assert_eq!(plan["steps"][0]["action"], "draft", "{plan}");
+    assert_eq!(plan["model"], "local", "{plan}");
+
+    let ran = told(&replies[2]).unwrap();
+    assert_eq!(ran["state"], "done", "{ran}");
+    assert!(ran["tokens"].as_u64().unwrap() > 0, "{ran}");
+    let after = told(&replies[3]).unwrap();
+    assert_eq!(after["runs"]["done"], 1, "{after}");
+
+    // Export needs the direct power, which was not granted.
+    let refused = told(&replies[4]).unwrap_err();
+    assert!(refused.contains("export needs --allow-direct"), "{refused}");
+    // An object of the wrong kind is refused by its id alone.
+    let refused = told(&replies[5]).unwrap_err();
+    assert!(refused.contains("is not the id of a chapter"), "{refused}");
+
+    let replies = over_one_connection_with(
+        &book,
+        &[Power::Direct],
+        &["--allow-direct"],
+        &[("export", json!({ "format": "text" }))],
+    );
+    let exported = told(&replies[0]).unwrap();
+    let written = PathBuf::from(exported["path"].as_str().unwrap());
+    assert!(written.is_file(), "{exported}");
+    assert_eq!(written.parent(), book.path.parent(), "{exported}");
+    let text = std::fs::read_to_string(&written).unwrap();
+    assert!(text.contains("The stair held, for now."), "{text}");
+}
+
+/// Without the spend power `run` is refused, naming it; without content
+/// `plan` and `status` give ids and figures, and no title. (SAFE-013)
+#[test]
+fn run_needs_spend_and_plan_without_content_gives_no_titles() {
+    let standin = Standin::start(Vec::new());
+    let book = bench(&standin);
+    let replies = over_one_connection_with(
+        &book,
+        &[],
+        &[],
+        &[
+            ("run", json!({ "model": "local" })),
+            ("plan", json!({ "model": "local" })),
+            ("status", json!({})),
+        ],
+    );
+    let refused = told(&replies[0]).unwrap_err();
+    assert!(refused.contains("run needs --allow-spend"), "{refused}");
+    let plan = told(&replies[1]).unwrap();
+    assert!(plan["steps"].is_array(), "{plan}");
+    assert!(!plan["steps"].as_array().unwrap().is_empty(), "{plan}");
+    for step in plan["steps"].as_array().unwrap() {
+        assert!(step.get("title").is_none() && step.get("why").is_none(), "{step}");
+    }
+    assert!(plan.get("scope").is_none(), "{plan}");
+    let status = told(&replies[2]).unwrap();
+    assert!(status.get("data_note").is_none(), "{status}");
+    assert_eq!(status["scenes"], 2, "{status}");
+}

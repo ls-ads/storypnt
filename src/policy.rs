@@ -29,9 +29,20 @@ use crate::tools::{AUTHOR, Applied, Proposal, Story};
 use crate::world::World;
 
 pub use crate::tools::{
-    Asked, CALLER_PROFILE, Checked, EditLine, Proposed, SavedProse, SceneLine, Standing, Target, VersionRow,
+    Asked, CALLER_PROFILE, Checked, EditLine, Piece, Proposed, SavedProse, SceneLine, Standing, Target, VersionRow,
     asked_from_json, told_to_agents,
 };
+
+/// How a run ended, and what it spent: millionths of a dollar, and
+/// tokens.
+#[derive(Debug, Default)]
+pub struct RunEnded {
+    pub run: i64,
+    pub state: String,
+    pub note: String,
+    pub tokens: u64,
+    pub cost: u64,
+}
 
 /// The longest name an agent's changes carry.
 const LONGEST_NAME: usize = 40;
@@ -754,6 +765,91 @@ impl Agent {
         self.spent.1 += ran.tokens;
         let steps = self.story.run_steps(run)?;
         Ok((ran, steps))
+    }
+
+    /// The story at a glance, in words and as one object; its title only
+    /// with the content power. (CLI-013, SAFE-013)
+    pub fn at_a_glance(&mut self) -> Result<(String, serde_json::Value), String> {
+        let glance = self.story.at_a_glance()?;
+        Ok(glance.told(self.content()))
+    }
+
+    /// The plan for a run as asked, as `storypnt plan` makes it. (CLI-013)
+    pub fn plan_asked(
+        &mut self,
+        asked: &crate::harness::Asked,
+        models: &[crate::config::Configured],
+    ) -> Result<crate::harness::Plan, String> {
+        crate::harness::plan_asked(&mut self.story, &self.path, asked, models)
+    }
+
+    /// What a run covers, named by a word and an id. (CLI-013)
+    pub fn scope_of(&mut self, what: &str, object: Option<&Id>) -> Result<crate::harness::Scope, String> {
+        crate::harness::scope_of(&*self.story.world()?, what, object)
+    }
+
+    /// Start a planned run and work it through to its end, here and now,
+    /// as `storypnt run` does once it has its yes; what it spends counts
+    /// against this connection's budgets. (CLI-013, SAFE-015)
+    pub fn run_plan(
+        &mut self,
+        plan: &crate::harness::Plan,
+        models: &[crate::config::Configured],
+    ) -> Result<RunEnded, String> {
+        let run = crate::harness::start(&mut self.story, plan)?;
+        let mut ended = RunEnded {
+            run,
+            ..RunEnded::default()
+        };
+        crate::harness::work(
+            &self.path,
+            run,
+            models,
+            &crate::provider::Stop::new(),
+            crate::provider::WAIT,
+            &mut |report| {
+                if let crate::harness::Report::Done {
+                    state,
+                    note,
+                    tokens,
+                    cost,
+                } = report
+                {
+                    ended.state = state;
+                    ended.note = note;
+                    ended.tokens = tokens;
+                    ended.cost = cost;
+                }
+            },
+        )?;
+        self.spent.0 += ended.cost;
+        self.spent.1 += ended.tokens;
+        Ok(ended)
+    }
+
+    /// Write the book, or one chapter or part of it, beside the story, as
+    /// `storypnt export` does with no --out: an agent does not choose
+    /// where on the machine it goes. Needs the direct power, as a change
+    /// made at once does. (CLI-013)
+    pub fn export(
+        &mut self,
+        format: crate::export::Format,
+        piece: Option<&crate::tools::Piece>,
+    ) -> Result<(PathBuf, crate::tools::Exported), String> {
+        self.may_decide("export")?;
+        crate::tools::ready_to_write(None, format)?;
+        let title = self.path.file_stem().map_or_else(
+            || self.path.display().to_string(),
+            |stem| stem.to_string_lossy().into_owned(),
+        );
+        let exported = self.story.export_piece(format, &title, Some(&self.path), piece)?;
+        let place = crate::tools::export_place(&self.path, None, &exported);
+        if let Err(error) = crate::tools::write_export(&place, &exported) {
+            // The book was never written, so it is no draft.
+            self.story.take_back_draft(&exported)?;
+            return Err(error);
+        }
+        Ok((place, exported))
     }
 
     /// What is left of the budgets granted, after what this connection's

@@ -5,13 +5,12 @@
 //! Both read only the story file: nothing here calls a model or the
 //! network.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde_json::{Value as Json, json};
 
 use crate::model::Side;
-use crate::tools::{AUTHOR, Asked, Standing, Story, Target};
+use crate::tools::{AUTHOR, Asked, Story, Target};
 
 /// What a person, or a script with `--json`, is told.
 pub struct Told {
@@ -20,58 +19,13 @@ pub struct Told {
 }
 
 /// The story at a glance from local state alone: its scenes, what waits
-/// in Review, and its runs by how they stand.
+/// in Review, and its runs by how they stand. The `status` tool gives the
+/// same. (CLI-013)
 pub fn status(path: &Path) -> Result<Told, String> {
     let mut story = Story::open(path)?;
-    let world = story.world()?;
-    let scenes = story.scene_lines()?;
-    let written = scenes.iter().filter(|line| line.version.is_some()).count();
-    let stale = scenes.iter().filter(|line| !line.stale.is_empty()).count();
-    let words: i64 = scenes
-        .iter()
-        .filter_map(|line| line.version.as_ref())
-        .map(|v| v.words)
-        .sum();
-    let waiting = story
-        .proposals()?
-        .iter()
-        .filter(|proposal| proposal.standing == Standing::Waiting)
-        .count();
-    let mut runs: BTreeMap<String, usize> = BTreeMap::new();
-    for run in story.runs()? {
-        *runs.entry(run.state).or_default() += 1;
-    }
-    let title = world.story().map(|object| world.name(&object.id)).unwrap_or_default();
-    let story_id = world.story().map(|object| object.id.as_str().to_string());
+    let glance = story.at_a_glance()?;
     story.close()?;
-
-    let runs_said = match runs.is_empty() {
-        true => "no runs".to_string(),
-        false => runs
-            .iter()
-            .map(|(state, count)| format!("{count} {state}"))
-            .collect::<Vec<_>>()
-            .join(", "),
-    };
-    let scenes_said = match scenes.len() {
-        1 => "1 scene".to_string(),
-        n => format!("{n} scenes"),
-    };
-    let text = format!(
-        "{title}\n{scenes_said}: {written} written, {stale} stale; {words} words.\n{waiting} waiting in Review.\nRuns: {runs_said}."
-    );
-    let mut json = json!({
-        "story_id": story_id,
-        "scenes": scenes.len(),
-        "written": written,
-        "stale": stale,
-        "words": words,
-        "waiting": waiting,
-    });
-    // Nothing empty is sent. (Convention A3)
-    if !runs.is_empty() {
-        json["runs"] = json!(runs);
-    }
+    let (text, json) = glance.told(true);
     Ok(Told { text, json })
 }
 

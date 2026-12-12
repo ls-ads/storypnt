@@ -11,7 +11,7 @@ use std::io::BufRead;
 
 use crate::cli::{self, Run};
 use crate::config::{self, Configured};
-use crate::harness::{self, Action, Plan, Report, Scope};
+use crate::harness::{self, Plan, Report};
 use crate::provider::{self, Stop, prices};
 use crate::tools::Story;
 
@@ -28,55 +28,13 @@ pub fn plan(request: &Run, out: &mut dyn std::io::Write) -> Result<(), String> {
     let mut story = Story::open(&request.story)?;
     let plan = plan_for(&mut story, request, &models)?;
     match request.json {
-        true => writeln!(out, "{}", plan_json(&plan)).map_err(shown)?,
+        true => writeln!(out, "{}", harness::plan_json(&plan, true)).map_err(shown)?,
         false => show(&plan, &models, out)?,
     }
     if !plan.problems.is_empty() {
         return Err(format!("cannot start: {}", plan.problems.join("; ")));
     }
     story.close()
-}
-
-/// Millionths of a dollar as dollars, for JSON.
-fn dollars(millionths: u64) -> f64 {
-    millionths as f64 / 1_000_000.0
-}
-
-/// The plan as one object, for `--json`: what it covers, its steps, what
-/// it is expected to take and where it stops. (CLI-008)
-fn plan_json(plan: &Plan) -> serde_json::Value {
-    let steps: Vec<serde_json::Value> = plan
-        .steps
-        .iter()
-        .map(|step| {
-            serde_json::json!({
-                "action": step.action.name(),
-                "scene_id": step.target.as_str(),
-                "title": step.title,
-                "model": step.model,
-                "why": step.why,
-                "tokens": step.usage.input + step.usage.output,
-                "cost_usd": step.cost.map(dollars),
-            })
-        })
-        .collect();
-    let left: Vec<serde_json::Value> = plan
-        .passed
-        .iter()
-        .map(|passed| serde_json::json!({ "title": passed.title, "why": passed.why }))
-        .collect();
-    serde_json::json!({
-        "scope": plan.described,
-        "model": plan.model,
-        "resumes_run": plan.resumes,
-        "steps": steps,
-        "left": left,
-        "tokens": plan.tokens(),
-        "cost_usd": plan.cost().map(dollars),
-        "budget_tokens": plan.limit_tokens,
-        "budget_usd": (plan.limit_cost > 0).then(|| dollars(plan.limit_cost)),
-        "problems": plan.problems,
-    })
 }
 
 /// The plan as both commands print it: what it costs, then its steps.
@@ -204,7 +162,7 @@ pub fn run(
                         "state": state,
                         "note": note,
                         "tokens": tokens,
-                        "cost_usd": dollars(cost),
+                        "cost_usd": harness::dollars(cost),
                     });
                     ended = Some((state, note));
                     outcome = Some(format!(
@@ -238,60 +196,18 @@ pub fn run(
     }
 }
 
-/// The plan for what `run` or `plan` was asked: the run that stopped before it
-/// finished, carried on, unless a new one is asked for.
+/// The plan for what `run` or `plan` was asked, as the `run` and `plan`
+/// tools plan theirs. (CLI-013)
 fn plan_for(story: &mut Story, request: &Run, models: &[Configured]) -> Result<Plan, String> {
-    let mut plan = match harness::unfinished_run(story)? {
-        Some(run) if !request.new => {
-            if harness::held_elsewhere(&request.story, run.seq) {
-                return Err(format!(
-                    "run {} is at work in another storypnt: storypnt run carries it on once that one stops, or --new starts another",
-                    run.seq
-                ));
-            }
-            if !request.what.is_empty() || request.model.is_some() || request.no_extract || request.no_check {
-                let world = story.world()?;
-                let scope =
-                    Scope::from_key(&run.scope).map_or_else(|| run.scope.clone(), |scope| scope.described(&world));
-                return Err(format!(
-                    "run {} ({scope}) has not finished: storypnt run {} carries it on, or --new starts another",
-                    run.seq,
-                    cli::shell_word(&request.story)
-                ));
-            }
-            harness::plan_resume(story, &run, models)?
-        }
-        _ => {
-            let world = story.world()?;
-            let scope = harness::scope_named(&world, &request.what)?;
-            let mut plan = match scope {
-                Scope::Compare(scene) => harness::plan_compare(story, scene, models, &request.models)?,
-                _ if request.models.iter().any(|model| Some(model) != request.models.first()) => {
-                    return Err("only a comparison takes more than one --model: run STORY compare SCENE".to_string());
-                }
-                scope => harness::plan(story, scope, models, request.model.as_deref())?,
-            };
-            if request.no_extract {
-                plan.leave_out(story, models, Action::Extract)?;
-            }
-            if request.no_check {
-                plan.leave_out(story, models, Action::Check)?;
-            }
-            plan
-        }
+    let asked = harness::Asked {
+        what: request.what.clone(),
+        scope: None,
+        models: request.models.clone(),
+        budget: request.budget.clone(),
+        budget_tokens: request.budget_tokens.clone(),
+        new: request.new,
+        no_extract: request.no_extract,
+        no_check: request.no_check,
     };
-    if let Some(budget) = &request.budget {
-        plan.limit_cost = prices::read_dollars(budget)
-            .filter(|budget| *budget > 0)
-            .ok_or_else(|| format!("--budget takes dollars, such as 5 or 2.50, not {budget}"))?;
-    }
-    if let Some(budget) = &request.budget_tokens {
-        let digits: String = budget.chars().filter(|c| !matches!(c, ',' | '_')).collect();
-        plan.limit_tokens = digits
-            .parse()
-            .ok()
-            .filter(|budget| *budget > 0)
-            .ok_or_else(|| format!("--budget-tokens takes a number of tokens, not {budget}"))?;
-    }
-    Ok(plan)
+    harness::plan_asked(story, &request.story, &asked, models)
 }

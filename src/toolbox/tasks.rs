@@ -21,26 +21,25 @@ pub fn manifest() -> Vec<Json> {
         json!({ "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false });
     let working =
         json!({ "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true });
-    let scene = json!({ "type": "string", "description": "The scene, or the event it tells: name or id." });
-    let scene_or_batch =
-        json!({ "type": "string", "description": "Scene or event; left out, a batch of the book's scenes." });
+    let scene = json!({ "type": "string" });
+    let scene_or_batch = json!({ "type": "string" });
     let pending = json!({ "type": "boolean", "description": "Only scenes needing it." });
-    let limit = json!({ "type": "integer", "minimum": 1, "description": "Page size; 10 if left out." });
+    let limit = json!({ "type": "integer", "minimum": 1, "description": "Default 10." });
     let part = json!({ "type": "integer", "minimum": 1 });
     let cursor = json!({ "type": "string" });
-    let model = json!({ "type": "string", "description": "An author's model (spend power), or caller: yours, via submit_task (content power)." });
+    let model = json!({ "type": "string" });
     let mut tools = vec![
         json!({
             "name": "list_tasks",
-            "description": "The tasks a model does for a story, each with what it is for. show_task gives one's prompt and the shape of its answer.",
+            "description": "The tasks a model does for a story, each with what it is for.",
             "inputSchema": { "type": "object", "properties": {} },
             "annotations": reading,
         }),
         json!({
             "name": "show_task",
-            "description": "One task's instructions, the part of its prompt that is the same for every story, and the JSON Schema its answer must meet.",
+            "description": "One task's instructions, its prompt's fixed part, and the JSON Schema its answer must meet.",
             "inputSchema": { "type": "object", "required": ["task"], "properties": {
-                "task": { "type": "string", "description": "A task's name, from list_tasks." },
+                "task": { "type": "string" },
             } },
             "annotations": reading,
         }),
@@ -56,24 +55,21 @@ pub fn manifest() -> Vec<Json> {
         }
         tools.push(json!({
             "name": task.name(),
-            "description": format!(
-                "{} See model.",
-                task.about()
-            ),
+            "description": task.about(),
             "inputSchema": { "type": "object", "required": needed, "properties": properties },
             "annotations": working,
         }));
     }
     tools.push(json!({
         "name": "submit_task",
-        "description": "Give back what your model made for a prepared task. Kept only if the story still holds its revision and it has the task's shape; else prepare again. Prose never replaces the author's own; changes wait in Review. Needs the content power.",
+        "description": "Give back what your model made for a prepared task, kept only if the story still holds its revision; needs the content power.",
         "inputSchema": { "type": "object", "required": ["task", "revision", "model", "result"], "properties": {
             "scene": scene,
-            "task": { "type": "string", "description": "The task prepared." },
+            "task": { "type": "string" },
             "revision": { "type": "string", "description": "As the prepared task gave it." },
-            "model": { "type": "string", "description": "The model that made the result, as you know it." },
-            "result": { "type": "object", "description": "The answer, in the task's output_schema." },
-            "message": { "type": "string", "description": "Why, kept with the change." },
+            "model": { "type": "string", "description": "The model that made it." },
+            "result": { "type": "object", "description": "In the task's output_schema." },
+            "message": { "type": "string" },
         } },
         "annotations": json!({ "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false }),
     }));
@@ -466,7 +462,7 @@ fn not_routed(agent: &mut Agent, scene: &Id) -> Result<(), String> {
 /// person sees it whole; an agent is not told the machine's set-up (a
 /// key's variable, a path, an endpoint), only where the author can see
 /// it. (SAFE-017, convention 5.2)
-fn set_up(agent: &Agent, why: String) -> String {
+pub(super) fn set_up(agent: &Agent, why: String) -> String {
     match agent.powers().person {
         true => why,
         false => SET_UP.to_string(),
@@ -489,7 +485,7 @@ fn step_note(agent: &Agent, state: &str, note: &str) -> String {
 
 /// Refused without the spend power, unless the person is at the command
 /// line.
-fn on_a_profile_gate(agent: &Agent, name: &str) -> Result<(), String> {
+pub(super) fn on_a_profile_gate(agent: &Agent, name: &str) -> Result<(), String> {
     let powers = agent.powers();
     if !powers.person && !powers.has(crate::policy::Power::Spend) {
         return Err(crate::policy::needs(name, crate::policy::Power::Spend));
@@ -506,7 +502,7 @@ fn on_a_profile_gate(agent: &Agent, name: &str) -> Result<(), String> {
 /// A planned run held to what is left of the connection's budgets: refused
 /// when it is estimated at more, and stopped at what is left whatever it
 /// was estimated at. What one run spends is gone for the next. (SAFE-015)
-fn held_to_budget(name: &str, plan: &mut crate::harness::Plan, agent: &Agent) -> Result<(), String> {
+pub(super) fn held_to_budget(name: &str, plan: &mut crate::harness::Plan, agent: &Agent) -> Result<(), String> {
     use crate::provider::prices::money;
     if agent.powers().person {
         return Ok(());

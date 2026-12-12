@@ -49,6 +49,12 @@ const NAMED: [(&str, &str); 10] = [
     ("check_scene", "scene check"),
 ];
 
+/// Tools whose command was there first, read by hand because it takes
+/// more than the tool does: a scene by name, a person's yes, `--out`, the
+/// bible. Each runs the same operation and its `--json` gives the tool's
+/// answer; tests/cli.rs holds the two together. (CLI-013)
+pub const BY_HAND: [&str; 4] = ["status", "plan", "run", "export"];
+
 /// Tools that read no story: what they say is storypnt's own.
 const STORYLESS: [&str; 2] = ["list_tasks", "show_task"];
 
@@ -90,7 +96,7 @@ pub fn renamed(old: &str) -> Option<&'static str> {
 
 /// The tool a command names, if it names one.
 fn tool_of(command: &str) -> Option<Json> {
-    if command.contains('_') {
+    if command.contains('_') || BY_HAND.contains(&command) {
         return None;
     }
     let named = NAMED.iter().find(|(_, named)| *named == command);
@@ -114,7 +120,9 @@ pub fn is_tool(command: &str) -> bool {
 pub fn commands() -> Vec<String> {
     toolbox::manifest()
         .iter()
-        .filter_map(|tool| tool["name"].as_str().map(command_of))
+        .filter_map(|tool| tool["name"].as_str())
+        .filter(|name| !BY_HAND.contains(name))
+        .map(command_of)
         .collect()
 }
 
@@ -483,6 +491,9 @@ mod tests {
     fn every_tool_has_a_command_with_a_usage_line_and_help() {
         for tool in toolbox::manifest() {
             let command = command_of(tool["name"].as_str().unwrap());
+            if BY_HAND.contains(&command.as_str()) {
+                continue;
+            }
             assert!(is_tool(&command), "{command}");
             let line = usage_line(&command).unwrap();
             let story = match storyless(&tool) {
@@ -493,5 +504,33 @@ mod tests {
             assert!(help(&command).unwrap().contains(&line));
         }
         assert_eq!(usage_line("show").unwrap(), "storypnt show STORY OBJECT [--at AT]");
+    }
+
+    /// A command read by hand takes every argument its tool does: as a
+    /// flag of the same name, or, for what a run covers, the words after
+    /// the story. (CLI-013)
+    #[test]
+    fn a_command_read_by_hand_takes_what_its_tool_takes() {
+        let usage = crate::cli::USAGE;
+        for name in BY_HAND {
+            let tool = toolbox::manifest()
+                .into_iter()
+                .find(|tool| tool["name"] == name)
+                .unwrap_or_else(|| panic!("{name} is no tool"));
+            let line = usage
+                .split("\n  storypnt ")
+                .find(|entry| entry.starts_with(&format!("{name} STORY")))
+                .unwrap_or_else(|| panic!("{name} has no usage"));
+            let (_, properties) = arguments(&tool);
+            for argument in properties.keys() {
+                if matches!(argument.as_str(), "what" | "object") {
+                    assert!(line.contains("[WHAT]"), "{name}: {line}");
+                    continue;
+                }
+                let flag = format!("--{}", argument.replace('_', "-"));
+                assert!(line.contains(&flag), "{name} takes no {flag}: {line}");
+            }
+            assert!(!is_tool(name));
+        }
     }
 }

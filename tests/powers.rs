@@ -177,6 +177,12 @@ fn calls(book: &Book) -> Vec<(&'static str, Json, bool)> {
         ),
         ("save_prose", json!({ "scene": mira, "text": "Not a scene." }), false),
         ("list_proposals", json!({}), true),
+        ("status", json!({}), true),
+        // No model is set up here, so a plan cannot be made: tests/tasks.rs
+        // plans with one, without content too.
+        ("plan", json!({ "what": "scene", "object": scene }), false),
+        ("plan", json!({ "what": "chapter", "object": mira }), false),
+        ("export", json!({}), false),
         ("apply_proposals", json!({ "proposals": ["nothing-here"] }), false),
         ("reject_proposal", json!({ "proposal": "nothing-here" }), false),
     ]

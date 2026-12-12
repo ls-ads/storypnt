@@ -673,6 +673,47 @@ pub fn scope_named(world: &World, words: &[String]) -> Result<Scope, String> {
     }
 }
 
+/// What a run covers, as the `run` and `plan` tools name it: a word, and
+/// for a chapter, part or scene its id, never its name, so that what is
+/// refused says nothing of the story's words. (CLI-013, SAFE-013)
+pub fn scope_of(world: &World, what: &str, object: Option<&Id>) -> Result<Scope, String> {
+    let fits = |kind: &str| -> Result<Id, String> {
+        let id = object.ok_or_else(|| format!("{what} takes object, the {kind}'s id"))?;
+        let is = match kind {
+            "scene" => world.is_kind(id, "scene") || world.is_kind(id, "event"),
+            kind => world.is_kind(id, kind),
+        };
+        match is {
+            true => Ok(id.clone()),
+            false => Err(format!("{} is not the id of a {kind}", id.as_str())),
+        }
+    };
+    let scope = match what {
+        "book" => Scope::Book,
+        "stale" => Scope::Stale,
+        "premise" => Scope::Premise,
+        "inconsistencies" => Scope::Inconsistencies,
+        "chapter" => Scope::Chapter(fits("chapter")?),
+        "part" => Scope::Part(fits("part")?),
+        "scene" => Scope::Scene(fits("scene")?),
+        "compare" => Scope::Compare(fits("scene")?),
+        _ => {
+            return Err(format!(
+                "what is book, stale, premise, inconsistencies, chapter, part, scene or compare, not {what}"
+            ));
+        }
+    };
+    if object.is_some()
+        && matches!(
+            scope,
+            Scope::Book | Scope::Stale | Scope::Premise | Scope::Inconsistencies
+        )
+    {
+        return Err(format!("{what} takes no object"));
+    }
+    Ok(scope)
+}
+
 /// Whether a step in this state is still to be done.
 pub fn unfinished(state: &str) -> bool {
     matches!(state, "waiting" | "failed" | "stopped")

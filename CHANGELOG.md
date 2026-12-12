@@ -7,6 +7,10 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `status`, `plan`, `run` and `export` are MCP tools, giving what the
+  commands give with `--json`. `run` needs `--allow-spend` and is held to
+  the connection's budget; `export` needs `--allow-direct` and writes
+  beside the story. docs/cli.md says why the other commands have no tool.
 - The project's first files: `storypnt --help` and `storypnt --version`,
   their tests, and CI on Linux, macOS and Windows.
 - `storypnt new STORY` makes a story file and `storypnt STORY` opens it.

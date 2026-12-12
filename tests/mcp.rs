@@ -295,18 +295,33 @@ fn an_agent_is_never_shown_the_authors_contact_details() {
 
 #[test]
 fn the_load_at_connection_is_small() {
-    let mut fixture = Fixture::new();
-    let mut loaded = 0;
-    for (method, params) in [
-        ("initialize", json!({ "protocolVersion": "2025-11-25" })),
-        ("tools/list", json!({})),
-        ("prompts/list", json!({})),
-    ] {
-        loaded += fixture.send(method, params)["result"].to_string().chars().count();
+    // As the person, and as an agent holding every power, whose
+    // instructions name each one granted: the larger of the two loads.
+    let all = Powers {
+        content: true,
+        direct: true,
+        spend: Some(1_000_000),
+        spend_tokens: Some(20_000),
+        ..Powers::default()
+    };
+    for fixture in [Fixture::new(), Fixture::new().served_to_agent(all)] {
+        let mut fixture = fixture;
+        let mut loaded = 0;
+        for (method, params) in [
+            ("initialize", json!({ "protocolVersion": "2025-11-25" })),
+            ("tools/list", json!({})),
+            ("prompts/list", json!({})),
+        ] {
+            loaded += fixture.send(method, params)["result"].to_string().chars().count();
+        }
+        // About three characters to a token for this text; the measured
+        // figure is held to AGENT-009's bound, not only printed.
+        let tokens = loaded / 3;
+        eprintln!("at connection: {loaded} characters, about {tokens} tokens");
+        assert!(tokens < 6_000, "{tokens} tokens at connection");
+        // And it is a real measure: every tool was listed.
+        assert!(tokens > 4_000, "{tokens} tokens: the tools were not all listed");
     }
-    let tokens = loaded / 3;
-    assert!(tokens < 6_000, "{tokens} tokens at connection");
-    eprintln!("at connection: {loaded} characters, under {tokens} tokens");
 }
 
 #[test]
@@ -834,7 +849,7 @@ fn hostile_calls_fail_or_wait_for_the_author() {
         "trim_history",
         "delete",
         "write_file",
-        "run",
+        "run_shell",
         "shell",
     ] {
         let reply = fixture.send("tools/call", json!({ "name": tool, "arguments": {} }));

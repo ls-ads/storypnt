@@ -454,6 +454,27 @@ the story still holds what it was made from. Either way the work is kept
 alike: a draft as a version that never replaces yours, changes in Review,
 a reading beside the checks' findings.
 
+`status`, `plan`, `run` and `export` are tools as well, and their
+commands are the ones above, with the flags each has always had: the
+tool takes what the command does, a scene, chapter or part by id rather
+than by name, and gives what the command's `--json` prints. An agent's
+`run` does not ask for a yes, which the person gave in granting
+`--allow-spend`, and an agent's `export` is written beside the story.
+
+These commands are for the person and have no tool:
+
+| Command | Why it has no tool |
+|---|---|
+| `new`, `load` | They make a story file. An agent is served one story, which exists already. |
+| `import` | It reads a file the person chooses from their disk. An agent asks for changes with `add_proposal`. |
+| `dump` | It writes the whole story to a file of the person's choosing; the tools read it a piece at a time. |
+| `settings` | The story's settings are the story object's fields: `show` reads them and `add_proposal` asks to change them. |
+| `send` | It speaks to the person's own terminal view. |
+| `config` | The person's models, keys and allowances. Only the person sets what an agent may do. |
+| `install` | It changes the person's machine: their editor, shell or agent's settings. |
+| `view`, `lsp`, `mcp` | They are the faces themselves. |
+| `tools`, `--version` | `tools/list` and the server's own name and version say the same over MCP. |
+
 With `--json`, anywhere on the line, a command prints the answer exactly
 as an agent is sent it: one JSON object on one line, and nothing else.
 Without it, the answer is words for people, with no colour.

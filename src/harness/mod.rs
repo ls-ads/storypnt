@@ -28,6 +28,7 @@
 //! - `work`: the worker.
 //! - `words`: a plan in words, as the faces show it.
 
+mod asked;
 mod estimate;
 mod hold;
 mod inconsistencies;
@@ -41,11 +42,12 @@ mod vendors;
 mod words;
 mod work;
 
+pub use asked::{Asked, dollars, plan_asked, plan_json};
 pub use estimate::{CACHE_MIN, SCENE_WORDS};
 pub use hold::held_elsewhere;
 pub use plan::{
-    Action, Passed, Plan, Scope, Step, default_limit, plan, plan_compare, plan_resume, routed, scope_named, unfinished,
-    unfinished_run,
+    Action, Passed, Plan, Scope, Step, default_limit, plan, plan_compare, plan_resume, routed, scope_named, scope_of,
+    unfinished, unfinished_run,
 };
 pub use vendors::{ask_vendors, with_what_vendors_said};
 pub use words::{begun, counted, step_line, summary};
