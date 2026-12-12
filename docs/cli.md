@@ -218,7 +218,7 @@ each scene, with each earlier version it was made from, so that
 `storypnt authorship` says the same of a story loaded from it. It goes
 beside the story, under the story's whole name with
 `.txt` after it, so `tides.storypnt` gives `tides.storypnt.txt`. The
-history, the other versions of the prose, and the numbered state versions
+history, the other versions of the prose, and the numbered states
 and drafts are not written. It writes over no file but one `storypnt dump`
 wrote.
 
@@ -487,8 +487,8 @@ Type a colon in the terminal view, then the command, then Enter.
 | Command | What it does |
 |---|---|
 | `:find` TEXT | Search every name, value and scene. Enter goes there. |
-| `:version` [LABEL] | Number the state the story is in. |
-| `:versions` | List the numbered states, and go back to one. |
+| `:state` [LABEL] | Number the state the story is in. |
+| `:states` | List the numbered states, and go back to one. |
 | `:compare` N [M] | What changed between two numbered states, or since one. |
 | `:compare` vN [vM] | Compare versions of the scene under the cursor in Draft, or one with the current version. |
 | `:compare` dN [dM] | Compare two drafts of the book, or one with the book as it stands. |

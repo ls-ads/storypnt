@@ -3100,21 +3100,21 @@ fn y_copies_what_is_under_the_cursor() {
 #[test]
 fn state_versions_and_drafts_are_made_compared_and_gone_back_to_on_the_colon_line() {
     let mut session = Session::with_two_objects();
-    session.keys(":version the cast\n");
-    assert_eq!(session.status(), "made state 1: :versions lists them");
+    session.keys(":state the cast\n");
+    assert_eq!(session.status(), "made state 1: :states lists them");
     assert!(session.screen()[0].trim_end().ends_with("state 1 · tides"));
-    session.keys(":version\n");
-    assert_eq!(
-        session.status(),
-        "no new state version: nothing changed since the last one"
-    );
+    session.keys(":state\n");
+    assert_eq!(session.status(), "no new state: nothing changed since the last one");
+    // The old words are refused, naming the new. (CLI-014)
+    session.keys(":versions\n");
+    assert_eq!(session.status(), ":versions is now :states");
 
     session.keys("\t4j\ngrey\n");
     assert!(session.screen()[0].trim_end().ends_with("state 1+ · tides"));
     session.keys(":compare 1\n");
     assert!(session.shows("state 1 against now"));
     assert!(session.shows("The Salt Stair · mood: — → grey"));
-    session.keys("\x1b:versions\n");
+    session.keys("\x1b:states\n");
     assert!(session.shows("state 1 · the cast"));
     session.keys("\n");
     assert_eq!(session.status(), "back to state 1: 1 change (u undoes it)");
@@ -3141,7 +3141,7 @@ fn state_versions_and_drafts_are_made_compared_and_gone_back_to_on_the_colon_lin
     assert!(
         session
             .status()
-            .starts_with("not a command: frobnicate · the commands are :find :version")
+            .starts_with("not a command: frobnicate · the commands are :find :state")
     );
     session.keys(":q\n");
     assert!(session.app.quit);
@@ -3809,7 +3809,7 @@ fn many_keys_at_small_sizes_never_fall_over() {
         "\x1b",
         ":content\n",
         "\x1b",
-        ":versions\n",
+        ":states\n",
         "\x1b",
         ":branches\n",
         "\x1b",

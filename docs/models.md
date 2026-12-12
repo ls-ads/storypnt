@@ -403,7 +403,7 @@ leaves out its readings too.
 its own. There is no key for one step's model: to give one scene its own
 model, set the scene's `model` field.
 
-Every run first makes a state version of the story, named `before run 3`
+Every run first numbers the state the story is in, naming it `before run 3`
 for run 3.
 
 ## Limits

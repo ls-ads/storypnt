@@ -266,8 +266,8 @@ A colon opens a line at the bottom for a command. `Enter` runs it, and
 | Command | What it does |
 |---|---|
 | `:find` TEXT | Search every name, every value and the prose of every scene. A list shows what it finds, with the words around each, the first 500 at most. `Enter` goes to the field on its sheet, or into the scene at the match, and then `n` and `N` find it again in the pane. |
-| `:version` [LABEL] | Number the state the story is in, with a label if you give one. If the story is as it was at the last one, nothing is made. |
-| `:versions` | List the numbered states. `Enter` goes back to one, and `u` undoes that. |
+| `:state` [LABEL] | Number the state the story is in, with a label if you give one. If the story is as it was at the last one, nothing is made. |
+| `:states` | List the numbered states. `Enter` goes back to one, and `u` undoes that. |
 | `:compare` N [M] | What changed between state N and state M, or since state N. |
 | `:compare` vN [vM] | In Draft: compare two versions of the scene under the cursor, or version N with the current one. |
 | `:compare` dN [dM] | Compare two drafts of the book, or draft N with the book as it stands: which scenes they hold differently, and what changed in the story between them. |

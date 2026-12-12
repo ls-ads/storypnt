@@ -101,7 +101,7 @@ round them.
   taken out struck through, the words put in underlined. A scene whose
   brief has changed since its prose was written is marked STALE, and
   `:stale` lists them all in the order the book tells them, each with
-  everything that changed. `:version` names the state the story is in and
+  everything that changed. `:state` names the state the story is in and
   `:compare` shows what changed since; `:draft` keeps the whole book as it
   stands, with the state it was made from, and `:compare d1 d2` shows
   which scenes two drafts hold differently and what changed in the story
@@ -197,7 +197,7 @@ round them.
 | `g-` `g+` | Every state the story was in, across branches. |
 | `ma` `'a` | Mark what is under the cursor as `a`, and go back to it from anywhere. |
 | `y` | Copy it. The terminal does the copying, so it works over SSH; in tmux, `set -g set-clipboard on`. |
-| `:` | A command, such as `:version`, `:drafts` or `:content`. |
+| `:` | A command, such as `:state`, `:drafts` or `:content`. |
 | `?` | The keys for the pane you are in. |
 | `Ctrl-c` | Stop the run at work. |
 | `q` | Quit. A run at work is stopped first. |

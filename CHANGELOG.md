@@ -448,6 +448,9 @@ This project follows [Semantic Versioning](https://semver.org/).
   `--offset` (`offset`) to start a read at a paragraph, or a chapter's
   scene. A task in caller mode is refused for a scene that only one of the
   author's models may take, and that scene is refused in a batch.
+- `:state` numbers the state the story is in and `:states` lists the
+  numbered states; `:version` and `:versions` are refused, naming them, as
+  a version is a scene's prose version only.
 - Every answer field holding an id ends `_id` and names what it
   identifies (`scene_id`, `object_id`, `proposal_id` and the rest), list
   rows included; `told_in` on an event is `scene_id`, and a finding's

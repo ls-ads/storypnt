@@ -12,7 +12,7 @@ use crate::tui::text;
 use crate::world::{World, thousands};
 
 /// Every command, for the message that answers one not known.
-const COMMANDS: &str = ":find :version :versions :compare :draft :drafts :branches :kind :define :knows \
+const COMMANDS: &str = ":find :state :states :compare :draft :drafts :branches :kind :define :knows \
                         :content :stale :checks :authorship :files :export :run :talk :direct :world :plot :draft-view :runs :review :help :q :q!";
 
 impl App {
@@ -47,15 +47,19 @@ impl App {
                 }
             }
             "define" => self.define_here(rest),
-            "version" => {
+            // A state is the whole story at a number; a version is one
+            // scene's prose. The old words are refused. (CLI-014)
+            "version" => self.say(":version is now :state"),
+            "versions" => self.say(":versions is now :states"),
+            "state" => {
                 let made = self.story.make_state_version(rest);
                 match self.changed(made) {
-                    Some(Some(number)) => self.say(format!("made state {number}: :versions lists them")),
-                    Some(None) => self.say("no new state version: nothing changed since the last one"),
+                    Some(Some(number)) => self.say(format!("made state {number}: :states lists them")),
+                    Some(None) => self.say("no new state: nothing changed since the last one"),
                     None => {}
                 }
             }
-            "versions" => self.list_state_versions(),
+            "states" => self.list_state_versions(),
             "compare" => self.compare(rest),
             "draft" => {
                 let made = self.story.make_draft(rest);
@@ -173,7 +177,7 @@ impl App {
             Err(error) => return self.message = Some((error, true)),
         };
         if versions.is_empty() {
-            self.say("no state versions yet: :version makes one");
+            self.say("no states yet: :state makes one");
             return;
         }
         let options = versions
@@ -188,7 +192,7 @@ impl App {
                 Pick::new(label, version.number.to_string())
             })
             .collect();
-        let picker = Picker::one("state versions · Enter goes back to one", options);
+        let picker = Picker::one("states · Enter goes back to one", options);
         self.open_picker(picker, Goal::StateVersion);
     }
 

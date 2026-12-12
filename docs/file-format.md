@@ -203,7 +203,7 @@ the book as it stands.
 value and held field as they stood, a row of `state_version`. It is stored
 as what changed since the version before, rows of `state_delta`, so state
 version 5 is rebuilt by applying the differences of versions 1 to 5 in
-order. storypnt makes one for `:version`, before each run, before it keeps
+order. storypnt makes one for `:state`, before each run, before it keeps
 an agent's prose, and for each draft, unless the story is as the newest one
 left it.
 

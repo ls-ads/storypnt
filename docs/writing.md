@@ -132,19 +132,19 @@ versions. `:authorship` counts who wrote the words of each scene: see
 
 The story's state is every object in it and every value, less the book
 itself: the scenes that hold prose belong to the book, which drafts keep.
-`:version` numbers the state the story is in now, with a label if
-you give one, as `:version before the rewrite`. storypnt says "made state
-3: :versions lists them". The top line names the newest state, with a `+`
+`:state` numbers the state the story is in now, with a label if
+you give one, as `:state before the rewrite`. storypnt says "made state
+3: :states lists them". The top line names the newest state, with a `+`
 once the story has changed since, as `state 3+`.
 
-- `:versions` lists them. `Enter` goes back to one, as one new change: "back
+- `:states` lists them. `Enter` goes back to one, as one new change: "back
   to state 2: 14 changes (u undoes it)". The states after it stay. Going
   back leaves the book alone: the scenes that hold prose, and which version
   of each is current.
 - `:compare 2` shows what differs between state 2 and now, and
   `:compare 2 3` between two states, a line for each value that changed.
 
-A state version is also made before every run of a model, and before a
+A numbered state is also made before every run of a model, and before a
 draft when the story has changed since the newest one.
 
 ## Drafts of the book
@@ -153,7 +153,7 @@ A draft keeps the whole book as it stands: the current version of every
 scene, and the state the story was in.
 
 - `:draft` makes one, with a label if you give one: "made draft 2: :drafts
-  lists them". If the story has changed since the newest state version, one
+  lists them". If the story has changed since the newest numbered state, one
   is made first, so every draft names both, as `draft 2 · state 5`.
 - `:drafts` lists them, with their words. `Enter` goes back to one: each
   scene's version in that draft is current again, as one change, and a

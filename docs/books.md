@@ -74,7 +74,7 @@ state; otherwise a draft is made for the export, labelled "exported as
 EPUB" or the like. Exporting twice with no change between makes one draft.
 storypnt says which: "made draft 3 and wrote it as EPUB to …", or "wrote
 draft 3 as EPUB to …". [writing.md](writing.md) explains drafts and the
-state versions they name.
+numbered states they name.
 
 Each file carries its draft's stamp, as `draft 3 · state 5`: in the
 metadata of a Markdown file, under the title in plain text and HTML, and in
