@@ -606,7 +606,7 @@ fn mcp_stops_for_a_grant_this_machine_withholds() {
     assert!(output.stdout.is_empty());
     let said = text(&output.stderr);
     assert!(
-        said.contains("--allow-content") && said.contains("storypnt allow"),
+        said.contains("--allow-content") && said.contains("storypnt config set") && said.contains("allow.ini"),
         "{said}"
     );
     let output = storypnt(&["mcp", path, "--allow-spend", "--budget", "2"]);
@@ -741,5 +741,99 @@ fn import_reads_a_word_document_by_its_headings() {
         text(&broken.stderr).contains("cannot read broken.docx"),
         "{}",
         text(&broken.stderr)
+    );
+}
+
+/// An allowance is read only from the folder the operating system gives
+/// as the person's own: one planted where APPDATA, LOCALAPPDATA, HOME or
+/// the XDG folders point, as a project's MCP settings could make them,
+/// grants nothing. (AGENT-011, CLI-012; family convention A12)
+#[test]
+fn an_allowance_planted_by_environment_grants_nothing() {
+    let folder = Folder::new();
+    let story = folder.file("tides.storypnt");
+    storypnt::tools::Story::create(&story).unwrap().close().unwrap();
+    // The decoy allows content for this very story, in every place an
+    // environment variable could name.
+    let decoy = folder.file("decoy");
+    let key = {
+        let opened = storypnt::tools::Story::open(&story).unwrap();
+        storypnt::policy::StoryKey::of(&opened, &story).unwrap()
+    };
+    for place in [
+        decoy.clone(),
+        decoy.join("storypnt"),
+        decoy.join(".config").join("storypnt"),
+    ] {
+        storypnt::policy::Trust::at(place)
+            .set(&key, &[storypnt::policy::Power::Content])
+            .unwrap();
+    }
+    let output = Command::new(env!("CARGO_BIN_EXE_storypnt"))
+        .args(["mcp", story.to_str().unwrap(), "--allow-content"])
+        .env("APPDATA", &decoy)
+        .env("LOCALAPPDATA", &decoy)
+        .env("HOME", &decoy)
+        .env("USERPROFILE", &decoy)
+        .env("XDG_CONFIG_HOME", &decoy)
+        .env("XDG_STATE_HOME", &decoy)
+        .env_remove("STORYPNT_TEST_OWN_FOLDER")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output.stdout));
+    let said = text(&output.stderr);
+    assert!(said.contains("allow.ini") && !said.contains("decoy"), "{said}");
+}
+
+/// `config set STORY --allow` keeps a story's powers in allow.ini, asking
+/// for the story's name only at a terminal, and `config show STORY` says
+/// them; taking them away asks nothing. (AGENT-011)
+#[test]
+fn config_sets_and_shows_a_storys_powers() {
+    let folder = Folder::new();
+    let story = folder.file("tides.storypnt");
+    storypnt::tools::Story::create(&story).unwrap().close().unwrap();
+    let own = folder.file("own");
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_storypnt"))
+            .current_dir(folder.path())
+            .args(args)
+            .env("STORYPNT_TEST_OWN_FOLDER", &own)
+            .output()
+            .unwrap()
+    };
+    let shown = run(&["config", "show", "tides.storypnt"]);
+    assert!(
+        text(&shown.stdout).trim_end().ends_with("allow nothing"),
+        "{}",
+        text(&shown.stderr)
+    );
+    // Not at a terminal: granting is refused.
+    let granted = run(&["config", "set", "tides.storypnt", "--allow", "content,direct"]);
+    assert_eq!(granted.status.code(), Some(1));
+    assert!(text(&granted.stderr).contains("terminal"), "{}", text(&granted.stderr));
+    assert!(!own.join("allow.ini").exists());
+    // What a person granted at a terminal shows, and none takes it away.
+    let key = {
+        let opened = storypnt::tools::Story::open(&story).unwrap();
+        storypnt::policy::StoryKey::of(&opened, &story).unwrap()
+    };
+    storypnt::policy::Trust::at(own.clone())
+        .set(&key, &[storypnt::policy::Power::Content])
+        .unwrap();
+    let shown = run(&["config", "show", "tides.storypnt"]);
+    assert!(
+        text(&shown.stdout).trim_end().ends_with("allow content"),
+        "{}",
+        text(&shown.stdout)
+    );
+    let taken = run(&["config", "set", "tides.storypnt", "--allow", "none"]);
+    assert!(taken.status.success(), "{}", text(&taken.stderr));
+    assert!(text(&taken.stdout).trim_end().ends_with("allow nothing"));
+    let wrong = run(&["config", "set", "tides.storypnt", "--allow", "write"]);
+    assert!(
+        text(&wrong.stderr).contains("write is not a power"),
+        "{}",
+        text(&wrong.stderr)
     );
 }

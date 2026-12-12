@@ -69,6 +69,8 @@
 //! - `store` — the story file, a SQLite database. The only module that
 //!   speaks SQL.
 //! - `folders` — where storypnt keeps what is not in a story.
+//! - `os_folder` — the person's own folder as the operating system gives
+//!   it, the only place an agent's allowance is read from.
 //! - `zip`, `dates` — a zip of files stored as they are, for EPUB and
 //!   DOCX, any zip read back, and the calendar date of a moment. Pure.
 //! - `provider` — calling a model, in the four wire formats nearly every
@@ -101,6 +103,7 @@ pub mod manuscript;
 pub mod mcp;
 pub mod model;
 pub mod names;
+pub mod os_folder;
 pub mod plot;
 pub mod policy;
 pub mod prose;

@@ -22,7 +22,6 @@ fn main() -> ExitCode {
         Command::New(path) => new_story(&path),
         Command::Open(path) => open_story(&path),
         Command::Mcp { story, powers } => storypnt::mcp::run(&story, powers),
-        Command::Allow { story, powers } => storypnt::allow_cli::run(&story, powers.as_deref()),
         Command::Tool(call) => return run_tool(&call),
         Command::Tools => {
             print!("{}", tools_list());

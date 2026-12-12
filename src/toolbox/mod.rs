@@ -461,7 +461,8 @@ fn without_content(agent: &mut Agent, name: &str, args: &Json) -> Result<Answer,
     if ONLY_CONTENT.contains(&name) {
         return Err(format!(
             "{name} gives the story's text, which needs the content power: the author grants it by starting \
-             this server with --allow-content, and allowing content for the story with storypnt allow"
+             this server with --allow-content, and allowing content for the story with storypnt config set STORY \
+             --allow content"
         ));
     }
     if name == "list" && optional(args, "query")?.is_some() {

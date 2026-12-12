@@ -21,6 +21,11 @@ Usage:
   storypnt config edit              open providers.ini in $VISUAL or $EDITOR, then check it
   storypnt config remove NAME       remove a model
   storypnt config path              print where providers.ini is
+  storypnt config set STORY --allow POWERS
+                                    the powers agents may hold for a story on this machine:
+                                    content, direct, spend, with commas, or none; granting
+                                    asks you to type the story's name at a terminal
+  storypnt config show STORY        the powers allowed for a story (a name ending .storypnt)
 
 Flags for add (--price-in=4 works as --price-in 4):
   --api API            anthropic, openai, compatible (Chat Completions), gemini,
@@ -58,6 +63,13 @@ pub fn run(args: &[String], input: &mut dyn BufRead, out: &mut dyn Write, asking
         ["-h" | "--help"] => writeln!(out, "{USAGE}").map_err(written),
         ["path"] => writeln!(out, "{}", path.display()).map_err(written),
         ["list" | "ls"] => list(&path, out),
+        // --allow marks the name as a story's, not a model's. (AGENT-011)
+        ["set" | "add", story, "--allow", powers] => allowance(story, Some(powers), input),
+        ["set" | "add", story, flag] if flag.starts_with("--allow=") => {
+            allowance(story, flag.strip_prefix("--allow="), input)
+        }
+        ["set" | "add", _, "--allow"] => Err("--allow takes powers: content, direct, spend, or none".to_string()),
+        ["show", story] if is_story(story) => allowance(story, None, input),
         ["show", name] => {
             let sections = config::parse(&read(&path)?);
             let section = find(&sections, name)?;
@@ -81,6 +93,23 @@ pub fn run(args: &[String], input: &mut dyn BufRead, out: &mut dyn Write, asking
         ["add" | "set", rest @ ..] => add(&path, rest, input, out, asking),
         _ => Err(format!("cannot read that: try storypnt config --help\n\n{USAGE}")),
     }
+}
+
+/// Whether a name given to `config show` is a story's: models are not
+/// named so.
+fn is_story(name: &str) -> bool {
+    Path::new(name)
+        .extension()
+        .is_some_and(|ending| ending.eq_ignore_ascii_case("storypnt"))
+}
+
+/// Show what a story allows, or set it: `none` for nothing.
+fn allowance(story: &str, powers: Option<&str>, input: &mut dyn BufRead) -> Result<(), String> {
+    let powers = match powers {
+        None => None,
+        Some(given) => Some(crate::policy::Power::parse_list(given)?),
+    };
+    crate::allow_cli::run(Path::new(story), powers.as_deref(), input)
 }
 
 fn read(path: &Path) -> Result<String, String> {

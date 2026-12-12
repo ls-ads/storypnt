@@ -349,7 +349,7 @@ fn the_direct_power_needs_the_story_to_allow_it_too() {
     // says both halves.
     let refused = Agent::open_granted(&book.path, book.trust(), direct).err().unwrap();
     assert!(refused.contains("--allow-direct"), "{refused}");
-    assert!(refused.contains("storypnt allow"), "{refused}");
+    assert!(refused.contains("config set"), "{refused}");
     // Allowed here, not granted at launch: the agent's work waits.
     book.trust().set_direct(&book.key(), true).unwrap();
     assert!(!book.agent(Powers::default()).direct());
@@ -500,7 +500,7 @@ fn no_power_lets_an_agent_make_its_prose_current_over_the_authors() {
     assert!(refused.contains("only the author"), "{refused}");
 }
 
-/// `storypnt allow`, with what the person types given.
+/// `storypnt config set STORY --allow`, with what the person types given.
 fn allow(book: &Book, powers: Option<&[Power]>, typed: Option<&str>) -> (Result<(), String>, String, String) {
     let (mut out, mut asked) = (Vec::new(), Vec::new());
     let mut input = typed.map(|typed| std::io::Cursor::new(format!("{typed}\n")));
@@ -557,7 +557,7 @@ fn content_granted_and_allowed_starts_and_reads() {
     };
     let refused = Agent::open_granted(&book.path, book.trust(), content).err().unwrap();
     assert!(
-        refused.contains("--allow-content") && refused.contains("storypnt allow"),
+        refused.contains("--allow-content") && refused.contains("config set"),
         "{refused}"
     );
     book.trust().set_allowed(&book.key(), Power::Content, true).unwrap();

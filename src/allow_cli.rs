@@ -1,6 +1,7 @@
-//! `storypnt allow STORY [POWERS]`: which powers this machine lets an
-//! agent hold for a story. An agent started with a power gets it only
-//! where this allows it too. (AGENT-011)
+//! `storypnt config set STORY --allow POWERS` and `config show STORY`:
+//! which powers this machine lets an agent hold for a story, kept in
+//! `allow.ini`. An agent started with a power gets it only where this
+//! allows it too. (AGENT-011)
 //!
 //! Granting is trust, so a person does it, at a terminal, by typing the
 //! story's name: never with `--yes`, never from an agent. Taking a power
@@ -14,15 +15,20 @@ use crate::tools::Story;
 
 /// Show, or set, the powers this machine allows agents for the story at
 /// `path`. `powers` replaces what was allowed; `None` shows it.
-pub fn run(path: &Path, powers: Option<&[Power]>) -> Result<(), String> {
+/// `input` is standard input, already held by the caller; it is read
+/// only when a person is at a terminal to answer.
+pub fn run(path: &Path, powers: Option<&[Power]>, input: &mut dyn BufRead) -> Result<(), String> {
     use std::io::IsTerminal;
     let at_terminal = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
-    let mut input = std::io::stdin().lock();
+    let trust = Trust::here();
+    // Only the folder the operating system gives is read: with no answer,
+    // there is nowhere an allowance would be honoured. (Convention A12)
+    trust.file()?;
     allow(
         path,
         powers,
-        &Trust::here(),
-        at_terminal.then_some(&mut input as &mut dyn BufRead),
+        &trust,
+        at_terminal.then_some(input),
         &mut std::io::stdout(),
         &mut std::io::stderr(),
     )
@@ -43,14 +49,16 @@ pub fn allow(
     story.close()?;
     let name = story_name(path);
     let shown = |error: std::io::Error| format!("cannot write to the terminal: {error}");
+    // A file that cannot be read is said, naming it, not taken as empty.
+    let allowed = trust.allowed_or_why(&key)?;
     let Some(wanted) = powers else {
-        writeln!(out, "{}", allowed_line(trust, &key)).map_err(shown)?;
+        writeln!(out, "{}", allowed_line(&key, &allowed)).map_err(shown)?;
         return Ok(());
     };
     let granting: Vec<Power> = wanted
         .iter()
         .copied()
-        .filter(|power| !trust.allows(&key, *power))
+        .filter(|power| !allowed.contains(power))
         .collect();
     if !granting.is_empty() {
         let Some(input) = input else {
@@ -79,10 +87,8 @@ pub fn allow(
             return Err(format!("not allowed: what was typed is not {name}"));
         }
     }
-    for power in Power::ALL {
-        trust.set_allowed(&key, power, wanted.contains(&power))?;
-    }
-    writeln!(out, "{}", allowed_line(trust, &key)).map_err(shown)?;
+    trust.set(&key, wanted)?;
+    writeln!(out, "{}", allowed_line(&key, &trust.allowed_or_why(&key)?)).map_err(shown)?;
     Ok(())
 }
 
@@ -104,10 +110,10 @@ fn what_it_lets(power: &str) -> &'static str {
 }
 
 /// `tides.storypnt  allow content direct`, or `allow nothing`.
-fn allowed_line(trust: &Trust, key: &StoryKey) -> String {
+fn allowed_line(key: &StoryKey, powers: &[Power]) -> String {
     let allowed: Vec<&str> = Power::ALL
         .into_iter()
-        .filter(|power| trust.allows(key, *power))
+        .filter(|power| powers.contains(power))
         .map(Power::name)
         .collect();
     let allowed = if allowed.is_empty() {

@@ -6,7 +6,7 @@
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
-use crate::policy::{Power, Powers};
+use crate::policy::Powers;
 use crate::tools::Piece;
 
 /// Printed by `--help`, and as the error for arguments storypnt cannot read.
@@ -37,8 +37,6 @@ Usage:
   storypnt mcp STORY [--allow-content] [--allow-direct]
         [--allow-spend --budget DOLLARS]
                           serve the story to an agent over MCP, on stdio
-  storypnt allow STORY [POWERS|--none]
-                          the powers this machine lets an agent hold here
   storypnt tools          the commands below, which are an agent's tools too
   storypnt outline STORY [--cursor CURSOR] [--limit N]
   storypnt kinds STORY [--kind KIND]
@@ -80,10 +78,10 @@ and allowed for the story on this machine: --allow-content lets it read
 the story's text (without it, it gets ids, kinds, positions and counts),
 --allow-direct makes its changes at once and lets it apply and reject
 proposals, and --allow-spend lets it start runs within --budget. A power
-granted but not allowed stops the server, naming both. allow shows what
-this machine allows for the story; allow STORY content,direct sets it,
-after the story's name is typed at a terminal, and --none takes every
-power away. Give an agent the MCP server, not a shell: the commands here
+granted but not allowed stops the server, naming both. config set STORY
+--allow content,direct allows them for the story on this machine, after
+the story's name is typed at a terminal, and --allow none takes every
+power away; config show STORY shows what is allowed. Give an agent the MCP server, not a shell: the commands here
 are the author's and hold nothing back.
 
 check prints what it finds and changes nothing; it exits with 1 when it
@@ -171,9 +169,6 @@ pub enum Command {
     /// `mcp STORY`: serve the story to an agent on standard input and
     /// output. (AGENT-001)
     Mcp { story: PathBuf, powers: Powers },
-    /// `allow STORY [POWERS]`: show the powers this machine allows agents
-    /// for the story, or set them, `--none` for none. (AGENT-011)
-    Allow { story: PathBuf, powers: Option<Vec<Power>> },
     /// One of the agent's tools, as a command: `outline`, `read`, `check`,
     /// `authorship` and the rest. (CLI-005)
     Tool(crate::tool_cli::Call),
@@ -264,9 +259,6 @@ pub fn parse(args: &[OsString]) -> Command {
         [word, rest @ ..] if word == "mcp" => {
             parse_mcp(rest).map_or(Command::Usage, |(story, powers)| Command::Mcp { story, powers })
         }
-        [word, rest @ ..] if word == "allow" => {
-            parse_allow(rest).map_or(Command::Usage, |(story, powers)| Command::Allow { story, powers })
-        }
         [word] if word == "tools" => Command::Tools,
         [group, what, rest @ ..] if is_group_command(group, what) => {
             let command = format!("{} {}", group.to_string_lossy(), what.to_string_lossy());
@@ -347,7 +339,7 @@ fn is_group_command(group: &OsStr, what: &OsStr) -> bool {
 /// `./new`, as the usage says.
 fn is_command(arg: &OsStr) -> bool {
     [
-        "new", "mcp", "allow", "review", "tools", "import", "export", "dump", "load", "config", "run", "plan",
+        "new", "mcp", "review", "tools", "import", "export", "dump", "load", "config", "run", "plan",
     ]
     .iter()
     .any(|word| arg == *word)
@@ -492,32 +484,6 @@ fn parse_mcp(args: &[OsString]) -> Option<(PathBuf, Powers)> {
     }
     powers.spend = budget;
     Some((story?, powers))
-}
-
-/// What follows `allow`: the story, then the powers by name, with commas
-/// or spaces between, or `--none`; nothing more to show what is allowed.
-fn parse_allow(args: &[OsString]) -> Option<(PathBuf, Option<Vec<Power>>)> {
-    let (story, rest) = args.split_first()?;
-    if is_flag(story) {
-        return None;
-    }
-    let story = PathBuf::from(story);
-    if rest.is_empty() {
-        return Some((story, None));
-    }
-    if rest.len() == 1 && rest[0] == "--none" {
-        return Some((story, Some(Vec::new())));
-    }
-    let mut powers = Vec::new();
-    for word in rest {
-        for name in word.to_str()?.split(',').filter(|name| !name.is_empty()) {
-            let power = Power::named(name)?;
-            if !powers.contains(&power) {
-                powers.push(power);
-            }
-        }
-    }
-    (!powers.is_empty()).then_some((story, Some(powers)))
 }
 
 /// One path, and `--out` with another, in either order.
@@ -885,34 +851,6 @@ mod tests {
         ] {
             assert_eq!(parsed(wrong), Command::Usage, "{wrong:?}");
         }
-    }
-
-    #[test]
-    fn allow_shows_or_sets_a_storys_powers() {
-        let story = PathBuf::from("tides");
-        assert_eq!(
-            parsed(&["allow", "tides"]),
-            Command::Allow {
-                story: story.clone(),
-                powers: None
-            }
-        );
-        assert_eq!(
-            parsed(&["allow", "tides", "content,direct", "content"]),
-            Command::Allow {
-                story: story.clone(),
-                powers: Some(vec![Power::Content, Power::Direct])
-            }
-        );
-        assert_eq!(
-            parsed(&["allow", "tides", "--none"]),
-            Command::Allow {
-                story,
-                powers: Some(Vec::new())
-            }
-        );
-        assert_eq!(parsed(&["allow", "tides", "write"]), Command::Usage);
-        assert_eq!(parsed(&["allow"]), Command::Usage);
     }
 
     #[test]

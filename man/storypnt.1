@@ -77,10 +77,6 @@ storypnt \- a story-writing harness for the terminal
 .RB [ \-\-allow\-spend
 .BI \-\-budget " dollars" ]
 .br
-.B storypnt allow
-.I story
-.RI [ powers | \fB\-\-none\fR]
-.br
 .B storypnt config
 .RI [ command ]
 .RI [ arguments ]
@@ -307,7 +303,7 @@ standard input and output.
 An agent proposes changes, which wait in Review for you to apply.
 It holds no power unless it is granted when the server starts and allowed
 for the story on this machine with
-.BR "storypnt allow" ;
+.BR "storypnt config set" " story " \-\-allow ;
 a power granted but not allowed stops the server, naming both.
 .B \-\-allow\-content
 lets it read the story's text; without it, it gets ids, kinds, positions
@@ -323,22 +319,6 @@ An agent never replaces prose you wrote, whatever it holds: its version
 waits beside yours.
 Give an agent the MCP server, not a shell: the commands are yours and hold
 nothing back.
-.TP
-.BI "storypnt allow" " story " "\fR[\fPpowers\fR]\fP"
-Show the powers this machine lets an agent hold for the story, or set
-them:
-.IR powers
-are
-.BR content ,
-.B direct
-and
-.BR spend ,
-separated by commas or spaces, and replace what was allowed.
-Before it allows a power, storypnt has you type the story's name at a
-terminal;
-.B \-\-none
-takes every power away and asks nothing.
-The allowances are kept in storypnt's own folder, never in the story.
 .TP
 .B storypnt tools
 List the commands that are an agent's tools too.
@@ -478,6 +458,27 @@ List the models.
 .TP
 .BI "storypnt config show" " name"
 Print one model's section.
+.TP
+.BI "storypnt config set" " story " "\-\-allow" " powers"
+Set the powers this machine lets an agent hold for a story:
+.BR content ,
+.B direct
+and
+.BR spend ,
+with commas between, or
+.B none
+for none; they replace what was allowed.
+Before it allows a power, storypnt has you type the story's name at a
+terminal; taking powers away asks nothing.
+The allowances are kept in
+.I allow.ini
+in the folder the operating system gives as yours, never in the story,
+and never where an environment variable points.
+.TP
+.BI "storypnt config show" " story"
+Print the powers allowed for a story: a name ending
+.I .storypnt
+is taken as a story's.
 .TP
 .BI "storypnt config check" " \fR[\fPname\fR]\fP"
 Check

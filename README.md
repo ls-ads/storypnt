@@ -218,7 +218,7 @@ the story, allow it once on this machine and grant it when the server
 starts:
 
 ```sh
-storypnt allow /path/to/mybook.storypnt content
+storypnt config set /path/to/mybook.storypnt --allow content
 claude mcp add storypnt -- storypnt mcp /path/to/mybook.storypnt --allow-content
 ```
 

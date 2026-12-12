@@ -21,7 +21,6 @@ storypnt run STORY [WHAT] [--model NAME] [--budget DOLLARS] [--budget-tokens N]
              [--no-extract] [--no-check] [--yes] [--new]
 storypnt plan STORY [WHAT] [the flags of run but --yes]
 storypnt mcp STORY [--allow-content] [--allow-direct] [--allow-spend --budget DOLLARS]
-storypnt allow STORY [POWERS | --none]
 storypnt tools
 storypnt outline STORY [--cursor CURSOR] [--limit N]
 storypnt kinds STORY [--kind KIND]
@@ -306,22 +305,6 @@ its version waits beside yours. Give an agent the MCP server, not a
 shell: the commands are yours and hold nothing back.
 [agents.md](agents.md) says how to connect one.
 
-## storypnt allow
-
-`storypnt allow` STORY shows the powers this machine lets an agent hold
-for the story. `storypnt allow` STORY POWERS sets them: `content`,
-`direct` and `spend`, separated by commas or spaces, replacing what was
-allowed. Before it allows a power, storypnt has you type the story's
-name at a terminal; `--none` takes every power away and asks nothing. The
-allowances live in storypnt's own folder, never in the story, so a story
-someone sends you allows nothing. `:direct` in the terminal view sets the
-same allowance for `direct`.
-
-```sh
-storypnt allow tides.storypnt content,direct
-storypnt mcp tides.storypnt --allow-content
-```
-
 ## The agent's tools as commands
 
 Every tool an agent is given over MCP is a command too, with the same
@@ -376,11 +359,25 @@ keeps it nowhere. [models.md](models.md) says more.
 | `storypnt config add` NAME [FLAGS] | Add a model, or change one. At a terminal it asks for what the flags leave out. |
 | `storypnt config list` | List the models. |
 | `storypnt config show` NAME | Print one model's section. |
+| `storypnt config set` STORY `--allow` POWERS | Set the powers this machine lets an agent hold for a story: `content`, `direct` and `spend` with commas between, or `none`. Granting asks you to type the story's name at a terminal; taking away asks nothing. |
+| `storypnt config show` STORY | Print the powers allowed for a story, taking a name ending `.storypnt` as a story's. |
 | `storypnt config check` [NAME] | Check `providers.ini`. With a name, ask the vendor about the model, or start an agent program to see that it is signed in: neither sends any story, and neither costs anything. |
 | `storypnt config edit` | Open `providers.ini` in `$VISUAL` or `$EDITOR`, then check it. |
 | `storypnt config remove` NAME | Remove a model. |
 | `storypnt config path` | Print where `providers.ini` is. |
 | `storypnt config --help` | Print the usage of these commands. `storypnt config -h` does the same. |
+
+The allowances are kept in `allow.ini`, in the folder the operating system
+gives as yours: asked of the system itself, never read from `APPDATA`,
+`HOME` or `XDG_CONFIG_HOME`, so a project's settings cannot point storypnt
+at a file of its own. If the system will not say, no power is allowed,
+and `storypnt mcp` says why. A story someone sends you allows nothing.
+`:direct` in the terminal view sets the same allowance for `direct`.
+
+```sh
+storypnt config set tides.storypnt --allow content,direct
+storypnt mcp tides.storypnt --allow-content
+```
 
 `storypnt config add` takes these flags, and `--price-in=4` works as
 `--price-in` 4:

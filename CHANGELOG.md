@@ -226,11 +226,13 @@ This project follows [Semantic Versioning](https://semver.org/).
 - An agent holds the powers it is granted when `storypnt mcp` starts, and
   no others: `--allow-content` to read the story's text, `--allow-direct`
   to have its changes made at once and to apply and reject proposals.
-  Each must be allowed for the story on this machine too, with `storypnt
-  allow`, which asks for the story's name; a power granted but not
-  allowed stops the server. Without content, an agent is given ids,
-  kinds, positions, counts and field keys, and `brief`, `prose` and
-  searches are refused. A prompt that works from briefs or prose tells
+  Each must be allowed for the story on this machine too, with
+  `storypnt config set STORY --allow`, which asks for the story's name;
+  a power granted but not allowed stops the server. The allowances are
+  kept in `allow.ini`, in the folder the operating system itself gives
+  as yours, never one an environment variable names. Without content, an
+  agent is given ids, positions, counts and storypnt's own keys, names
+  things by id alone, and `brief`, `prose` and searches are refused. A prompt that works from briefs or prose tells
   the agent it needs content.
 - `storypnt review list`, `review apply` and `review reject`, as commands
   and as an agent's tools: applying and rejecting are for the direct

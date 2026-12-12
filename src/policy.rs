@@ -96,13 +96,19 @@ impl StoryKey {
         })
     }
 
-    /// Its line in the file, or `None` for a path no line can hold.
+    /// Its line in a file of storypnt's own, or `None` for a path no line
+    /// can hold.
     pub(crate) fn line(&self) -> Option<String> {
         let path = self.path.to_str()?;
         if path.contains(['\t', '\n', '\r']) || self.id.contains(['\t', '\n', '\r']) {
             return None;
         }
         Some(format!("{}\t{path}", self.id))
+    }
+
+    /// Its section's name in `allow.ini`.
+    pub(crate) fn section(&self) -> String {
+        format!("story {}", self.id)
     }
 }
 
@@ -121,7 +127,7 @@ pub enum Power {
 impl Power {
     pub const ALL: [Power; 3] = [Power::Content, Power::Direct, Power::Spend];
 
-    /// Its name, as `storypnt allow` and the launch flag take it.
+    /// Its name, as `config set --allow` and the launch flag take it.
     pub fn name(self) -> &'static str {
         match self {
             Power::Content => "content",
@@ -132,6 +138,26 @@ impl Power {
 
     pub fn named(name: &str) -> Option<Power> {
         Power::ALL.into_iter().find(|power| power.name() == name)
+    }
+
+    /// Powers as `config set --allow` takes them: names with commas, or
+    /// `none`.
+    pub fn parse_list(given: &str) -> Result<Vec<Power>, String> {
+        if given.trim() == "none" {
+            return Ok(Vec::new());
+        }
+        let mut powers = Vec::new();
+        for name in given.split(',').map(str::trim).filter(|name| !name.is_empty()) {
+            let power =
+                Power::named(name).ok_or_else(|| format!("{name} is not a power: content, direct, spend, or none"))?;
+            if !powers.contains(&power) {
+                powers.push(power);
+            }
+        }
+        if powers.is_empty() {
+            return Err("--allow takes powers: content, direct, spend, or none".to_string());
+        }
+        Ok(powers)
     }
 
     /// The flag that grants it when the MCP server starts.
@@ -191,60 +217,133 @@ impl Powers {
     }
 }
 
-/// Which stories on this machine allow each power: for each power a file
-/// of storypnt's own, one line for each story, its id and its path. A
-/// power granted when an agent is started is honoured only where this
-/// allows it too (AGENT-011); only a person changes it, at a terminal.
-/// The direct power's file is the one `:direct` has always kept.
+/// Which stories on this machine allow each power: `allow.ini`, in the
+/// folder the operating system gives as the person's own (family
+/// convention A12), a section for each story by its id, with its path and
+/// the powers it allows:
+///
+/// ```ini
+/// [story 3fa8c1d2e4b5a697]
+/// path = /home/ana/books/tides.storypnt
+/// allow = content, direct
+/// ```
+///
+/// A power granted when an agent is started is honoured only where this
+/// allows it too (AGENT-011); only a person changes it, at a terminal, by
+/// `storypnt config set STORY --allow`, or `:direct` in the viewer.
 #[derive(Clone, Debug)]
 pub struct Trust {
-    folder: Option<PathBuf>,
+    /// The file, or why there is none to read.
+    file: Result<PathBuf, String>,
 }
 
 impl Trust {
-    /// The files in storypnt's state folder, which is the user's own:
+    /// The person's own `allow.ini`, as the operating system places it:
     /// never a path a project or an environment variable names. (CLI-012)
     pub fn here() -> Trust {
         Trust {
-            folder: crate::folders::state_dir(),
+            file: crate::os_folder::config_dir().map(|folder| folder.join("allow.ini")),
         }
     }
 
-    /// Files of the caller's choosing, in `folder`: for tests.
+    /// `allow.ini` in `folder`: for tests.
     pub fn at(folder: PathBuf) -> Trust {
-        Trust { folder: Some(folder) }
-    }
-
-    fn file(&self, power: Power) -> Option<PathBuf> {
-        self.folder.as_ref().map(|folder| folder.join(power.name()))
-    }
-
-    fn lines(&self, power: Power) -> Vec<String> {
-        self.file(power)
-            .as_deref()
-            .map(crate::folders::read_lines)
-            .unwrap_or_default()
-    }
-
-    /// Whether this story allows `power`. Anything that cannot be read
-    /// says no.
-    pub fn allows(&self, story: &StoryKey, power: Power) -> bool {
-        story.line().is_some_and(|line| self.lines(power).contains(&line))
-    }
-
-    /// Allow `power` for this story, or stop allowing it.
-    pub fn set_allowed(&self, story: &StoryKey, power: Power, on: bool) -> Result<(), String> {
-        let file = self
-            .file(power)
-            .ok_or("storypnt has nowhere on this machine to keep that: set HOME or LOCALAPPDATA")?;
-        let line = story
-            .line()
-            .ok_or("that story's path has characters storypnt cannot keep")?;
-        let mut lines: Vec<String> = self.lines(power).into_iter().filter(|kept| *kept != line).collect();
-        if on {
-            lines.push(line);
+        Trust {
+            file: Ok(folder.join("allow.ini")),
         }
-        crate::folders::write_lines(&file, &lines)
+    }
+
+    /// Where the allowances are read from, or why they cannot be.
+    pub fn file(&self) -> Result<&Path, String> {
+        self.file.as_deref().map_err(|why| {
+            format!("no power can be allowed: the operating system did not say where your own folder is ({why})")
+        })
+    }
+
+    /// The file's sections; none for a file not made yet, and why for one
+    /// that cannot be read.
+    fn sections(&self) -> Result<Vec<crate::config::Section>, String> {
+        let file = self.file()?;
+        match std::fs::read_to_string(file) {
+            Ok(text) => Ok(crate::config::parse(&text)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+            Err(error) => Err(format!("cannot read {}: {error}", file.display())),
+        }
+    }
+
+    /// The powers this story allows, by its id and its path both, so a
+    /// copy elsewhere allows nothing. Anything that cannot be read allows
+    /// nothing.
+    pub fn allowed(&self, story: &StoryKey) -> Vec<Power> {
+        self.allowed_or_why(story).unwrap_or_default()
+    }
+
+    /// The same, or why the file could not be read.
+    pub fn allowed_or_why(&self, story: &StoryKey) -> Result<Vec<Power>, String> {
+        let sections = self.sections()?;
+        let section = sections
+            .iter()
+            .rev()
+            .find(|section| section.name == story.section() && section.get("path") == story.path.to_str());
+        Ok(section
+            .and_then(|section| section.get("allow"))
+            .map(|allow| {
+                Power::ALL
+                    .into_iter()
+                    .filter(|power| allow.split([',', ' ']).any(|word| word.trim() == power.name()))
+                    .collect()
+            })
+            .unwrap_or_default())
+    }
+
+    /// Whether this story allows `power`.
+    pub fn allows(&self, story: &StoryKey, power: Power) -> bool {
+        self.allowed(story).contains(&power)
+    }
+
+    /// Allow exactly `powers` for this story; none takes its section away.
+    pub fn set(&self, story: &StoryKey, powers: &[Power]) -> Result<(), String> {
+        let file = self.file()?;
+        let path = story
+            .path
+            .to_str()
+            .filter(|path| !path.contains(['\n', '\r']))
+            .ok_or("that story's path has characters storypnt cannot keep")?;
+        let text = match std::fs::read_to_string(file) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(error) => return Err(format!("cannot read {}: {error}", file.display())),
+        };
+        let lines: Vec<String> = if powers.is_empty() {
+            Vec::new()
+        } else {
+            let names: Vec<&str> = Power::ALL
+                .into_iter()
+                .filter(|power| powers.contains(power))
+                .map(Power::name)
+                .collect();
+            vec![
+                format!("[{}]", story.section()),
+                format!("path = {path}"),
+                format!("allow = {}", names.join(", ")),
+            ]
+        };
+        let text = crate::config::with_section(&text, &story.section(), &lines);
+        let lines: Vec<String> = text.lines().map(str::to_string).collect();
+        crate::folders::write_lines(file, &lines)
+    }
+
+    /// Allow `power` for this story, or stop allowing it, keeping the rest.
+    pub fn set_allowed(&self, story: &StoryKey, power: Power, on: bool) -> Result<(), String> {
+        let mut powers: Vec<Power> = self
+            .allowed_or_why(story)?
+            .into_iter()
+            .filter(|kept| *kept != power)
+            .collect();
+        if on {
+            powers.push(power);
+        }
+        self.set(story, &powers)
     }
 
     /// Whether agents may write to this story directly.
@@ -307,16 +406,32 @@ impl Agent {
     /// never quietly dropped. (AGENT-011)
     pub fn open_granted(path: &Path, trust: Trust, powers: Powers) -> Result<Agent, String> {
         let agent = Agent::open(path, trust, powers)?;
+        let story = crate::cli::shell_word(path);
+        // A file that cannot be read grants nothing, and the refusal says
+        // which file and why. (Family convention A12)
+        let allowed = if Power::ALL.iter().any(|power| powers.has(*power)) {
+            agent.trust.allowed_or_why(&agent.key).map_err(|why| {
+                format!(
+                    "no power can be granted: {why}; the author allows powers with: storypnt config set {story} --allow"
+                )
+            })?
+        } else {
+            Vec::new()
+        };
         let missing: Vec<Power> = Power::ALL
             .into_iter()
-            .filter(|power| powers.has(*power) && !agent.trust.allows(&agent.key, *power))
+            .filter(|power| powers.has(*power) && !allowed.contains(power))
             .collect();
         if !missing.is_empty() {
             let flags: Vec<String> = missing.iter().map(|power| power.flag()).collect();
             let names: Vec<&str> = missing.iter().map(|power| power.name()).collect();
-            let story = crate::cli::shell_word(path);
+            let file = agent
+                .trust
+                .file()
+                .map(|file| file.display().to_string())
+                .unwrap_or_default();
             return Err(format!(
-                "{} {} given, but this machine does not allow {} for this story; the author allows it, at a terminal, with: storypnt allow {story} {}",
+                "{} {} given, but {file} does not allow {} for this story; the author allows it, at a terminal, with: storypnt config set {story} --allow {}",
                 flags.join(" and "),
                 if flags.len() == 1 { "is" } else { "are" },
                 names.join(" or "),
@@ -436,7 +551,7 @@ impl Agent {
         }
         Err(
             "deciding on proposals takes the direct power: the author grants it by starting this server \
-             with --allow-direct, and allowing direct for the story with storypnt allow"
+             with --allow-direct, and allowing direct for the story with storypnt config set STORY --allow direct"
                 .to_string(),
         )
     }

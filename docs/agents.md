@@ -61,13 +61,13 @@ command line, and you allow it for the story on this machine too:
 | `--allow-spend` `--budget` DOLLARS | Start runs within the budget. No tool starts one yet, so the server refuses this flag rather than start as if it could. |
 
 ```sh
-storypnt allow /path/to/book.storypnt content
+storypnt config set /path/to/book.storypnt --allow content
 claude mcp add storypnt -- storypnt mcp /path/to/book.storypnt --allow-content
 ```
 
-`storypnt allow` asks you to type the story's name before it allows
-anything; `storypnt allow STORY` alone shows what is allowed, and
-`--none` takes it all away. A power on the command line that is not
+`storypnt config set` asks you to type the story's name before it allows
+anything; `storypnt config show STORY` shows what is allowed, and
+`--allow none` takes it all away. A power on the command line that is not
 allowed stops the server, and its message names both. Every tool and
 prompt is listed whatever is granted; a tool called without the power
 it needs is refused, naming the flag. Give an agent this server, not a shell: the
@@ -251,7 +251,7 @@ another view undoes changes in order.
 ## Let agents write directly
 
 `:direct on` allows agents started with `--allow-direct` to write to this
-story directly; `storypnt allow` STORY `direct` does the same. Each change is made
+story directly; `storypnt config set` STORY `--allow direct` does the same. Each change is made
 at once, as one change in the agent's name, listed in Review as applied,
 and taken back with `u`. Once taken back, it waits in Review like any
 other. `:direct off` makes agents propose again, and `:direct` alone says

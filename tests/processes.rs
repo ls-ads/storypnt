@@ -23,13 +23,9 @@ use storypnt::tools::{AUTHOR, Story};
 const AGENTS: usize = 3;
 const CHANGES: usize = 40;
 
-/// The variable that moves storypnt's state folder, where the stories that
-/// let agents write directly are listed.
-const STATE: &str = if cfg!(windows) {
-    "LOCALAPPDATA"
-} else {
-    "XDG_STATE_HOME"
-};
+/// The variable that moves the person's own folder, where the stories that
+/// let agents write directly are listed: honoured by a test build alone.
+const STATE: &str = "STORYPNT_TEST_OWN_FOLDER";
 
 /// A running `storypnt mcp`, the requests it has not been sent yet, and
 /// what it writes, read as it comes so that it never waits on a full pipe.
@@ -139,7 +135,7 @@ fn an_author_and_three_agents_writing_one_story_at_once_lose_nothing() {
     // Agents write to this story directly, so each call of theirs changes
     // the story itself rather than waiting in Review.
     let key = StoryKey::of(&author, &path).unwrap();
-    Trust::at(state.join("storypnt")).set_direct(&key, true).unwrap();
+    Trust::at(state.to_path_buf()).set_direct(&key, true).unwrap();
 
     let mut agents: Vec<Agent> = (0..AGENTS).map(|n| agent(&path, &state, n)).collect();
     // The author works meanwhile, from the moment the first agent has
