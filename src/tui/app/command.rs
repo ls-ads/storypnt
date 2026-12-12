@@ -1,12 +1,13 @@
 //! The `:` line: the few things done by name rather than by a key.
 
 use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
 
-use super::{App, Goal, View};
+use super::{App, Goal, Request, View};
 use crate::compile;
 use crate::model::Id;
 use crate::plot;
-use crate::tools::{DefinitionTarget, Difference, DraftsCompared, SceneLine};
+use crate::tools::{DefinitionTarget, Difference, DraftsCompared, SceneLine, Story};
 use crate::tui::overlay::{Overlay, Pick, Picker};
 use crate::tui::text;
 use crate::world::{World, thousands};
@@ -85,13 +86,8 @@ impl App {
     /// (SAFE-009)
     fn show_authorship(&mut self, rest: &str) {
         let words: Vec<String> = rest.split_whitespace().map(str::to_string).collect();
-        let shown = match words.first().map(String::as_str) {
-            None => {
-                let title = self.title.clone();
-                self.story
-                    .authorship(&title)
-                    .map(|book| ("who wrote the book", crate::authorship::report(&book)))
-            }
+        let reading = match words.first().map(String::as_str) {
+            None => Reading::Book(self.title.clone()),
             Some("scene") => {
                 let target = if words.len() == 1 {
                     match self.view {
@@ -111,29 +107,112 @@ impl App {
                     self.say("put the cursor on a scene in Draft, or say :authorship scene NAME");
                     return;
                 };
-                match self.story.scene_authorship(&target) {
-                    Ok(Some(scene)) => Ok(("who wrote the scene", crate::authorship::scene_report(&scene))),
-                    Ok(None) => {
-                        self.say("that scene is not in the book");
-                        return;
-                    }
-                    Err(error) => Err(error),
-                }
+                Reading::Scene(target)
             }
             Some(_) => {
                 self.say(":authorship for the book, or :authorship scene [NAME] for one scene");
                 return;
             }
         };
-        match shown {
-            Ok((title, text)) => {
-                let lines = text.lines().map(str::to_string).collect();
-                self.overlay = Some(Overlay::from_lines(title, lines));
+        self.read_aside(reading);
+    }
+
+    /// Work out a report that reads the whole book on a thread of its own,
+    /// so the view goes on answering keys; it opens when it comes back.
+    /// Without the story's path, it is worked out here. (PERF-002)
+    fn read_aside(&mut self, reading: Reading) {
+        match self.story_path.clone() {
+            Some(path) => {
+                self.requests.push_back(Request::Read(ReadWork { path, reading }));
+                self.say("reading the book…");
             }
-            Err(error) => self.message = Some((error, true)),
+            None => {
+                let shown = reading.shown(&mut self.story);
+                self.read_over(shown);
+            }
         }
     }
 
+    /// A report worked out aside has come back: open it, or say why not.
+    pub fn read_over(&mut self, shown: Result<Shown, String>) {
+        match shown {
+            Ok(Shown::Report(title, lines)) => {
+                self.message = None;
+                self.overlay = Some(Overlay::from_lines(title, lines));
+            }
+            Ok(Shown::Said(said)) => self.say(said),
+            Err(error) => self.message = Some((error, true)),
+        }
+    }
+}
+
+/// A report that reads the whole book: which scenes are stale, or who
+/// wrote the book or one scene.
+pub enum Reading {
+    Stale,
+    Book(String),
+    Scene(Id),
+}
+
+/// What a report comes to: lines to open under a title, or a line to say.
+pub enum Shown {
+    Report(String, Vec<String>),
+    Said(String),
+}
+
+/// A report to work out from the story at `path`, away from the loop.
+pub struct ReadWork {
+    pub path: PathBuf,
+    reading: Reading,
+}
+
+impl ReadWork {
+    /// Through a connection of its own that only reads, let go without the
+    /// close that the view would take for another program's change.
+    pub fn work(&self) -> Result<Shown, String> {
+        self.reading.shown(&mut Story::open(&self.path)?)
+    }
+}
+
+impl Reading {
+    fn shown(&self, story: &mut Story) -> Result<Shown, String> {
+        match self {
+            Reading::Stale => {
+                let scenes = story.scene_lines()?;
+                let title = match scenes.iter().filter(|scene| !scene.stale.is_empty()).count() {
+                    0 => {
+                        let said = "no scene is stale: all the prose was written from the briefs as they read now";
+                        return Ok(Shown::Said(said.to_string()));
+                    }
+                    1 => "1 stale scene · what its brief says now".to_string(),
+                    count => {
+                        format!("{count} stale scenes, in the order the book tells them · what their briefs say now")
+                    }
+                };
+                let world = story.world()?;
+                Ok(Shown::Report(title, stale_lines(&world, &scenes)))
+            }
+            Reading::Book(title) => {
+                let book = story.authorship(title)?;
+                let text = crate::authorship::report(&book);
+                Ok(Shown::Report("who wrote the book".to_string(), lines_of(&text)))
+            }
+            Reading::Scene(target) => match story.scene_authorship(target)? {
+                Some(scene) => {
+                    let text = crate::authorship::scene_report(&scene);
+                    Ok(Shown::Report("who wrote the scene".to_string(), lines_of(&text)))
+                }
+                None => Ok(Shown::Said("that scene is not in the book".to_string())),
+            },
+        }
+    }
+}
+
+fn lines_of(text: &str) -> Vec<String> {
+    text.lines().map(str::to_string).collect()
+}
+
+impl App {
     /// `:define`: the definition of what the cursor is on, in the editor;
     /// `:define KIND` for a kind by its name.
     fn define_here(&mut self, named: &str) {
@@ -375,20 +454,7 @@ impl App {
     /// each with all that changed: what would be written again, and why.
     /// (GEN-013, TEXT-004)
     fn list_stale(&mut self) {
-        let scenes = match self.story.scene_lines() {
-            Ok(scenes) => scenes,
-            Err(error) => return self.message = Some((error, true)),
-        };
-        let title = match scenes.iter().filter(|scene| !scene.stale.is_empty()).count() {
-            0 => {
-                self.say("no scene is stale: all the prose was written from the briefs as they read now");
-                return;
-            }
-            1 => "1 stale scene · what its brief says now".to_string(),
-            count => format!("{count} stale scenes, in the order the book tells them · what their briefs say now"),
-        };
-        let lines = stale_lines(&self.world, &scenes);
-        self.overlay = Some(Overlay::from_lines(title, lines));
+        self.read_aside(Reading::Stale);
     }
 
     /// `:content`: the book's content notes, topic by topic: the most each

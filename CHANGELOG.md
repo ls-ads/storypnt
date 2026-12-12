@@ -459,6 +459,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- `:stale` and `:authorship` read the book on a thread of their own, and
+  open when they are ready; the view goes on answering keys meanwhile.
 - Draft is shown at once after a change, and which scenes are stale is
   worked out from their briefs on a thread of its own: on a long book
   that took a third of a second, while no key was read.

@@ -50,6 +50,7 @@ use crate::tools::{DefinitionTarget, Receipt, SceneLine, Story};
 use crate::workcopy::{Places, WorkingCopy};
 use crate::world::{World, thousands};
 
+pub use command::{ReadWork, Shown};
 pub use files::{ExportWork, Exporting};
 pub use run::Work;
 pub use talk::TalkWork;
@@ -114,6 +115,9 @@ pub enum Request {
     /// Measure every scene against its brief on a thread of its own, for
     /// Draft's stale marks. (PERF-002)
     Measure(Measure),
+    /// Work out a report on the whole book on a thread of its own:
+    /// `:stale`, `:authorship`. (PERF-002)
+    Read(ReadWork),
 }
 
 impl Request {
@@ -471,6 +475,19 @@ impl App {
             .position(|request| matches!(request, Request::Measure(_)))?;
         match self.requests.remove(at) {
             Some(Request::Measure(measure)) => Some(measure),
+            _ => None,
+        }
+    }
+
+    /// The report asked for, if any, taken from among the requests: for a
+    /// caller that works it out in place of the loop's thread.
+    pub fn take_reading(&mut self) -> Option<ReadWork> {
+        let at = self
+            .requests
+            .iter()
+            .position(|request| matches!(request, Request::Read(_)))?;
+        match self.requests.remove(at) {
+            Some(Request::Read(work)) => Some(work),
             _ => None,
         }
     }

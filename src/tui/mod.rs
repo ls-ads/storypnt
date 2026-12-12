@@ -46,7 +46,7 @@ use std::time::{Duration, Instant};
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{self, Event};
 
-pub use app::{App, EditRequest, ExportWork, Exporting, Measure, Request, TalkWork, View, Work};
+pub use app::{App, EditRequest, ExportWork, Exporting, Measure, ReadWork, Request, Shown, TalkWork, View, Work};
 use editor::Outcome;
 
 use crate::harness::talk::{Ended, Heard};
@@ -86,6 +86,8 @@ enum Message {
     /// Draft's scenes measured against their briefs, as asked at the
     /// `n`th reload.
     Measured(u64, Result<Vec<SceneLine>, String>),
+    /// A report worked out aside: what to show.
+    ReadOver(Result<Shown, String>),
     /// The export's thread has ended: what it wrote, or why not.
     ExportOver(Result<Exporting, String>),
     /// A run's thread failed on a fault in storypnt itself. The loop fails
@@ -228,6 +230,7 @@ fn take_turns(
             Message::TalkOver(run, said, ended) => app.talk_over(run, said, ended),
             Message::ExportOver(outcome) => app.export_over(outcome),
             Message::Measured(n, lines) => app.measured(n, lines),
+            Message::ReadOver(shown) => app.read_over(shown),
             Message::RunFault(fault) => panic::resume_unwind(fault),
         }
         // Requests from `storypnt send` are looked for at every turn, so
@@ -324,6 +327,7 @@ fn serve(
         }
         Request::Export(work) => set_to_export(app, work, inbox),
         Request::Measure(work) => set_to_measure(work, inbox),
+        Request::Read(work) => set_to_read(app, work, inbox),
         Request::Redraw => terminal
             .clear()
             .map_err(|error| format!("cannot draw to the terminal: {error}"))?,
@@ -406,6 +410,21 @@ fn set_to_measure(work: Measure, inbox: &Sender<Message>) {
             Err(fault) => inbox.send(Message::RunFault(fault)),
         };
     });
+}
+
+/// Work out a report on the whole book on a thread of its own. (PERF-002)
+fn set_to_read(app: &mut App, work: ReadWork, inbox: &Sender<Message>) {
+    let inbox = inbox.clone();
+    let spawned = thread::Builder::new().name("read".to_string()).spawn(move || {
+        let worked = panic::catch_unwind(AssertUnwindSafe(|| work.work()));
+        let _ = match worked {
+            Ok(shown) => inbox.send(Message::ReadOver(shown)),
+            Err(fault) => inbox.send(Message::RunFault(fault)),
+        };
+    });
+    if let Err(error) = spawned {
+        app.read_over(Err(format!("the book could not be read: {error}")));
+    }
 }
 
 /// Set a turn of a talk to work on a thread of its own, as a run is. What

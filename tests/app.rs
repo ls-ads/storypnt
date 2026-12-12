@@ -145,6 +145,10 @@ impl Session {
             let lines = measure.work();
             self.app.measured(measure.n, lines);
         }
+        while let Some(reading) = self.app.take_reading() {
+            let shown = reading.work();
+            self.app.read_over(shown);
+        }
     }
 
     /// Type `text`, one key at a time. `\n` is Enter, `\t` is Tab and
@@ -188,6 +192,7 @@ impl Session {
             Some(Request::Redraw) => panic!("asked to redraw, not to edit"),
             Some(Request::Export(_)) => panic!("asked to write the book, not to edit"),
             Some(Request::Measure(_)) => panic!("asked to measure Draft, not to edit"),
+            Some(Request::Read(_)) => panic!("asked for a report, not to edit"),
             None => panic!("nothing was handed to the editor"),
         }
     }
@@ -220,6 +225,7 @@ impl Session {
             Some(Request::Redraw) => panic!("asked to redraw, not to copy"),
             Some(Request::Export(_)) => panic!("asked to write the book, not to copy"),
             Some(Request::Measure(_)) => panic!("asked to measure Draft, not to copy"),
+            Some(Request::Read(_)) => panic!("asked for a report, not to copy"),
             None => None,
         }
     }
@@ -4815,4 +4821,24 @@ fn draft_is_measured_against_the_briefs_aside_and_only_the_newest_counts() {
     assert!(session.line("1 The stair gives way").contains("STALE"));
     session.keys("u");
     assert!(session.line("1 The stair gives way").contains("edited"));
+}
+
+/// A report on the whole book is worked out away from the loop: the view
+/// says it is reading, and opens the report when it comes back. (PERF-002)
+#[test]
+fn authorship_is_worked_out_aside_and_opens_when_it_comes_back() {
+    let folder = Folder::new();
+    let path = folder.file("tides.storypnt");
+    let mut story = Story::create(&path).unwrap();
+    let event = story.add_event_near(None, true, "The stair gives way").unwrap();
+    story.save_prose(&event, "The stair gave way.", AUTHOR, "").unwrap();
+    let mut session = Session::start(story, "tides", path, (240, 24), folder);
+    for c in ":authorship\n".chars() {
+        session.app.on_input(&[Event::Key(key(c))]);
+    }
+    let reading = session.app.take_reading().expect("a report to work out aside");
+    assert_eq!(session.status(), "reading the book…");
+    assert!(!session.shows("who wrote the book"));
+    session.app.read_over(reading.work());
+    assert!(session.shows("who wrote the book"), "{:#?}", session.screen());
 }
