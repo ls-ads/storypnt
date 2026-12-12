@@ -121,16 +121,29 @@ pub fn real(name: &str) -> Option<PathBuf> {
 
 /// Put the real `name` in the sandbox's `bin`, the PATH every fenced
 /// program has, so storypnt finds it there; false where it is not
-/// installed. Linked where the system allows, else copied, once.
+/// installed. Linked where the system allows, else copied, once for the
+/// whole test program. Tests run side by side: a copy is never made onto
+/// a link another test made, which, being the real program's own file,
+/// the copy would empty as it began; and a copy is made under another
+/// name and renamed, so no test runs it half written.
 pub fn let_in(name: &str) -> bool {
+    static LETTING_IN: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let Some(found) = real(name) else {
         return false;
     };
+    let _one_at_a_time = LETTING_IN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let programs = sandbox().join("bin");
     std::fs::create_dir_all(&programs).expect("the sandbox's bin");
-    let place = programs.join(found.file_name().expect("a program has a name"));
-    if !place.exists() && std::fs::hard_link(&found, &place).is_err() {
-        std::fs::copy(&found, &place).expect("a copy of the program in the sandbox");
+    let file = found.file_name().expect("a program has a name");
+    let place = programs.join(file);
+    if place.exists() {
+        return true;
     }
+    if std::fs::hard_link(&found, &place).is_ok() {
+        return true;
+    }
+    let partial = programs.join(format!("{}.partial", file.to_string_lossy()));
+    std::fs::copy(&found, &partial).expect("a copy of the program in the sandbox");
+    std::fs::rename(&partial, &place).expect("the copy put in place");
     true
 }

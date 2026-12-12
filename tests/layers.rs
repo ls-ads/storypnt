@@ -181,17 +181,23 @@ fn no_child_program_is_handed_anything_in_its_environment() {
     }
 }
 
-/// `source` without the body of `fn fenced`, after checking that it is
-/// built for debug alone.
+/// `source` without the body of `fn fenced`, after checking that
+/// storypnt itself puts it on a program only in a debug build: the
+/// helpers are there in every build, for a test program built for
+/// release, but a storypnt built for release fences nothing.
 fn fence_taken_out(source: &str) -> String {
     // A checkout on Windows may have CRLF line ends.
     let source = source.replace("\r\n", "\n");
     let source = source.as_str();
     let start = source.find("fn fenced(").expect("host.rs has its fence");
-    assert!(
-        source[..start].trim_end().ends_with("#[cfg(debug_assertions)]"),
-        "the fence is in a release build"
-    );
+    for (at, _) in source.match_indices("fenced(&mut command, sandbox)") {
+        let before = &source[..at];
+        let gate = before.rfind("#[cfg(debug_assertions)]").expect("a gate on the fence");
+        assert!(
+            !before[gate..].contains("\n}\n") && !before[gate..].contains("fn "),
+            "storypnt fences a program in a release build"
+        );
+    }
     let end = start + source[start..].find("\n}\n").expect("the fence ends");
     format!("{}{}", &source[..start], &source[end..])
 }
@@ -211,6 +217,12 @@ fn no_program_is_started_but_through_host() {
             assert!(
                 !line.contains("Command::new("),
                 "src/{name} starts a program outside host.rs: {}",
+                line.trim()
+            );
+            // The fence is for test programs, which call it themselves.
+            assert!(
+                !line.contains("host::fence("),
+                "src/{name} fences a program: {}",
                 line.trim()
             );
         }
