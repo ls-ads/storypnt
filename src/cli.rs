@@ -20,6 +20,9 @@ Usage:
         [--chapter NAME | --part NAME]
                           write the book as markdown, chapters, text, html,
                           epub, kindle or docx; or bible, the world as notes
+  storypnt import STORY MANUSCRIPT
+                          bring a Markdown or text manuscript in as chapters
+                          and scenes
   storypnt dump STORY [-o|--out FILE]
                           write the whole story as one text file, for git
   storypnt load TEXT [-o|--out STORY]
@@ -127,6 +130,14 @@ leave those readings out.
 plan shows what run would do, in the same words, and stops there: no
 model is asked anything and nothing is spent.
 
+import reads a manuscript you have already written into the story, after
+what it tells: in Markdown, a heading is a chapter (with two levels, the
+higher are parts); in plain text, a short line that starts Chapter or
+Part. A line of ***, * * * or --- breaks a scene. Each scene becomes an
+event told on the page, named by its first words, with its text kept as
+your prose. Make the story with new first; u takes the import back a
+step at a time.
+
 dump writes the story's kinds, fields and objects and the current prose
 of each scene, beside the story as STORY.txt unless --out names the file.
 load makes a story file of it again: the same story, with the same ids,
@@ -177,6 +188,9 @@ pub enum Command {
         /// One chapter or part alone, with `--chapter` or `--part`.
         piece: Option<Piece>,
     },
+    /// `import STORY MANUSCRIPT`: bring a Markdown or text manuscript into
+    /// the story as chapters and scenes. (OUT-008)
+    Import { story: PathBuf, manuscript: PathBuf },
     /// `dump STORY [--out FILE]`: write the whole story as text. (FILE-009)
     Dump { story: PathBuf, out: Option<PathBuf> },
     /// `load TEXT [--out STORY]`: make a new story file from that text.
@@ -261,6 +275,10 @@ pub fn parse(args: &[OsString]) -> Command {
         [word, rest @ ..] if crate::tool_cli::is_tool(&word.to_string_lossy()) => {
             crate::tool_cli::parse(&word.to_string_lossy(), rest).map_or(Command::Usage, Command::Tool)
         }
+        [word, story, manuscript] if word == "import" && !is_flag(story) && !is_flag(manuscript) => Command::Import {
+            story: PathBuf::from(story),
+            manuscript: PathBuf::from(manuscript),
+        },
         [word, rest @ ..] if word == "export" => parse_export(rest),
         [word, rest @ ..] if word == "dump" => match parse_with_out(rest) {
             Some((story, out)) => Command::Dump { story, out },
@@ -329,7 +347,7 @@ fn is_group_command(group: &OsStr, what: &OsStr) -> bool {
 /// `./new`, as the usage says.
 fn is_command(arg: &OsStr) -> bool {
     [
-        "new", "mcp", "allow", "review", "tools", "export", "dump", "load", "config", "run", "plan",
+        "new", "mcp", "allow", "review", "tools", "import", "export", "dump", "load", "config", "run", "plan",
     ]
     .iter()
     .any(|word| arg == *word)

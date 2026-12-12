@@ -91,6 +91,7 @@ pub mod folders;
 pub mod harness;
 pub mod history;
 pub mod language;
+pub mod manuscript;
 pub mod mcp;
 pub mod model;
 pub mod names;

@@ -673,3 +673,41 @@ fn export_writes_the_story_bible_beside_the_story() {
     );
     assert_eq!(piece.status.code(), Some(1));
 }
+
+/// A manuscript comes in as chapters and scenes, its text the author's
+/// own prose, after what the story tells already. (OUT-008)
+#[test]
+fn import_brings_a_manuscript_in_as_chapters_and_scenes() {
+    let folder = Folder::new();
+    let path = folder.file("tides.storypnt");
+    storypnt::tools::Story::create(&path).unwrap().close().unwrap();
+    std::fs::write(
+        folder.file("tides.md"),
+        "# Low Water\n\nThe stair gave way.\n\n* * *\n\nMorning came.\n\n# The Letter\n\nIt was forged.\n",
+    )
+    .unwrap();
+    let output = storypnt_in(folder.path(), &["import", "tides.storypnt", "tides.md"]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert_eq!(
+        text(&output.stdout),
+        "brought in 2 chapters and 3 scenes, 9 words, as your own prose\n"
+    );
+    let outline = storypnt_in(folder.path(), &["--json", "outline", "tides.storypnt"]);
+    let answer: serde_json::Value = serde_json::from_slice(&outline.stdout).unwrap();
+    assert_eq!(
+        (answer["chapters"].clone(), answer["scenes"].clone()),
+        (2.into(), 3.into()),
+        "{answer}"
+    );
+    assert_eq!(answer["items"][2]["writer"], "the author", "{answer}");
+    let prose = storypnt_in(folder.path(), &["prose", "tides.storypnt", "--chapter", "The Letter"]);
+    assert!(
+        text(&prose.stdout).contains("It was forged."),
+        "{}",
+        text(&prose.stdout)
+    );
+
+    std::fs::write(folder.file("empty.txt"), "\n\n").unwrap();
+    let empty = storypnt_in(folder.path(), &["import", "tides.storypnt", "empty.txt"]);
+    assert_eq!(empty.status.code(), Some(1));
+}

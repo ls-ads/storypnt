@@ -38,6 +38,9 @@ storypnt \- a story-writing harness for the terminal
 .RB [ \-\-out
 .IR place ]
 .br
+.B storypnt import
+.I story manuscript
+.br
 .B storypnt dump
 .I story
 .RB [ \-\-out
@@ -189,6 +192,25 @@ Write only that chapter or part, by its name or id, from the same draft.
 The file is named for its place in the book, such as
 .IR tides\-draft\-3\-chapter\-2.md .
 .RE
+.TP
+.BI "storypnt import" " story manuscript"
+Bring a manuscript already written into the story, after what it tells.
+In Markdown
+.RI ( .md )
+each heading is a chapter, and with two levels of heading the higher are
+parts; in plain text, a short line that starts
+.B Chapter
+or
+.B Part
+heads one.
+A line of
+.BR *** ,
+.B * * *
+or
+.B \-\-\-
+breaks a scene.
+Each scene becomes an event told on the page, named by its first words,
+with its text kept as your own prose.
 .TP
 .BI "storypnt dump" " story"
 Write the whole story as one text file, for git: its kinds, fields and

@@ -14,6 +14,7 @@ storypnt new STORY
 storypnt check STORY [--scene SCENE]
 storypnt authorship STORY [--scene SCENE]
 storypnt export STORY [--format FORMAT] [--out PLACE] [--chapter NAME | --part NAME]
+storypnt import STORY MANUSCRIPT
 storypnt dump STORY [--out FILE]
 storypnt load TEXT [--out STORY]
 storypnt run STORY [WHAT] [--model NAME] [--budget DOLLARS] [--budget-tokens N]
@@ -170,6 +171,30 @@ An ebook's cover is the JPEG or PNG beside the story named for it:
 one, an `epub` gets a plain cover, and a `kindle` book none, since Kindle
 Direct Publishing adds the cover you upload. [books.md](books.md) says
 more.
+
+## storypnt import
+
+`storypnt import` STORY MANUSCRIPT brings a manuscript you have already
+written into the story, after whatever it tells: make the story with
+`storypnt new` first. A file ending `.md` or `.markdown` is read as
+Markdown, anything else as plain text.
+
+| In | A part | A chapter | A scene break |
+|---|---|---|---|
+| Markdown | The higher of two heading levels | A heading (the next level, if there are parts) | A deeper heading, or `***`, `* * *` or `---` alone |
+| Plain text | A short line that starts `Part` | A short line that starts `Chapter` | `***`, `* * *` or `---` alone |
+
+Text before the first heading is a chapter of its own, numbered. Each
+scene becomes an event told on the page, named by its first words, in its
+chapter, with its text kept as your own prose, so a model's draft never
+takes its place. Plain text with no blank lines has a paragraph to a
+line. Everything it adds is ordinary changes: `u` in the terminal view
+takes them back, one at a time.
+
+```sh
+storypnt new tides
+storypnt import tides.storypnt manuscript.md
+```
 
 ## storypnt dump and storypnt load
 

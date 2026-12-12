@@ -34,6 +34,7 @@ fn main() -> ExitCode {
             out,
             piece,
         } => export_story(&story, format.as_deref(), out.as_deref(), piece.as_ref()),
+        Command::Import { story, manuscript } => import_manuscript(&story, &manuscript),
         Command::Dump { story, out } => dump_story(&story, out.as_deref()),
         Command::Load { text, out } => load_story(&text, out.as_deref()),
         Command::Config(args) => configure(&args),
@@ -152,6 +153,33 @@ fn export_bible(path: &Path, out: Option<&Path>, piece: Option<&Piece>) -> Resul
     let place = out.map_or_else(|| cli::bible_path(path), Path::to_path_buf);
     tools::write_whole(&place, &text)?;
     println!("wrote the story bible to {}", place.display());
+    Ok(())
+}
+
+/// Bring a manuscript into the story as chapters and scenes. (OUT-008)
+fn import_manuscript(path: &Path, manuscript: &Path) -> Result<(), String> {
+    let shown = manuscript.display();
+    let text = std::fs::read_to_string(manuscript).map_err(|error| format!("cannot read {shown}: {error}"))?;
+    let markdown = manuscript
+        .extension()
+        .is_some_and(|ending| ending.eq_ignore_ascii_case("md") || ending.eq_ignore_ascii_case("markdown"));
+    let book = storypnt::manuscript::read(&text, markdown);
+    if book.parts.is_empty() {
+        return Err(format!("{shown} holds no text to bring in"));
+    }
+    let mut story = Story::open(path)?;
+    let brought = storypnt::manuscript::bring_in(&mut story, &book);
+    story.close()?;
+    let brought = brought?;
+    let parts = match brought.parts {
+        0 => String::new(),
+        1 => "1 part, ".to_string(),
+        n => format!("{n} parts, "),
+    };
+    println!(
+        "brought in {parts}{} chapters and {} scenes, {} words, as your own prose",
+        brought.chapters, brought.scenes, brought.words
+    );
     Ok(())
 }
 
