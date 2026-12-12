@@ -12,7 +12,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::config::Configured;
-use crate::provider::{self, Wire};
+use crate::provider;
 
 /// The longest a plan waits for the vendors, all of them together.
 const ASKING: Duration = Duration::from_secs(10);
@@ -24,7 +24,7 @@ pub fn any_to_ask(models: &[Configured]) -> bool {
 }
 
 fn to_ask(model: &provider::Model) -> bool {
-    model.prices.is_none() && model.wire == Wire::Compatible && !model.is_local()
+    model.prices.is_none() && model.vendor_may_say_its_price()
 }
 
 /// Ask the vendor of each model whose price the author has not set what it

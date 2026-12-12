@@ -1706,7 +1706,8 @@ Everywhere
   :                a command: :state :states :compare :draft :drafts
                    :branches :history :kind :define :knows :content
                    :stale :checks :authorship :files :export :run :talk
-  Ctrl-c           stop a run at work, or a model answering in a talk
+  Ctrl-c           stop a run at work, or a model answering in a talk;
+                   with nothing at work, quit
   Ctrl-l           read the story again and redraw the screen
   ?                this list
   q                quit; every change is already saved (a run at work

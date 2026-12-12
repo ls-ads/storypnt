@@ -962,7 +962,7 @@ fn passes(key: &str) -> Option<Passes> {
         // storypnt's own words, and which way a move went. (CLI-011)
         "entry" | "actor_class" | "way" => Passes::Code,
         "items" | "changed" | "refused" | "fields" | "shares" | "changes" | "proposals" | "steps" | "runs"
-        | "batches" => Passes::Holds,
+        | "batches" | "by_check" => Passes::Holds,
         _ => return None,
     })
 }
@@ -1481,15 +1481,35 @@ fn check(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
         "scenes": counts.map(|(_, scenes)| scenes),
         "findings": findings.len(),
         "readings": readings.len(),
+        "by_check": by_check(&findings),
     });
     // Which check found what, and where, is read from the story's content:
-    // without the power, an agent gets the counts alone.
+    // without the power, an agent gets the counts alone, in all and for
+    // each kind of check. (CHECK-011, AGENT-018)
     if agent.content() {
         fields["items"] = json!(items);
     }
     let mut answer = Answer::data(&text, fields);
     answer.found = !findings.is_empty();
     Ok(answer)
+}
+
+/// How many findings each kind of check made, in the order the checks run.
+fn by_check(findings: &[crate::check::Finding]) -> Json {
+    let mut counted: Vec<(&str, usize)> = Vec::new();
+    for finding in findings {
+        let label = finding.check.label();
+        match counted.iter_mut().find(|(seen, _)| *seen == label) {
+            Some((_, count)) => *count += 1,
+            None => counted.push((label, 1)),
+        }
+    }
+    Json::Array(
+        counted
+            .into_iter()
+            .map(|(check, count)| json!({ "check": check, "count": count }))
+            .collect(),
+    )
 }
 
 fn prose(agent: &mut Agent, args: &Json) -> Result<Answer, String> {

@@ -932,7 +932,17 @@ fn without_content_check_gives_counts_alone() {
         .unwrap()
         .unwrap();
     assert!(checked.json.get("items").is_none(), "{}", checked.json);
-    assert!(checked.json["findings"].is_u64(), "{}", checked.json);
+    let findings = checked.json["findings"].as_u64().unwrap();
+    // Counted for each kind of check too, adding up to the whole, and
+    // naming nothing of the story.
+    let by_check = checked.json["by_check"].as_array().unwrap();
+    assert!(findings > 0 && !by_check.is_empty(), "{}", checked.json);
+    let summed: u64 = by_check.iter().map(|kind| kind["count"].as_u64().unwrap()).sum();
+    assert_eq!(summed, findings, "{}", checked.json);
+    for kind in by_check {
+        assert_eq!(kind.as_object().unwrap().len(), 2, "{kind}");
+    }
+    assert!(!checked.json.to_string().contains(MARK), "{}", checked.json);
 
     let mut person = book.agent(Powers::person());
     let checked = storypnt::toolbox::run(&mut person, "check", &json!({}))

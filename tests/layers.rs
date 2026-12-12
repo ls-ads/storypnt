@@ -172,3 +172,36 @@ fn no_child_program_is_handed_anything_in_its_environment() {
         }
     }
 }
+
+/// What is known of each vendor lives with the code that speaks to it:
+/// outside `provider/` and the settings that name a format (`config`),
+/// no code picks out one vendor's format or names a vendor's host, so
+/// adding a vendor touches its own module and nothing else. A module's
+/// unit tests may name one. (MODEL-003)
+#[test]
+fn no_vendor_is_known_outside_provider() {
+    let may_know = |name: &str| name.starts_with("provider/") || name.starts_with("config");
+    let vendors = [
+        "Wire::Anthropic",
+        "Wire::OpenAi",
+        "Wire::Gemini",
+        "Wire::Compatible",
+        "anthropic.com",
+        "openai.com",
+        "googleapis.com",
+        "openrouter.ai",
+        "msgbatch",
+    ];
+    let mut found = Vec::new();
+    for (name, source) in sources().iter().filter(|(name, _)| !may_know(name)) {
+        let before_tests = source.split("#[cfg(test)]").next().unwrap_or_default();
+        for line in code(before_tests) {
+            for vendor in vendors {
+                if line.contains(vendor) {
+                    found.push(format!("{name}: {}", line.trim()));
+                }
+            }
+        }
+    }
+    assert!(found.is_empty(), "vendor code outside provider:\n{}", found.join("\n"));
+}

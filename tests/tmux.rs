@@ -249,10 +249,9 @@ fn an_author_fills_a_story_in_tmux_quits_reopens_and_undoes() {
     tmux.type_text("x");
     tmux.wait_for_gone("keys · sheet");
 
-    // Ctrl-C does not end the session; q does, and leaves the one file.
+    // With nothing at work, Ctrl-C ends the session as q does, and
+    // leaves the one file. (NAV-008)
     tmux.press("C-c");
-    tmux.wait_for("press q to quit");
-    tmux.type_text("q");
     tmux.wait_for_exit();
     assert_eq!(folder.names(), ["bell.storypnt"]);
 

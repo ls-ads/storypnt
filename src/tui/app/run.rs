@@ -532,9 +532,12 @@ impl App {
 
     /// Ctrl-c: stop the run at work. The call in flight ends at once, and
     /// nothing of its answer is kept. (SAFE-005)
+    /// Ctrl-c: stop the run at work, as the family's tools do; with none,
+    /// quit, as `q` does. No change waits to be written, so there is
+    /// nothing to lose and nothing to ask. (NAV-008, convention 11.3)
     pub(super) fn stop_run(&mut self) {
         let Some(live) = &mut self.run.live else {
-            self.say("press q to quit");
+            self.ask_to_quit();
             return;
         };
         let run = live.run;

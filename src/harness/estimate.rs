@@ -9,7 +9,7 @@
 //! story's own versions, model by model, once there are enough of them.
 //! (D-031)
 
-use crate::provider::{Model, Usage, Wire};
+use crate::provider::{Model, Usage};
 use crate::tools::ModelUse;
 
 /// A scene with no word target is planned at this length.
@@ -34,17 +34,6 @@ const AROUND: u64 = 500;
 /// tokens written: two or three scenes.
 const ENOUGH_TO_LEARN: i64 = 3_000;
 
-/// Tokens a vendor counts for a word of English, before the story's own
-/// versions can say: a tokenizer makes an ordinary word one token or a
-/// little more, and some newer ones make more.
-fn tokens_per_word(wire: Wire) -> f64 {
-    match wire {
-        Wire::Anthropic => 1.8,
-        Wire::OpenAi | Wire::Gemini => 1.35,
-        Wire::Compatible | Wire::Agent => 1.5,
-    }
-}
-
 /// How many tokens a model is expected to count, for what it is sent and
 /// for what it writes.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -60,7 +49,7 @@ pub struct Ratios {
 /// The ratios for `model`, learned from what its versions in this story
 /// came to where there are enough of them.
 pub fn ratios(model: &Model, history: &[ModelUse]) -> Ratios {
-    let per_word = tokens_per_word(model.wire);
+    let per_word = model.tokens_per_word();
     let mut ratios = Ratios {
         input: per_word / CHARS_PER_WORD,
         output: per_word,
@@ -124,7 +113,7 @@ pub fn chars_of_words(words: u64) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::provider::KeySource;
+    use crate::provider::{KeySource, Wire};
 
     fn model(wire: Wire) -> Model {
         Model {

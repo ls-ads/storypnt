@@ -213,6 +213,25 @@ pub struct Model {
 }
 
 impl Model {
+    /// Tokens this model's vendor counts for a word of English, before a
+    /// story's own versions can say: a tokenizer makes an ordinary word one
+    /// token or a little more, and some newer ones make more. Each vendor's
+    /// figure is kept here, with the rest of what is known of it. (MODEL-003)
+    pub fn tokens_per_word(&self) -> f64 {
+        match self.wire {
+            Wire::Anthropic => 1.8,
+            Wire::OpenAi | Wire::Gemini => 1.35,
+            Wire::Compatible | Wire::Agent => 1.5,
+        }
+    }
+
+    /// Whether this model's vendor may say what the model costs, when
+    /// asked: a hosted endpoint speaking the compatible format, as
+    /// OpenRouter does. (MODEL-003, MODEL-004)
+    pub fn vendor_may_say_its_price(&self) -> bool {
+        self.wire == Wire::Compatible && !self.is_local()
+    }
+
     /// The model's name and vendor, as a version records them.
     pub fn signature(&self) -> String {
         format!("{} ({})", self.id, self.vendor)

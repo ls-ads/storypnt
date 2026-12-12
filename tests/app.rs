@@ -1050,12 +1050,14 @@ fn question_mark_lists_the_keys_of_the_pane_in_focus() {
     assert!(session.shows("keys · draft"));
 }
 
+/// Ctrl-c with nothing at work quits, as q does; while typing, q is a
+/// letter. (NAV-008)
 #[test]
-fn only_q_quits_and_ctrl_c_says_so() {
+fn ctrl_c_quits_when_nothing_is_at_work_and_q_while_typing_is_a_letter() {
     let mut session = Session::with_two_objects();
     session.ctrl('c');
-    assert_eq!(session.status(), "press q to quit");
-    assert!(!session.app.quit);
+    assert!(session.app.quit);
+    let mut session = Session::with_two_objects();
     // q while typing is a letter, not a command.
     session.keys("aqueen of the quay\n");
     assert!(!session.app.quit);

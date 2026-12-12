@@ -30,7 +30,7 @@ line, and `Esc` lets go of it.
 | `'a` | Go back to mark `a`, from any view. A backtick in place of the quote does the same. |
 | `Ctrl-l` | Read the story again from its file and draw the whole screen afresh, as after something else has drawn over it. |
 | `?` | The keys of the pane in focus, then these. |
-| `Ctrl-c` | Stop the run at work. The call ends at once, and nothing of the answer it was writing is kept. |
+| `Ctrl-c` | Stop the run at work. The call ends at once, and nothing of the answer it was writing is kept. With nothing at work, quit, as `q` does. |
 | `q` | Quit. Every change is already saved. A run at work is stopped first, and `q` again quits at once. |
 | `Esc` | Let go of a count, or of the first key of a two-key command. |
 
