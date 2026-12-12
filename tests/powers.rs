@@ -676,3 +676,40 @@ fn an_agents_proposal_the_author_applied_is_the_authors_to_take_back() {
         .unwrap();
     assert!(refused.contains("the author's own change"), "{refused}");
 }
+
+/// Without content, a change names objects by id only, a reference's value
+/// included, and a name that exists is refused in the same words as one
+/// that does not: no proposal tells an agent which names the story holds.
+/// (SAFE-013)
+#[test]
+fn without_content_a_proposal_is_no_way_to_learn_a_name() {
+    let book = Book::new();
+    let mut agent = book.agent(Powers::default());
+    let mut refusal = |changes: Json| {
+        storypnt::toolbox::run(&mut agent, "add_proposal", &json!({ "changes": changes }))
+            .unwrap()
+            .err()
+            .unwrap()
+    };
+    let real = refusal(json!([{ "delete": format!("Mira {MARK}") }]));
+    let made_up = refusal(json!([{ "delete": "Nobody At All" }]));
+    assert_eq!(real, made_up);
+    assert!(real.contains("names objects by id"), "{real}");
+    assert!(!real.contains(MARK));
+
+    // A reference's value too: the relationship's people, or an event's.
+    let event = book.stair.clone();
+    let real = refusal(json!([{ "set": event.as_str(), "field": "who", "value": format!("Mira {MARK}") }]));
+    let made_up = refusal(json!([{ "set": event.as_str(), "field": "who", "value": "Nobody At All" }]));
+    assert_eq!(real, made_up);
+
+    // By id it is asked for, and waits in Review.
+    let asked = storypnt::toolbox::run(
+        &mut agent,
+        "add_proposal",
+        &json!({ "changes": [{ "delete": book.mira.as_str() }] }),
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(asked.json["changed"]["waiting"], true, "{}", asked.json);
+}

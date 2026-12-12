@@ -671,8 +671,9 @@ fn without_content(agent: &mut Agent, name: &str, args: &Json) -> Result<Answer,
     // built-in key. propose takes the agent's own words, and tells
     // nothing back but ids and counts.
     let mut args = args.clone();
-    if name != "add_proposal" {
-        by_id_only(&world, &mut args)?;
+    match name {
+        "add_proposal" => changes_by_id_only(&world, &args)?,
+        _ => by_id_only(&world, &mut args)?,
     }
     if name == "kinds" {
         return kinds_without_content(&world, &args);
@@ -686,6 +687,54 @@ fn without_content(agent: &mut Agent, name: &str, args: &Json) -> Result<Answer,
     answer.json = withheld(&world, None, &answer.json).unwrap_or_else(|| json!({}));
     answer.text = answer.json.to_string();
     Ok(answer)
+}
+
+/// Without the content power, a change addresses objects by id or `#N`
+/// only, a reference field's value included, and anything else is refused
+/// in the same words whether or not a thing of that name exists: else a
+/// proposal that succeeds would tell an agent a name is in the story.
+/// Checked before anything is looked up by name. (SAFE-013)
+fn changes_by_id_only(world: &World, args: &Json) -> Result<(), String> {
+    const REFUSED: &str = "without the content power, a change names objects by id, or #N for one this proposal \
+                           adds: outline, list and events give ids";
+    let known = |text: &str| {
+        let text = text.trim();
+        world.contains(&Id::new(text)) || text.strip_prefix('#').is_some_and(|n| n.parse::<u32>().is_ok())
+    };
+    for change in args["changes"].as_array().into_iter().flatten() {
+        for key in ["set", "delete"] {
+            if let Some(target) = change.get(key)
+                && !target.as_str().is_some_and(known)
+            {
+                return Err(REFUSED.to_string());
+            }
+        }
+        // A reference's value names objects too: only ids, comma- or
+        // space-separated. Its object's kind says whether the field is
+        // one; an object added here (#N) is judged by the field's key on
+        // any kind.
+        let (Some(target), Some(field), Some(value)) =
+            (change["set"].as_str(), change["field"].as_str(), change.get("value"))
+        else {
+            continue;
+        };
+        let target = Id::new(target.trim());
+        let kinds: Vec<&Id> = match world.kind_of(&target) {
+            Some(kind) => vec![&kind.id],
+            None => world.kinds().iter().map(|kind| &kind.id).collect(),
+        };
+        let reference = kinds
+            .iter()
+            .filter_map(|kind| world.field_by_key(kind, field))
+            .any(|field| field.shape.is_reference());
+        if reference {
+            let text = value.as_str().unwrap_or_default();
+            if !text.split([',', ' ']).filter(|word| !word.trim().is_empty()).all(known) {
+                return Err(REFUSED.to_string());
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The arguments that name a thing in the story.
