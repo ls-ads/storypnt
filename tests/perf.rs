@@ -409,16 +409,63 @@ fn a_story_of_2000_objects_and_500000_words_stays_quick() {
         Duration::from_millis(16),
     );
 
-    // PERF-007: this process only opened the story and worked on it; it
-    // was made in another.
-    match resident_mb() {
+    // PERF-007: memory with the story open, read in a process that does
+    // only that. This one has also dumped, loaded, exported and briefed
+    // the whole book, and an allocator may keep what those took.
+    let measured = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "the_big_story_is_opened_apart",
+            "--exact",
+            "--ignored",
+            "--nocapture",
+            "--quiet",
+        ])
+        .env(OPEN_AT, &path)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&measured.stdout).into_owned();
+    assert!(measured.status.success(), "the story was not opened apart: {said}");
+    match said.lines().find_map(|line| line.strip_prefix("resident: ")) {
         Some(mb) => {
-            eprintln!("memory: {mb:.1} MB (limit 50 MB)");
+            let mb: f64 = mb.trim().parse().unwrap();
+            eprintln!("memory, the story open: {mb:.1} MB (limit 50 MB)");
             if !cfg!(debug_assertions) {
-                assert!(mb < 50.0, "{mb:.1} MB in memory");
+                assert!(mb < 50.0, "{mb:.1} MB in memory with the story open");
             }
         }
         None => eprintln!("memory: could not be read here"),
+    }
+}
+
+/// Where `the_big_story_is_opened_apart` opens the story, when it is run
+/// for that.
+const OPEN_AT: &str = "STORYPNT_PERF_OPEN_AT";
+
+/// Open the big story as the viewer does, show World, Plot and Draft, and
+/// say on standard output how much memory this process holds: what
+/// PERF-007 bounds, with nothing else done first. Run alone, it does
+/// nothing.
+#[test]
+#[ignore = "run by the test above, in a process of its own"]
+fn the_big_story_is_opened_apart() {
+    let Some(path) = std::env::var_os(OPEN_AT) else {
+        return;
+    };
+    let path = std::path::PathBuf::from(path);
+    let story = Story::open(&path).unwrap();
+    let mut app = App::new(story, "big".to_string(), Theme::catppuccin_mocha()).unwrap();
+    app.copying(Places::at(path.with_extension("places")), &path);
+    let mut screen = Screen {
+        app,
+        terminal: Terminal::new(TestBackend::new(100, 30)).unwrap(),
+    };
+    screen.draw();
+    screen.keys("jj\t18j");
+    screen.keys("gtzR");
+    screen.keys("/Event 12.4\n");
+    screen.keys("gt");
+    if let Some(mb) = resident_mb() {
+        println!("resident: {mb:.1}");
     }
 }
 
