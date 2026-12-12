@@ -949,3 +949,39 @@ fn without_content_check_gives_counts_alone() {
         told.json
     );
 }
+
+/// Without the content power a guess is no oracle either: prose that is
+/// the current version word for word is answered as any other prose is,
+/// and a choice is refused in the same words whether the option guessed
+/// is one of the story's or not. (SAFE-013)
+#[test]
+fn without_content_a_right_guess_answers_as_a_wrong_one() {
+    let book = Book::new();
+    let mut story = Story::open(&book.path).unwrap();
+    let technique = kind(&mut story, "technique");
+    let irony = story.add_object(&technique, "Irony").unwrap();
+    drop(story);
+    let mut agent = book.agent(Powers::default());
+    let current = format!("The stair gave way under {MARK}f.");
+    let scene = first_scene(&book);
+    let (right, kept_right) = given(&mut agent, "save_prose", &json!({ "scene": scene, "text": current }));
+    let (wrong, kept_wrong) = given(
+        &mut agent,
+        "save_prose",
+        &json!({ "scene": scene, "text": "Not what it says." }),
+    );
+    assert!(kept_right && kept_wrong, "{right}\n{wrong}");
+    let shape = |said: &str| {
+        let json: Json = serde_json::from_str(said.lines().next().unwrap()).unwrap();
+        let changed = &json["changed"];
+        let mut keys: Vec<String> = changed.as_object().unwrap().keys().cloned().collect();
+        keys.sort();
+        (keys, changed["kept"].clone(), changed["current"].clone())
+    };
+    assert_eq!(shape(&right), shape(&wrong), "{right}\n{wrong}");
+
+    let set = |value: &str| json!({ "changes": [{ "set": irony.as_str(), "field": "sort", "value": value }] });
+    let (one, _) = given(&mut agent, "add_proposal", &set("dramatic irony"));
+    let (none, _) = given(&mut agent, "add_proposal", &set("no such sort"));
+    assert_eq!(one, none);
+}

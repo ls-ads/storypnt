@@ -814,11 +814,24 @@ fn changes_by_id_only(world: &World, args: &Json) -> Result<(), String> {
             None => world.kinds().iter().map(|kind| &kind.id).collect(),
         };
         let field = field.trim();
-        let reference = kinds
+        let named: Vec<&crate::model::Field> = kinds
             .iter()
             .flat_map(|kind| world.fields(kind))
             .filter(|found| found.id.as_str() == field || found.key == field)
-            .any(|found| found.shape.is_reference());
+            .collect();
+        // A choice is set by one of its options' names, which an agent
+        // without the power is never shown: whether a guess was taken
+        // would tell it them. So no choice is set, whatever is given.
+        // (SAFE-013)
+        if named
+            .iter()
+            .any(|found| matches!(found.shape, crate::model::Shape::Choice(_)))
+        {
+            return Err(
+                "without the content power, a choice field is not set: its options are the story's own".to_string(),
+            );
+        }
+        let reference = named.iter().any(|found| found.shape.is_reference());
         if reference {
             let text = value.as_str().unwrap_or_default();
             if !text.split([',', ' ']).filter(|word| !word.trim().is_empty()).all(known) {

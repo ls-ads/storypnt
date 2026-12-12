@@ -443,3 +443,48 @@ impl NotBatched for Asked {
         Asked { batch: false, ..self }
     }
 }
+
+/// What a run spends counts against an agent's budget even while its
+/// batch is still out and unbilled: a run stopped on one is charged what
+/// its plan expected, so starting run after run cannot spend past the
+/// budget; carried on to its end, the charge settles at what was spent.
+/// (SAFE-015, MODEL-011)
+#[test]
+fn a_batch_still_out_is_charged_its_estimate_until_it_ends() {
+    use storypnt::policy::{Agent, Power, Powers, StoryKey, Trust};
+    let folder = Folder::new();
+    let (path, _) = story(&folder);
+    let (standin, routes) = Standin::routed(at_work());
+    let models = claude(&standin);
+    let story = Story::open(&path).unwrap();
+    let key = StoryKey::of(&story, &path).unwrap();
+    drop(story);
+    let own = folder.file("own");
+    Trust::at(own.clone()).set(&key, &[Power::Spend]).unwrap();
+    let powers = Powers {
+        spend: Some(50_000_000),
+        spend_tokens: Some(10_000_000),
+        ..Powers::default()
+    };
+    let mut agent = Agent::open(&path, Trust::at(own), powers).unwrap();
+
+    let plan = agent.plan_asked(&asked_to_batch(false), &models).unwrap();
+    let expected = (plan.cost().unwrap(), plan.tokens());
+    assert!(expected.0 > 0 && expected.1 > 0, "{expected:?}");
+    let stopped = agent.run_plan(&plan, &models).unwrap();
+    assert_eq!(stopped.state, "stopped", "{}", stopped.note);
+    let (cost, tokens) = agent.spent();
+    assert!(cost >= expected.0, "charged {cost}, expected {}", expected.0);
+    assert!(tokens >= expected.1, "charged {tokens} tokens, expected {}", expected.1);
+
+    // Carried on once the batch has ended, it is charged what it spent.
+    standin.reroute(&routes, ended(&[succeeded("step-1", "The storm broke at dawn.")]));
+    let plan = agent.plan_asked(&Asked::default(), &models).unwrap();
+    let finished = agent.run_plan(&plan, &models).unwrap();
+    assert_eq!(finished.state, "done", "{}", finished.note);
+    let story = Story::open(&path).unwrap();
+    let row = story.runs().unwrap().pop().unwrap();
+    let recorded = (row.cost as u64, (row.tokens_in + row.tokens_out) as u64);
+    drop(story);
+    assert_eq!(agent.spent(), recorded);
+}

@@ -738,7 +738,11 @@ impl Story {
             return Err("prose belongs to a scene, or to the event a scene tells".to_string());
         };
         unlocked(&world, &scene, false)?;
-        if let Some((_, current)) = self.prose(&scene)?
+        // Nothing is kept for prose that is current word for word, but
+        // for one who may not read the story: told so, they would learn
+        // what the prose says by guessing it. (SAFE-013)
+        if !self.blind
+            && let Some((_, current)) = self.prose(&scene)?
             && current == text
         {
             return Ok(None);

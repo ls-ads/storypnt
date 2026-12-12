@@ -418,6 +418,10 @@ pub struct Agent {
     /// and in tokens: a budget granted is for the whole connection, not
     /// for each run. (SAFE-015)
     spent: (u64, u64),
+    /// What each run has been charged so far, so a run charged its
+    /// estimate while a batch was out is settled, not charged twice, when
+    /// it is carried on.
+    charged: std::collections::HashMap<i64, (u64, u64)>,
     /// The scenes that go only to the author's models, as they stand for
     /// the call being answered: nothing of them reaches this agent.
     /// (13.12)
@@ -590,6 +594,7 @@ impl Agent {
             powers,
             file_title,
             spent: (0, 0),
+            charged: std::collections::HashMap::new(),
             routed: Routed::default(),
             set_up_at: None,
         })
@@ -1070,7 +1075,7 @@ impl Agent {
     ) -> Result<(crate::harness::tasks::Ran, Vec<crate::store::StepRow>), String> {
         let run = crate::harness::start(&mut self.story, plan)?;
         let ran = crate::harness::tasks::work_task(&self.path, run, models);
-        self.charge(run)?;
+        self.charge(run, plan)?;
         let ran = ran?;
         let steps = self.story.run_steps(run)?;
         Ok((ran, steps))
@@ -1078,11 +1083,25 @@ impl Agent {
 
     /// Count what run `run` spent against this connection's budgets, as
     /// the story records it step by step: a run that ended in an error
-    /// still spent what it sent. (SAFE-015)
-    fn charge(&mut self, run: i64) -> Result<(), String> {
+    /// still spent what it sent. A run that stopped with a vendor's batch
+    /// still out has not been billed for it yet, so it is charged what
+    /// `plan` expected besides, until it is carried on to its end and
+    /// settled at what it spent. (SAFE-015)
+    fn charge(&mut self, run: i64, plan: &crate::harness::Plan) -> Result<(), String> {
         let row = self.story.run_row(run)?.ok_or("the run is no longer in the story")?;
-        self.spent.0 += row.cost.max(0) as u64;
-        self.spent.1 += (row.tokens_in + row.tokens_out).max(0) as u64;
+        let mut owed = (row.cost.max(0) as u64, (row.tokens_in + row.tokens_out).max(0) as u64);
+        let out = self
+            .story
+            .run_steps(run)?
+            .iter()
+            .any(|step| step.state == "waiting" && step.batch.is_some());
+        if out {
+            owed.0 += plan.cost().unwrap_or(0);
+            owed.1 += plan.tokens();
+        }
+        let before = self.charged.insert(run, owed).unwrap_or_default();
+        self.spent.0 = (self.spent.0 + owed.0).saturating_sub(before.0);
+        self.spent.1 = (self.spent.1 + owed.1).saturating_sub(before.1);
         Ok(())
     }
 
@@ -1146,7 +1165,7 @@ impl Agent {
                 }
             },
         );
-        self.charge(run)?;
+        self.charge(run, plan)?;
         worked?;
         Ok(ended)
     }
