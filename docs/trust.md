@@ -60,6 +60,16 @@ a run stops it straight away.
   model reached through its API has no tools at all. See
   [Subscriptions](models.md#subscriptions).
 
+## Who counts as you
+
+storypnt treats two things as you: the viewer, and the command line when
+it is typed at a terminal. A storypnt command run without a terminal, from
+a script or from an agent's shell, is treated as an agent is: the prose it
+saves waits for you to choose it, and it cannot revert your changes. The
+history records which of the three made each change. An agent that
+controls a shell can pretend to be a terminal, so this is a guard against
+mistakes, not against an agent set on getting round it.
+
 ## Your prose and your story
 
 - Saving a scene, by any writer, adds a version; the earlier ones stay.
@@ -72,9 +82,16 @@ a run stops it straight away.
   undoes it, even in a later session, and `g-` and `g+` reach the states on
   other branches of the history. Deleting something can be undone like
   any other change: `u` brings it back.
+- `storypnt history`, or `:history` in the viewer, lists every change and
+  every undo, redo and revert, newest first, with who made each and when.
+  A revert is shown, not only recorded.
 - Before storypnt upgrades a story file made by an older version, it keeps
   a copy of the file as it was, beside it, named for its format: for
   example `book.format-3.storypnt`.
+- Starting `storypnt mcp`, and anything an agent only reads through it,
+  leaves your story file as it is. An older story is never upgraded by an
+  agent's server: the server still starts, and the upgrade waits for you,
+  as `storypnt upgrade` or when you open the story yourself.
 
 ## Agents
 
@@ -89,6 +106,8 @@ a run stops it straight away.
   therefore always starts with agents proposing, and no agent can read or
   change the setting. Direct changes still appear in Review and are undone
   with `u`.
+- Even an agent allowed to change a story directly cannot revert a change
+  you made or make its own prose current over yours.
 - An agent's prose is kept as a version under the agent's name. Like a
   model's, it never takes the place of your words unless you choose it.
 - An agent is always named in the history and in the authorship record,
@@ -107,6 +126,15 @@ a run stops it straight away.
 - In a talk, each call sends the model you chose in its box everything
   said in the talk so far: your words, its answers, and what the story's
   tools gave it. Nothing goes until you press `y`, and again `Enter`.
+- A scene you send to a model of your own, because its content level is
+  past what your usual model may take, stays between you and that model:
+  agents are not given its prose, its brief, what a model found in it
+  (until you accept that into the story), or its name and the names of its
+  events. What your plan already says still reaches them: a later scene's
+  brief tells who knows what and how people stand afterwards, without
+  naming the events. Names are hidden only as whole words; a name of one
+  or two letters is not hidden, and a scene named with an everyday word
+  hides that word wherever it appears on its own.
 - storypnt reports nothing about you or your use of it: there is no
   telemetry, analytics, crash reporting or checking for updates. Only the
   code that calls a model can open a network
@@ -145,6 +173,10 @@ environment, so that it cannot bill by the token.
 - A talk shows what its first call should cost before anything is sent,
   and stops at a million tokens or $2 unless `:talk` names another budget.
   Each call is held to what is left, as a run's is.
+- A budget you give an agent to spend (`--allow-spend`) covers everything
+  it spends while its `storypnt mcp` server runs, across all its calls. It
+  starts afresh each time the server starts, so grant what one session
+  may spend. See [agents](agents.md).
 - An estimate is only an estimate. Prices come from storypnt's own table,
   which you can override for any model in `providers.ini`.
 - A run on a subscription costs nothing storypnt can count, so a limit in
