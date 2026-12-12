@@ -1,5 +1,5 @@
-//! storypnt is free software under a copyleft licence (ENG-009), and the
-//! two places that say which licence agree: the `license` field in
+//! storypnt's licence is a copyleft one (ENG-009), and the two places
+//! that say which licence agree: the `license` field in
 //! Cargo.toml, which crates.io and packagers read, and the LICENSE file,
 //! which a person reads.
 
