@@ -532,6 +532,53 @@ fn a_scene_task_with_no_scene_runs_over_the_books_scenes_a_page_at_a_time() {
     let _ = third;
 }
 
+/// A manuscript brought in is the author's prose with no records yet:
+/// extract, with no scene named, is prepared for each of its scenes, and
+/// what comes back waits in Review. (OUT-013)
+#[test]
+fn an_imported_manuscript_is_read_for_its_records_scene_by_scene() {
+    let folder = Folder::new();
+    let path = folder.file("tides.storypnt");
+    let mut story = Story::create(&path).unwrap();
+    let book = storypnt::manuscript::read(
+        "# Low Water\n\nMira climbed the stair.\n\n* * *\n\nThe lamp went out.\n",
+        true,
+    );
+    storypnt::manuscript::bring_in(&mut story, &book).unwrap();
+    drop(story);
+    let mut agent = Agent::open(
+        &path,
+        Trust::at(folder.file("state")),
+        Powers {
+            content: true,
+            ..Powers::default()
+        },
+    )
+    .unwrap();
+    agent.call("claude-code");
+
+    let prepared = call(&mut agent, "extract", json!({ "model": "caller" })).unwrap();
+    let items = prepared["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2, "{prepared}");
+    assert!(items.iter().all(|item| item["status"] == "prepared"), "{prepared}");
+    let first = &items[0];
+    assert!(
+        first["context"].as_str().unwrap().contains("Mira climbed the stair."),
+        "{first}"
+    );
+
+    let kept = call(
+        &mut agent,
+        "submit_task",
+        json!({ "scene": first["scene_id"], "task": "extract", "revision": first["revision"], "model": "qwen3",
+                "result": { "changes": [{ "add": "character", "name": "Mira" }] } }),
+    );
+    let kept = kept.unwrap();
+    assert_eq!(kept["status"], "recorded", "{kept}");
+    let waiting = call(&mut agent, "list_proposals", json!({})).unwrap();
+    assert!(waiting.to_string().contains("Mira"), "{waiting}");
+}
+
 #[test]
 fn on_the_command_line_a_batch_goes_to_a_model_after_a_yes() {
     let standin = Standin::start(vec![answer(&["The letter was under the step."], "stop")]);

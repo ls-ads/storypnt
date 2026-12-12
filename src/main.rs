@@ -277,9 +277,15 @@ fn import_manuscript(path: &Path, manuscript: &Path) -> Result<Told, String> {
         n => format!("{n} parts, "),
     };
     Ok(Told {
+        // The prose comes in with no records of who and what is in it:
+        // the extract task proposes them, for review. (OUT-013)
         text: format!(
-            "brought in {parts}{} chapters and {} scenes, {} words, as your own prose",
-            brought.chapters, brought.scenes, brought.words
+            "brought in {parts}{} chapters and {} scenes, {} words, as your own prose\n\
+             storypnt extract {} proposes the people, places and events it tells of, for review",
+            brought.chapters,
+            brought.scenes,
+            brought.words,
+            path.display()
         ),
         json: json!({
             "parts": brought.parts,

@@ -216,9 +216,16 @@ takes its place. Plain text with no blank lines has a paragraph to a
 line. Everything it adds is ordinary changes: `u` in the terminal view
 takes them back, one at a time.
 
+The prose comes in with no records of the people, places and events in
+it. `storypnt extract` STORY, with no scene named, has a model read each
+scene for them, a page of scenes at a time, and offers what it finds in
+Review; over MCP, `extract` with `model: caller` hands the same work to
+the calling agent's own model.
+
 ```sh
 storypnt new tides
 storypnt import tides.storypnt manuscript.md
+storypnt extract tides.storypnt --model opus
 ```
 
 ## storypnt dump and storypnt load

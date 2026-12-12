@@ -698,7 +698,8 @@ fn import_brings_a_manuscript_in_as_chapters_and_scenes() {
     assert!(output.status.success(), "{}", text(&output.stderr));
     assert_eq!(
         text(&output.stdout),
-        "brought in 2 chapters and 3 scenes, 9 words, as your own prose\n"
+        "brought in 2 chapters and 3 scenes, 9 words, as your own prose\n\
+         storypnt extract tides.storypnt proposes the people, places and events it tells of, for review\n"
     );
     let outline = storypnt_in(folder.path(), &["--json", "outline", "tides.storypnt"]);
     let answer: serde_json::Value = serde_json::from_slice(&outline.stdout).unwrap();
