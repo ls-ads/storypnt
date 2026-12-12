@@ -39,6 +39,7 @@
 pub mod address;
 mod agent;
 mod anthropic;
+pub mod batch;
 mod chat;
 mod gemini;
 mod http;

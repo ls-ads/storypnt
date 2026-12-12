@@ -71,7 +71,7 @@ fn a_format_1_story_is_upgraded_with_its_old_self_kept_and_nothing_lost() {
     let mut story = Story::open(&path).unwrap();
     assert_eq!(
         story.take_notice().as_deref(),
-        Some("upgraded to story format 7; the file as it was is kept as carried.format-1.storypnt")
+        Some("upgraded to story format 8; the file as it was is kept as carried.format-1.storypnt")
     );
     // Said once.
     assert_eq!(story.take_notice(), None);
@@ -113,7 +113,7 @@ fn a_format_1_story_is_upgraded_with_its_old_self_kept_and_nothing_lost() {
     // The copy is the story as it was, still format 1; the story is format 4
     // and opens again without another upgrade.
     assert_eq!(format_of(&folder.file("carried.format-1.storypnt")), 1);
-    assert_eq!(format_of(&path), 7);
+    assert_eq!(format_of(&path), 8);
     let mut again = Story::open(&path).unwrap();
     assert_eq!(again.take_notice(), None);
     again.close().unwrap();
@@ -128,7 +128,7 @@ fn a_format_2_story_is_upgraded_with_its_old_self_kept_and_nothing_lost() {
     let mut story = Story::open(&path).unwrap();
     assert_eq!(
         story.take_notice().as_deref(),
-        Some("upgraded to story format 7; the file as it was is kept as carried.format-2.storypnt")
+        Some("upgraded to story format 8; the file as it was is kept as carried.format-2.storypnt")
     );
 
     // What format 3 added: a scene can say which model writes it, and a
@@ -167,7 +167,7 @@ fn a_format_2_story_is_upgraded_with_its_old_self_kept_and_nothing_lost() {
     story.close().unwrap();
     assert_eq!(folder.names(), ["carried.format-2.storypnt", "carried.storypnt"]);
     assert_eq!(format_of(&folder.file("carried.format-2.storypnt")), 2);
-    assert_eq!(format_of(&path), 7);
+    assert_eq!(format_of(&path), 8);
 }
 
 #[test]
@@ -178,7 +178,7 @@ fn a_format_3_story_is_upgraded_with_its_old_self_kept_and_nothing_lost() {
     let mut story = Story::open(&path).unwrap();
     assert_eq!(
         story.take_notice().as_deref(),
-        Some("upgraded to story format 7; the file as it was is kept as carried.format-3.storypnt")
+        Some("upgraded to story format 8; the file as it was is kept as carried.format-3.storypnt")
     );
     has_its_publishing_sheet(&mut story);
     holds_what_format_3_made(&mut story);
@@ -186,7 +186,7 @@ fn a_format_3_story_is_upgraded_with_its_old_self_kept_and_nothing_lost() {
     story.close().unwrap();
     assert_eq!(folder.names(), ["carried.format-3.storypnt", "carried.storypnt"]);
     assert_eq!(format_of(&folder.file("carried.format-3.storypnt")), 3);
-    assert_eq!(format_of(&path), 7);
+    assert_eq!(format_of(&path), 8);
 }
 
 /// The sheet format 4 adds, with nothing set on it but what a new one
@@ -211,7 +211,7 @@ fn a_story_made_on_another_machine_opens_here_with_nothing_lost() {
     // Format 4 gains only the character's alive field. (D-040)
     assert_eq!(
         story.take_notice().as_deref(),
-        Some("upgraded to story format 7; the file as it was is kept as carried.format-4.storypnt")
+        Some("upgraded to story format 8; the file as it was is kept as carried.format-4.storypnt")
     );
 
     // The book's publishing details.
@@ -510,6 +510,7 @@ fn a_format_5_story_is_upgraded_to_record_who_decided_and_each_move() {
              ALTER TABLE proposal DROP COLUMN actor;
              ALTER TABLE proposal DROP COLUMN model;
              ALTER TABLE proposal DROP COLUMN profile;
+             ALTER TABLE run_step DROP COLUMN batch;
              PRAGMA user_version = 5;",
         )
         .unwrap();
@@ -518,9 +519,9 @@ fn a_format_5_story_is_upgraded_to_record_who_decided_and_each_move() {
     let mut story = Story::open(&path).unwrap();
     assert_eq!(
         story.take_notice().as_deref(),
-        Some("upgraded to story format 7; the file as it was is kept as five.format-5.storypnt")
+        Some("upgraded to story format 8; the file as it was is kept as five.format-5.storypnt")
     );
-    assert_eq!(format_of(&path), 7);
+    assert_eq!(format_of(&path), 8);
     let head = story.head().unwrap();
     let change = story.history_change(head).unwrap().unwrap();
     assert_eq!(
@@ -531,4 +532,14 @@ fn a_format_5_story_is_upgraded_to_record_who_decided_and_each_move() {
     story.undo().unwrap();
     let moves = story.moves().unwrap();
     assert_eq!((moves.len(), moves[0].left, moves[0].reached), (1, head, change.parent));
+    // Format 8: a run's step can keep the batch it went in. (MODEL-011)
+    let conn = Connection::open(&path).unwrap();
+    let has: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('run_step') WHERE name = 'batch'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(has, 1);
 }

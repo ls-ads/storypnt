@@ -192,7 +192,7 @@ impl Answer {
 
 /// The counts in the finished response. OpenAI's input count includes
 /// what was read from the cache, as storypnt's does.
-fn read_usage(data: &Json, got: &mut Got) {
+pub(super) fn read_usage(data: &Json, got: &mut Got) {
     let Some(usage) = data.pointer("/response/usage") else {
         return;
     };

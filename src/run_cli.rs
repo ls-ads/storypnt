@@ -123,6 +123,10 @@ pub fn run(
                     harness::begun(action, &title, &model, brief_chars)
                 )),
                 Report::Text(_) => None,
+                Report::Batch { id, model, done, of } => Some(match done {
+                    0 => format!("        batch {id} sent to {model}: {of} asks, answered within a day"),
+                    done => format!("        batch {id}: {done} of {of} answered"),
+                }),
                 Report::Ended {
                     state,
                     note,
@@ -208,6 +212,7 @@ fn plan_for(story: &mut Story, request: &Run, models: &[Configured]) -> Result<P
         new: request.new,
         no_extract: request.no_extract,
         no_check: request.no_check,
+        batch: request.batch,
     };
     harness::plan_asked(story, &request.story, &asked, models)
 }

@@ -21,7 +21,7 @@ const VERSION: &str = "2026-10-21";
 pub(super) struct Anthropic;
 
 impl Anthropic {
-    fn headers(key: Option<&Key>) -> Vec<(&'static str, String)> {
+    pub(super) fn headers(key: Option<&Key>) -> Vec<(&'static str, String)> {
         let mut headers = vec![("anthropic-version", VERSION.to_string())];
         if let Some(key) = key {
             headers.push(("x-api-key", key.reveal().to_string()));
@@ -297,7 +297,7 @@ impl Answer {
 /// The counts in a `usage` object. Anthropic counts plain input apart from
 /// input read from or written to the cache; storypnt's `input` is all of it.
 /// Each count is the total so far, so a later one replaces an earlier.
-fn read_usage(usage: &Json, got: &mut Got) {
+pub(super) fn read_usage(usage: &Json, got: &mut Got) {
     let count = |name: &str| usage.get(name).and_then(number);
     if let Some(output) = count("output_tokens") {
         got.usage.output = output;

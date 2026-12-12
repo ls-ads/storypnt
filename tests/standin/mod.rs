@@ -83,6 +83,46 @@ impl Standin {
         Standin { url, seen, let_go }
     }
 
+    /// Start serving by path, as a vendor's service of several endpoints
+    /// does, such as a batch service: each request gets the reply of the
+    /// first route its method and path begin with, and 404 if none does.
+    /// The routes can be changed while it serves.
+    pub fn routed(given: Vec<(&str, Reply)>) -> (Standin, Routes) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a port on this machine");
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let let_go = Arc::new(Mutex::new(Vec::new()));
+        let routes = Routes(Arc::new(Mutex::new(Vec::new())));
+        routes.set(routes_of(url.clone(), given));
+        let (seen_by_server, let_go_by_server, routes_by_server) = (seen.clone(), let_go.clone(), routes.clone());
+        thread::spawn(move || {
+            for connection in listener.incoming() {
+                let Ok(connection) = connection else { continue };
+                let (seen, let_go, routes) = (
+                    seen_by_server.clone(),
+                    let_go_by_server.clone(),
+                    routes_by_server.clone(),
+                );
+                thread::spawn(move || {
+                    let Some(request) = read_request(&connection) else {
+                        return;
+                    };
+                    let asked = format!("{} {}", request.method, request.path);
+                    let reply = routes
+                        .0
+                        .lock()
+                        .unwrap()
+                        .iter()
+                        .find(|(route, _)| asked.starts_with(route.as_str()))
+                        .map(|(_, reply)| reply.clone())
+                        .unwrap_or_else(|| Reply::Whole(404, r#"{"error":{"message":"no such route"}}"#.to_string()));
+                    answer_with(&connection, request, Some(reply), &seen, &let_go);
+                });
+            }
+        });
+        (Standin { url, seen, let_go }, routes)
+    }
+
     pub fn requests(&self) -> Vec<Seen> {
         self.seen.lock().unwrap().clone()
     }
@@ -101,10 +141,54 @@ impl Standin {
     }
 }
 
+/// The routes of a stand-in that serves by path: `METHOD /path` and the
+/// reply to it.
+#[derive(Clone)]
+pub struct Routes(Arc<Mutex<Vec<(String, Reply)>>>);
+
+impl Routes {
+    pub fn set(&self, routes: Vec<(String, Reply)>) {
+        *self.0.lock().unwrap() = routes;
+    }
+}
+
+/// Routes as given: `{url}` in a reply stands for the stand-in's address,
+/// for a vendor that names where to read what it made.
+fn routes_of(url: String, routes: Vec<(&str, Reply)>) -> Vec<(String, Reply)> {
+    routes
+        .into_iter()
+        .map(|(route, reply)| {
+            let reply = match reply {
+                Reply::Whole(status, body) => Reply::Whole(status, body.replace("{url}", &url)),
+                other => other,
+            };
+            (route.to_string(), reply)
+        })
+        .collect()
+}
+
+impl Standin {
+    /// New routes for a stand-in that serves by path.
+    pub fn reroute(&self, routes: &Routes, new: Vec<(&str, Reply)>) {
+        routes.set(routes_of(self.url.clone(), new));
+    }
+}
+
 fn serve(connection: TcpStream, reply: Option<Reply>, seen: &Mutex<Vec<Seen>>, let_go: &Mutex<Vec<Instant>>) {
-    let Some(mut request) = read_request(&connection) else {
+    let Some(request) = read_request(&connection) else {
         return;
     };
+    answer_with(&connection, request, reply, seen, let_go);
+}
+
+fn answer_with(
+    connection: &TcpStream,
+    mut request: Seen,
+    reply: Option<Reply>,
+    seen: &Mutex<Vec<Seen>>,
+    let_go: &Mutex<Vec<Instant>>,
+) {
+    let connection = connection.try_clone().expect("the connection can be cloned");
     let mut out = connection.try_clone().expect("the connection can be written to");
     // Asked to be a proxy: open the tunnel, and answer the request that
     // comes through it as any other. Both are kept, the tunnel's first.

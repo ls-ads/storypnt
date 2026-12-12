@@ -127,6 +127,52 @@ pub(super) fn fetch(agent: &Agent, request: &Request, model: &Model) -> Result<J
     serde_json::from_str(&text).map_err(|_| format!("{} sent something that is not JSON", model.vendor))
 }
 
+/// The most a whole reply may hold: a batch's results, every scene of it.
+const MOST_REPLY: u64 = 256 * 1024 * 1024;
+
+/// Send one request that is not a stream (a batch's, MODEL-011) and give
+/// back the reply's text: a GET when `body` is `None`, else a POST of the
+/// bytes as the content type given.
+pub(super) fn send(
+    agent: &Agent,
+    url: &str,
+    headers: &[(&'static str, String)],
+    body: Option<(&str, Vec<u8>)>,
+    model: &Model,
+) -> Result<String, String> {
+    let response = match body {
+        None => {
+            let mut builder = agent.get(url);
+            for (name, value) in headers {
+                builder = builder.header(*name, value);
+            }
+            builder.call()
+        }
+        Some((content_type, bytes)) => {
+            let mut builder = agent.post(url).content_type(content_type);
+            for (name, value) in headers {
+                builder = builder.header(*name, value);
+            }
+            builder.send(&bytes[..])
+        }
+    }
+    .map_err(|error| unreachable(&error, model))?;
+    let status = response.status().as_u16();
+    if (300..400).contains(&status) {
+        return Err(moved(&response, model));
+    }
+    let text = response
+        .into_body()
+        .with_config()
+        .limit(MOST_REPLY)
+        .read_to_string()
+        .map_err(|error| format!("cannot read what {} sent: {error}", model.vendor))?;
+    if status >= 400 {
+        return Err(refused(status, &text, model));
+    }
+    Ok(text)
+}
+
 /// What one read of the stream brought.
 pub(super) enum Next {
     /// A whole event.

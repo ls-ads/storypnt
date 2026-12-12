@@ -202,7 +202,7 @@ fn the_text_reads_as_the_story_it_is() {
     let story = varied_story(&folder.file("tides.storypnt"));
     let text = story.dump().unwrap();
     let mut lines = text.lines().filter(|line| !line.starts_with('#') && !line.is_empty());
-    assert_eq!(lines.next(), Some("format 7"));
+    assert_eq!(lines.next(), Some("format 8"));
     assert!(lines.next().unwrap().starts_with("story "));
     // Values are named by their fields' keys; options by their labels; a
     // field held as a value by its kind and key; each way by its side.
@@ -286,9 +286,9 @@ fn text_edited_by_hand_reads_back_or_is_refused_with_its_line() {
     );
     assert!(!folder.file("typo.storypnt").exists(), "nothing is left behind");
     assert!(
-        refused(text.replacen("format 7", "format 9", 1), "newer.storypnt").contains("written by a newer storypnt")
+        refused(text.replacen("format 8", "format 9", 1), "newer.storypnt").contains("written by a newer storypnt")
     );
-    assert!(refused(text.replacen("format 7", "", 1), "none.storypnt").contains("does not begin with its format"));
+    assert!(refused(text.replacen("format 8", "", 1), "none.storypnt").contains("does not begin with its format"));
     assert!(refused(format!("{text}\nmystery 12\n"), "odd.storypnt").contains("a story holds nothing called mystery"));
     // An object of a kind the text does not hold is refused whole.
     let kind_line = text.lines().find(|line| line.starts_with("kind ")).unwrap().to_string();
@@ -370,7 +370,7 @@ fn text_of_the_format_before_loads_and_gains_what_it_lacked() {
     story.close().unwrap();
     // The field's record, its options' and each character's value in it
     // are taken out, as the storypnt before wrote none of them.
-    let text = text.replace("\r\n", "\n").replacen("format 7", "format 4", 1);
+    let text = text.replace("\r\n", "\n").replacen("format 8", "format 4", 1);
     let records: Vec<&str> = text.split("\n\n").collect();
     let field = records
         .iter()

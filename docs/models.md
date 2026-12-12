@@ -577,6 +577,7 @@ What to write is `book` (the default), `stale`, `premise`, or `chapter`,
 | `--budget-tokens N` | Stops the run at this many tokens. |
 | `--no-extract` | Leaves out the readings for what is new. |
 | `--no-check` | Leaves out the readings against limits and records. |
+| `--batch` | Sends what it can through the vendor's batch service: see "A run in a batch" below. |
 | `-y`, `--yes` | Starts without asking. Needed where nobody can answer. |
 | `--new` | Starts a new run, even though an earlier one did not finish. |
 
@@ -605,6 +606,50 @@ any of them, it says
 
 `run` has no stop key of its own: `Ctrl-c` ends storypnt at once, and the
 next `storypnt run` carries the run on.
+
+## A run in a batch
+
+Anthropic and OpenAI each have a batch service: many requests sent at
+once, answered within a day, at half the usual price. `storypnt run
+--batch`, or the `run` tool with `batch`, sends through it each step that
+needs nothing another step of the run writes:
+
+- a scene's writing, unless the run also writes the scene before it, whose
+  prose the brief carries;
+- a reading of a scene, unless the run also writes that scene.
+
+The steps that need another's writing run one by one after the batch has
+ended, as any run's steps do. So does every step of a model whose vendor
+has no batch service storypnt speaks, such as a `compatible` or `gemini`
+model, or an agent program. The plan says which steps go in the batch, at
+the batch price, and why the rest do not:
+
+```text
+  In a batch: 4 steps, at the batch rate of half the price, answered within a day.
+  6 steps need what others write, so they run after the batch.
+```
+
+and each step in the batch is marked `in a batch` in the list. One budget
+holds the whole run, the batch and the steps after it alike. Nothing is
+sent until your yes.
+
+A batch goes to each model in the run. `storypnt run` then asks after it,
+more seldom as time goes on, until it ends, and keeps each answer as that
+step's own: the scene's prose, or a reading offered in Review, as a call
+gives. Each step keeps the batch's id, and `storypnt status` names every
+batch a run still waits on.
+
+An ask the batch could not do fails by itself, with the vendor's reason
+and the batch's id in the step's note, and the run goes on; so does one
+the batch did not reach before it expired. A failed step is carried on as
+any other, one by one.
+
+A run stopped while its batch is at work, or whose storypnt was killed,
+carries on from the batch: nothing is sent again, and its answers are
+kept once it ends. The `run` tool does not wait: it says the batch is at
+work and stops, and the next `run` takes it up. A run left for another
+with `--new` has its batch cancelled at the vendor, and its steps, if it
+is ever carried on, are asked one by one.
 
 ## A start from the premise
 

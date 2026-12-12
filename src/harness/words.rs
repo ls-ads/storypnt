@@ -88,6 +88,20 @@ pub fn summary(plan: &Plan, models: &[Configured]) -> Vec<String> {
             counted(plan.limit_tokens)
         ),
     });
+    // What goes in a vendor's batch, and what runs one by one. (MODEL-011)
+    match plan.batched() {
+        0 => {}
+        n => lines.push(format!(
+            "  In a batch: {}, at the batch rate of half the price, answered within a day.",
+            match n {
+                1 => "1 step".to_string(),
+                n => format!("{n} steps"),
+            }
+        )),
+    }
+    for why in &plan.in_order {
+        lines.push(format!("  {}{}.", why[..1].to_uppercase(), &why[1..]));
+    }
     if !plan.passed.is_empty() {
         lines.push(format!("  Left as they are: {}.", scenes(plan.passed.len())));
     }
@@ -110,8 +124,9 @@ pub fn step_line(n: usize, step: &Step) -> String {
         (_, Some(cost)) => prices::money(cost),
         (_, None) => format!("{} tokens", counted(step.usage.input + step.usage.output)),
     };
+    let batched = if step.batched { ", in a batch" } else { "" };
     format!(
-        "{n:>4}  {:<7}  \"{}\" with {}: {} ({cost})",
+        "{n:>4}  {:<7}  \"{}\" with {}{batched}: {} ({cost})",
         step.action.name(),
         step.title,
         step.model,

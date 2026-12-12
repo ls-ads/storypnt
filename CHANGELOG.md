@@ -7,6 +7,12 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `storypnt run --batch`, and `batch` for the `run` tool, send the steps
+  that need no other step's writing through Anthropic's or OpenAI's batch
+  service, at half the price. The plan says which steps go and why the
+  rest run one by one after; a stopped run carries on from its batch,
+  `status` names the batches a run waits on, and a run left for `--new`
+  has its batch cancelled. Story format 8 keeps each step's batch id.
 - `status`, `plan`, `run` and `export` are MCP tools, giving what the
   commands give with `--json`. `run` needs `--allow-spend` and is held to
   the connection's budget; `export` needs `--allow-direct` and writes

@@ -9,7 +9,7 @@
 /// The number stored in the file's `user_version`. It rises whenever what
 /// a story file holds changes, its tables or its built-in kinds, and a file
 /// with a higher number is refused. (FILE-003)
-pub const FORMAT: i32 = 7;
+pub const FORMAT: i32 = 8;
 
 /// Stored in the file's `application_id`, so a story can be told from any
 /// other SQLite database: the four letters `spnt`.
@@ -326,6 +326,8 @@ CREATE TABLE run (
 -- scene, or outline the story from its premise.
 --   state: waiting, done, failed, stopped (by the author or the run's
 --          limit, in the middle of the answer), skipped.
+--   batch: NULL for a step asked on its own; '' for one to go in a
+--          vendor's batch, and the batch's id once it has gone.
 CREATE TABLE run_step (
     run_seq    INTEGER NOT NULL REFERENCES run(seq),
     n          INTEGER NOT NULL,
@@ -338,6 +340,7 @@ CREATE TABLE run_step (
     cost       INTEGER NOT NULL DEFAULT 0,
     version_id TEXT,
     note       TEXT NOT NULL DEFAULT '',
+    batch      TEXT,
     PRIMARY KEY (run_seq, n)
 ) STRICT;
 

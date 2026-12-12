@@ -43,10 +43,10 @@ Usage:
   storypnt load TEXT [-o|--out STORY]
                           make a new story file from what dump wrote
   storypnt run STORY [WHAT] [-m|--model NAME] [--budget DOLLARS]
-        [--budget-tokens N] [--no-extract] [--no-check] [-y|--yes] [--new]
-                          draft with a model, without the terminal view
+        [--budget-tokens N] [--no-extract] [--no-check] [--batch] [-y|--yes]
+        [--new]           draft with a model, without the terminal view
   storypnt plan STORY [WHAT] [-m|--model NAME] [--budget DOLLARS]
-        [--budget-tokens N] [--no-extract] [--no-check] [--new]
+        [--budget-tokens N] [--no-extract] [--no-check] [--batch] [--new]
                           what run would send, to which model, and at what
                           cost, without starting it
   storypnt mcp STORY [--allow-content] [--allow-direct]
@@ -152,7 +152,10 @@ killed, carries on where it was the next time run is given, unless
 --new starts another. Each scene written is then read by a model: for
 what it established that the story does not hold, offered in Review,
 and against its limits and the records. --no-extract and --no-check
-leave those readings out.
+leave those readings out. --batch sends what needs no other step's
+output through the vendor's batch service, at about half the price,
+answered within a day; the plan says which steps go, and the run waits
+for them, or carries on from the batch the next time it is given.
 
 plan shows what run would do, in the same words, and stops there: no
 model is asked anything and nothing is spent.
@@ -273,6 +276,8 @@ pub struct Run {
     /// it stands against its limits and the records.
     pub no_extract: bool,
     pub no_check: bool,
+    /// Send what it can through the vendor's batch service. (MODEL-011)
+    pub batch: bool,
     /// The plan, or how the run ended, as one JSON object. (CLI-008)
     pub json: bool,
 }
@@ -662,6 +667,7 @@ fn parse_run(args: &[OsString]) -> Option<Run> {
             "--new" if attached.is_none() => run.new = true,
             "--no-extract" if attached.is_none() => run.no_extract = true,
             "--no-check" if attached.is_none() => run.no_check = true,
+            "--batch" if attached.is_none() => run.batch = true,
             _ if is_flag(arg) => return None,
             _ if story.is_none() => story = Some(PathBuf::from(arg)),
             _ => run.what.push(text),

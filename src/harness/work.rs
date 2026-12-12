@@ -28,6 +28,7 @@ use crate::check;
 use crate::compile::{Book, Brief};
 use crate::config::{Configured, Job};
 use crate::model::Id;
+use crate::provider::batch::{self, Polled};
 use crate::provider::{self, Answer, Ask, Ending, Model, Stop, Usage, prices};
 use crate::tools::{AUTHOR, ModelUse, NewRun, RunBegan, StepEnd, StepRow, Story, VersionRow, Written};
 
@@ -66,6 +67,14 @@ pub enum Report {
         tokens: u64,
         cost: u64,
     },
+    /// A vendor's batch holds steps of the run: sent, or asked after,
+    /// with how many of its asks are answered. (MODEL-011)
+    Batch {
+        id: String,
+        model: String,
+        done: u64,
+        of: u64,
+    },
     /// The run ended: its state, why, and what it has spent in all.
     Done {
         state: String,
@@ -99,7 +108,7 @@ pub fn start(story: &mut Story, plan: &Plan) -> Result<i64, String> {
                 .map(|step| (step.action.name(), step.target.as_str(), step.model.as_str()))
                 .collect();
             let scope = plan.scope.key();
-            story
+            let run = story
                 .start_run(&NewRun {
                     model: &plan.model,
                     model_id: &plan.model_id,
@@ -110,7 +119,15 @@ pub fn start(story: &mut Story, plan: &Plan) -> Result<i64, String> {
                     estimate,
                     steps: &steps,
                 })?
-                .seq
+                .seq;
+            // Steps to go in a vendor's batch, not sent yet. (MODEL-011)
+            let batched: Vec<i64> = (1..)
+                .zip(&plan.steps)
+                .filter(|(_, step)| step.batched)
+                .map(|(n, _)| n)
+                .collect();
+            story.set_step_batch(run, &batched, Some(""))?;
+            run
         }
     };
     story.make_state_version(&format!("before run {run}"))?;
@@ -123,6 +140,18 @@ pub fn start(story: &mut Story, plan: &Plan) -> Result<i64, String> {
     Ok(run)
 }
 
+/// What the worker does while a vendor's batch is at work. (MODEL-011)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Batches {
+    /// Wait for it, asking after it now and then, until it ends or the
+    /// run is stopped: as a person's run does.
+    Wait,
+    /// Ask once, and if it is still at work, stop the run there, to be
+    /// carried on later from the batch: as a tool's run does, which an
+    /// agent waits on.
+    Leave,
+}
+
 /// Work through run `run` of the story at `path`, calling the models set
 /// up in `models`, until every step has ended or `stop` is pulled. `wait`
 /// is how long one read from a vendor may wait (`provider::WAIT`).
@@ -132,6 +161,17 @@ pub fn work(
     models: &[Configured],
     stop: &Stop,
     wait: Duration,
+    report: &mut dyn FnMut(Report),
+) -> Result<(), String> {
+    work_with(path, run, models, (stop, wait, Batches::Wait), report)
+}
+
+/// `work`, saying what to do while a vendor's batch is at work.
+pub fn work_with(
+    path: &Path,
+    run: i64,
+    models: &[Configured],
+    (stop, wait, batches): (&Stop, Duration, Batches),
     report: &mut dyn FnMut(Report),
 ) -> Result<(), String> {
     // Held until the worker ends, however it ends.
@@ -173,10 +213,25 @@ pub fn work(
         ended: Vec::new(),
         unwritten: Vec::new(),
         tools: None,
+        phase: Phase::Call,
+        gathered: Vec::new(),
+        answers: Vec::new(),
+        committed: (0, 0),
     };
     let of = steps.len() as i64;
+    // What goes in a vendor's batch first: none of it needs what the
+    // steps after write. (MODEL-011)
+    worker.cancel_left(path)?;
     let mut ended: Option<(&str, String)> = None;
-    for step in steps.iter().filter(|step| step.state == "waiting") {
+    let mut steps = steps;
+    if steps.iter().any(|step| step.state == "waiting" && step.batch.is_some()) {
+        ended = worker.batches(&steps, of, batches, report)?;
+        steps = worker.story.run_steps(run)?;
+    }
+    let one_by_one = steps
+        .iter()
+        .filter(|step| step.state == "waiting" && step.batch.is_none());
+    for step in one_by_one.take_while(|_| ended.is_none()) {
         if stop.pulled() {
             // By the run's own limit, which an answer passed as it ended,
             // or by the author.
@@ -217,6 +272,33 @@ pub fn work(
     });
     Ok(())
 }
+
+/// How the worker makes a step's call. (MODEL-011)
+enum Phase {
+    /// Makes it, there and then.
+    Call,
+    /// Sets its ask aside, for a vendor's batch.
+    Gather,
+    /// Takes its answer from batch `0`'s answers.
+    Answer(String),
+}
+
+/// An ask set aside for a batch: the step's, and the model it goes to.
+struct Gathered {
+    n: i64,
+    model: Model,
+    ask: Ask,
+}
+
+/// How a step's ask is known in its batch: Anthropic takes letters,
+/// digits, `-` and `_`.
+fn ask_id(n: i64) -> String {
+    format!("step-{n}")
+}
+
+/// The longest wait between asking after a batch: a batch takes up to a
+/// day, and most end within an hour.
+const MOST_BETWEEN: Duration = Duration::from_secs(60);
 
 /// After a step: go on to the next, or end the run.
 enum Next {
@@ -261,6 +343,15 @@ struct Worker<'m> {
     /// What an agent program did with tools of its own in the call just
     /// made, told in the step's note however the step ends. (GEN-009)
     tools: Option<String>,
+    /// Whether calls are made now, set aside for a batch, or answered
+    /// from one; the asks set aside, and the answers a batch sent back.
+    /// (MODEL-011)
+    phase: Phase,
+    gathered: Vec<Gathered>,
+    answers: Vec<(String, Answer)>,
+    /// What the asks set aside are expected to take, in tokens and
+    /// millionths of a dollar, held against the limits as if spent.
+    committed: (u64, u64),
 }
 
 /// One call a step makes.
@@ -953,9 +1044,22 @@ impl Worker<'_> {
         let chars = stable.chars().count() + varying.chars().count();
         let planned = estimate::usage(ratios, chars, stable.chars().count(), cache, words);
         let prices = model.price().map(|(prices, _)| prices);
-        let spent_tokens = self.tokens - self.tokens_before;
-        let spent_cost = self.cost - self.cost_before;
-        if self.limit_tokens > 0 && spent_tokens + planned.input + planned.output > self.limit_tokens {
+        // A batch's asks are charged at its rate, and those set aside
+        // already count as spent. (MODEL-011)
+        let batched = !matches!(self.phase, Phase::Call);
+        let rate = |cost: u64| if batched { batch::at_rate(cost) } else { cost };
+        let spent_tokens = self.tokens - self.tokens_before + self.committed.0;
+        let spent_cost = self.cost - self.cost_before + self.committed.1;
+        let over_tokens = self.limit_tokens > 0 && spent_tokens + planned.input + planned.output > self.limit_tokens;
+        let over_cost = prices
+            .is_some_and(|prices| self.limit_cost > 0 && spent_cost + rate(planned.cost(&prices)) > self.limit_cost);
+        if matches!(self.phase, Phase::Gather) && (over_tokens || over_cost) {
+            // Not set aside: it waits, to be asked on its own after the
+            // batch, when the limits stop the run at it if they still do.
+            self.story.set_step_batch(self.run, &[n], None)?;
+            return Ok(Called::Ended(Next::Go));
+        }
+        if over_tokens {
             let note = format!(
                 "\"{title}\" would go over the budget: it is expected to take {} tokens, and {} of the {} are left",
                 counted(planned.input + planned.output),
@@ -965,12 +1069,11 @@ impl Worker<'_> {
             return Ok(Called::Ended(Next::End("stopped", note)));
         }
         if let Some(prices) = prices
-            && self.limit_cost > 0
-            && spent_cost + planned.cost(&prices) > self.limit_cost
+            && over_cost
         {
             let note = format!(
                 "\"{title}\" would go over the budget: it is expected to cost {}, and {} of the {} is left",
-                prices::money(planned.cost(&prices)),
+                prices::money(rate(planned.cost(&prices))),
                 prices::money(self.limit_cost.saturating_sub(spent_cost)),
                 prices::money(self.limit_cost)
             );
@@ -995,7 +1098,25 @@ impl Worker<'_> {
         };
         let max_output = (planned.output * 2).max(FEWEST_OUT).min(most).min(room).min(paid_room);
 
+        if matches!(self.phase, Phase::Gather) {
+            self.committed.0 += planned.input + planned.output;
+            self.committed.1 += prices.map_or(0, |prices| rate(planned.cost(&prices)));
+            self.cached.push(cached);
+            self.gathered.push(Gathered {
+                n,
+                model: model.clone(),
+                ask: Ask {
+                    stable,
+                    varying,
+                    max_output,
+                },
+            });
+            return Ok(Called::Ended(Next::Go));
+        }
         report(call.begun);
+        if let Phase::Answer(id) = &self.phase {
+            return self.answered(n, id.clone(), (model, max_output), (&planned, ratios), report);
+        }
         // The key is borrowed for this call only. (SAFE-006)
         let key = match model.key.borrow() {
             Ok(key) => key,
@@ -1099,6 +1220,274 @@ impl Worker<'_> {
             usage,
             cost,
         })
+    }
+}
+
+impl Worker<'_> {
+    /// Step `n`'s answer, as batch `id` sent it back: kept as a call's
+    /// would be, at the batch's rate. An ask the batch did not do fails by
+    /// itself, and the run goes on. (MODEL-011)
+    fn answered(
+        &mut self,
+        n: i64,
+        id: String,
+        (model, max_output): (&Model, u64),
+        (planned, ratios): (&Usage, estimate::Ratios),
+        report: &mut dyn FnMut(Report),
+    ) -> Result<Called, String> {
+        let at = self.answers.iter().position(|(ask, _)| *ask == ask_id(n));
+        let answer = match at {
+            Some(at) => self.answers.remove(at).1,
+            None => batch::not_done(&format!("batch {id} sent back no answer for it")),
+        };
+        let came = estimate::counted(ratios, answer.text.chars().count() as u64 / 6);
+        let usage = match answer.ending {
+            // An ask the vendor did not do is not charged for.
+            Ending::Failed(_) | Ending::Stopped => answer.usage,
+            _ => used(&answer, planned, came),
+        };
+        let cost = model
+            .price()
+            .map_or(0, |(prices, _)| batch::at_rate(usage.cost(&prices)));
+        let note = match answer.ending {
+            Ending::Finished => {
+                return Ok(Called::Answer {
+                    text: answer.text,
+                    usage,
+                    cost,
+                });
+            }
+            Ending::CutOff => format!(
+                "cut off at {} tokens, the most it was allowed: not kept",
+                counted(max_output)
+            ),
+            Ending::Refused(why) => format!("refused: {why}"),
+            Ending::Stopped => format!("batch {id} was cancelled before it was done"),
+            Ending::Failed(failure) => format!("in batch {id}, {}", failure.message),
+        };
+        self.end(n, "failed", &note, (usage, cost), None, report)?;
+        Ok(Called::Ended(Next::Go))
+    }
+
+    /// Send the steps set to go in a batch, one batch to each model, wait
+    /// for each batch the run has at a vendor, and keep its answers as the
+    /// steps' own. `Some` if the run ends here: stopped while a batch is
+    /// at work, which the run carries on from, or failed. (MODEL-011)
+    fn batches(
+        &mut self,
+        steps: &[StepRow],
+        of: i64,
+        batches: Batches,
+        report: &mut dyn FnMut(Report),
+    ) -> Result<Option<(&'static str, String)>, String> {
+        let unsent: Vec<&StepRow> = steps
+            .iter()
+            .filter(|step| step.state == "waiting" && step.batch.as_deref() == Some(""))
+            .collect();
+        if !unsent.is_empty() {
+            self.phase = Phase::Gather;
+            for step in unsent {
+                if let Next::End(state, note) = self.step(step, of, report)? {
+                    self.phase = Phase::Call;
+                    return Ok(Some((state, note)));
+                }
+            }
+            self.phase = Phase::Call;
+            self.committed = (0, 0);
+            let mut gathered = std::mem::take(&mut self.gathered);
+            while let Some(first) = gathered.first() {
+                let model = first.model.clone();
+                let (these, rest): (Vec<Gathered>, Vec<Gathered>) =
+                    gathered.into_iter().partition(|ask| ask.model.name == model.name);
+                gathered = rest;
+                let ns: Vec<i64> = these.iter().map(|ask| ask.n).collect();
+                let items: Vec<batch::Item> = these
+                    .into_iter()
+                    .map(|ask| batch::Item {
+                        id: ask_id(ask.n),
+                        ask: ask.ask,
+                    })
+                    .collect();
+                let key = match model.key.borrow() {
+                    Ok(key) => key,
+                    Err(message) => return Ok(Some(("failed", message))),
+                };
+                match batch::submit(&model, key.as_ref(), &items, self.wait) {
+                    Ok(id) => {
+                        self.story.set_step_batch(self.run, &ns, Some(&id))?;
+                        report(Report::Batch {
+                            id,
+                            model: model.name.clone(),
+                            done: 0,
+                            of: ns.len() as u64,
+                        });
+                    }
+                    // Nothing went, so nothing is charged: the steps stay
+                    // set to go, and carrying the run on sends them.
+                    Err(message) => return Ok(Some(("failed", format!("the batch could not be sent: {message}")))),
+                }
+            }
+        }
+
+        let steps = self.story.run_steps(self.run)?;
+        let mut sent: Vec<(String, String)> = Vec::new();
+        for step in steps.iter().filter(|step| step.state == "waiting") {
+            if let Some(id) = step.batch.as_ref().filter(|id| !id.is_empty())
+                && !sent.iter().any(|(known, _)| known == id)
+            {
+                sent.push((id.clone(), step.model.clone()));
+            }
+        }
+        for (id, name) in sent {
+            let Some(configured) = self.models.iter().find(|configured| configured.model.name == name) else {
+                let note = format!("the model \"{name}\" of batch {id} is no longer set up in providers.ini");
+                return Ok(Some(("failed", note)));
+            };
+            let model = configured.model.clone();
+            let answers = match self.wait_for(&model, &id, batches, report)? {
+                Ok(answers) => answers,
+                Err(ended) => return Ok(Some(ended)),
+            };
+            self.answers = answers;
+            self.phase = Phase::Answer(id.clone());
+            let these = steps
+                .iter()
+                .filter(|step| step.state == "waiting" && step.batch.as_deref() == Some(id.as_str()));
+            for step in these {
+                if let Next::End(state, note) = self.step(step, of, report)? {
+                    self.phase = Phase::Call;
+                    return Ok(Some((state, note)));
+                }
+            }
+            self.phase = Phase::Call;
+            self.charge_unused(&model)?;
+        }
+        Ok(None)
+    }
+
+    /// Cancel at the vendor each batch of an earlier run that this one
+    /// was started instead of carrying on: that run is left, and what its
+    /// batch has not done yet is not wanted. Its steps, carried on all the
+    /// same, would be asked one by one. (MODEL-011)
+    fn cancel_left(&mut self, path: &Path) -> Result<(), String> {
+        for run in self.story.runs()? {
+            if run.seq >= self.run || run.state == "done" || super::held_elsewhere(path, run.seq) {
+                continue;
+            }
+            let steps = self.story.run_steps(run.seq)?;
+            let mut sent: Vec<(String, String, Vec<i64>)> = Vec::new();
+            for step in steps.iter().filter(|step| step.state == "waiting") {
+                let Some(id) = step.batch.as_ref().filter(|id| !id.is_empty()) else {
+                    continue;
+                };
+                match sent.iter_mut().find(|(known, _, _)| known == id) {
+                    Some((_, _, ns)) => ns.push(step.n),
+                    None => sent.push((id.clone(), step.model.clone(), vec![step.n])),
+                }
+            }
+            for (id, name, ns) in sent {
+                let Some(configured) = self.models.iter().find(|configured| configured.model.name == name) else {
+                    continue;
+                };
+                let model = &configured.model;
+                let Ok(key) = model.key.borrow() else {
+                    continue;
+                };
+                // A batch that has ended already cannot be cancelled, and
+                // one the vendor cannot be reached about is left as it is.
+                if batch::cancel(model, key.as_ref(), &id, self.wait).is_ok() {
+                    self.story.set_step_batch(run.seq, &ns, None)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Ask after batch `id` until it ends, and give back its answers; or
+    /// how the run ends, if it is stopped first, or left to carry on later.
+    #[allow(clippy::type_complexity)]
+    fn wait_for(
+        &mut self,
+        model: &Model,
+        id: &str,
+        batches: Batches,
+        report: &mut dyn FnMut(Report),
+    ) -> Result<Result<Vec<(String, Answer)>, (&'static str, String)>, String> {
+        let carry_on = format!(
+            "batch {id} is at work at {}, and carrying the run on takes it up from there",
+            model.vendor
+        );
+        let mut between = Duration::from_secs(1);
+        let mut told = None;
+        loop {
+            if self.stop.pulled() {
+                return Ok(Err(("stopped", format!("you stopped it; {carry_on}"))));
+            }
+            let key = match model.key.borrow() {
+                Ok(key) => key,
+                Err(message) => return Ok(Err(("failed", message))),
+            };
+            match batch::poll(model, key.as_ref(), id, self.wait) {
+                Ok(Polled::Ended(answers)) => return Ok(Ok(answers)),
+                Ok(Polled::Working { done, of }) => {
+                    if told != Some(done) {
+                        told = Some(done);
+                        report(Report::Batch {
+                            id: id.to_string(),
+                            model: model.name.clone(),
+                            done,
+                            of,
+                        });
+                    }
+                }
+                Err(message) => {
+                    let note = format!("cannot learn how batch {id} stands: {message}; carrying the run on asks again");
+                    return Ok(Err(("failed", note)));
+                }
+            }
+            if batches == Batches::Leave {
+                return Ok(Err(("stopped", carry_on)));
+            }
+            // Wait, but not past a stop.
+            let waited = Instant::now();
+            while waited.elapsed() < between && !self.stop.pulled() {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            between = (between * 2).min(MOST_BETWEEN);
+        }
+    }
+
+    /// A batch's answers that no step kept, as when the author wrote the
+    /// scene while the batch was at work: the vendor charged for them all
+    /// the same, so they are added to their steps' spending.
+    fn charge_unused(&mut self, model: &Model) -> Result<(), String> {
+        for (ask, answer) in std::mem::take(&mut self.answers) {
+            let Some(n) = ask.strip_prefix("step-").and_then(|n| n.parse::<i64>().ok()) else {
+                continue;
+            };
+            let Some(row) = self.story.run_steps(self.run)?.into_iter().find(|row| row.n == n) else {
+                continue;
+            };
+            let cost = model
+                .price()
+                .map_or(0, |(prices, _)| batch::at_rate(answer.usage.cost(&prices)));
+            let note = format!("{}; the batch's answer was not kept", row.note);
+            self.story.end_step(
+                self.run,
+                n,
+                &StepEnd {
+                    state: &row.state,
+                    tokens_in: answer.usage.input as i64,
+                    tokens_out: answer.usage.output as i64,
+                    cost: cost as i64,
+                    version: row.version.as_deref(),
+                    note: &note,
+                },
+            )?;
+            self.tokens += answer.usage.input + answer.usage.output;
+            self.cost += cost;
+        }
+        Ok(())
     }
 }
 

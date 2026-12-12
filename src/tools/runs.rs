@@ -171,6 +171,12 @@ impl Story {
         self.store.transaction(|store| store.end_step(run, n, end))
     }
 
+    /// Put steps `ns` of run `run` in a vendor's batch: `""` for steps to
+    /// be sent, the batch's id once they have gone. (MODEL-011)
+    pub fn set_step_batch(&mut self, run: i64, ns: &[i64], batch: Option<&str>) -> Result<(), String> {
+        self.store.transaction(|store| store.set_step_batch(run, ns, batch))
+    }
+
     /// Set a run's state, with a note on why.
     pub fn set_run_state(&self, run: i64, state: &str, note: &str) -> Result<(), String> {
         self.store.set_run_state(run, state, note)

@@ -20,6 +20,9 @@ pub struct Glance {
     pub waiting: usize,
     /// How many runs stand in each state.
     pub runs: BTreeMap<String, usize>,
+    /// Each vendor's batch that holds steps of a run still to end: run,
+    /// batch id, model, and how many steps. (MODEL-011)
+    pub batches: Vec<(i64, String, String, usize)>,
 }
 
 impl Story {
@@ -29,7 +32,23 @@ impl Story {
         let world = self.world()?;
         let scenes = self.scene_lines()?;
         let mut runs: BTreeMap<String, usize> = BTreeMap::new();
+        let mut batches: Vec<(i64, String, String, usize)> = Vec::new();
         for run in self.runs()? {
+            if run.state != "done" {
+                for step in self
+                    .run_steps(run.seq)?
+                    .into_iter()
+                    .filter(|step| step.state == "waiting")
+                {
+                    let Some(id) = step.batch.filter(|id| !id.is_empty()) else {
+                        continue;
+                    };
+                    match batches.iter_mut().find(|(_, known, _, _)| *known == id) {
+                        Some(batch) => batch.3 += 1,
+                        None => batches.push((run.seq, id, step.model, 1)),
+                    }
+                }
+            }
             *runs.entry(run.state).or_default() += 1;
         }
         let waiting = self
@@ -54,6 +73,7 @@ impl Story {
                 .sum(),
             waiting,
             runs,
+            batches,
         })
     }
 }
@@ -80,10 +100,17 @@ impl Glance {
             "{scenes_said}: {} written, {} stale; {} words.\n{} waiting in Review.\nRuns: {runs_said}.",
             self.written, self.stale, self.words, self.waiting
         );
-        let text = match titled {
+        let mut text = match titled {
             true => format!("{}\n{counts}", self.title),
             false => counts,
         };
+        for (run, id, model, steps) in &self.batches {
+            let steps = match steps {
+                1 => "1 step".to_string(),
+                n => format!("{n} steps"),
+            };
+            text.push_str(&format!("\nBatch {id} at {model} holds {steps} of run {run}."));
+        }
         let mut json = json!({
             "story_id": self.story_id,
             "scenes": self.scenes,
@@ -95,6 +122,14 @@ impl Glance {
         // Nothing empty is sent. (Convention A3)
         if !self.runs.is_empty() {
             json["runs"] = json!(self.runs);
+        }
+        if !self.batches.is_empty() {
+            let batches: Vec<Json> = self
+                .batches
+                .iter()
+                .map(|(run, id, model, steps)| json!({ "run": run, "batch": id, "model": model, "count": steps }))
+                .collect();
+            json["batches"] = json!(batches);
         }
         (text, json)
     }

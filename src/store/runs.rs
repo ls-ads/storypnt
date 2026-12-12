@@ -72,6 +72,9 @@ pub struct StepRow {
     pub cost: i64,
     pub version: Option<String>,
     pub note: String,
+    /// `None` for a step asked on its own; `Some("")` for one to go in a
+    /// vendor's batch, and the batch's id once it has gone. (MODEL-011)
+    pub batch: Option<String>,
 }
 
 /// A new run's settings.
@@ -102,7 +105,8 @@ pub struct StepEnd<'a> {
 const RUN_COLUMNS: &str = "seq, id, started, model, scope, state, limit_tokens, limit_cost,
                            tokens_in, tokens_out, cost, estimate, note, model_id, actor";
 
-const STEP_COLUMNS: &str = "run_seq, n, job, scene_id, model, state, tokens_in, tokens_out, cost, version_id, note";
+const STEP_COLUMNS: &str =
+    "run_seq, n, job, scene_id, model, state, tokens_in, tokens_out, cost, version_id, note, batch";
 
 fn read_run(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunRow> {
     Ok(RunRow {
@@ -137,6 +141,7 @@ fn read_step(row: &rusqlite::Row<'_>) -> rusqlite::Result<StepRow> {
         cost: row.get(8)?,
         version: row.get(9)?,
         note: row.get(10)?,
+        batch: row.get(11)?,
     })
 }
 
@@ -241,6 +246,18 @@ impl Store {
             params![run, n, job, scene, model],
         )?;
         Ok(n)
+    }
+
+    /// Put steps `ns` of run `run` in a batch: `""` for one to be sent,
+    /// the vendor's id once it has gone, `None` for none. (MODEL-011)
+    pub fn set_step_batch(&self, run: i64, ns: &[i64], batch: Option<&str>) -> Result<(), String> {
+        for n in ns {
+            self.run(
+                "UPDATE run_step SET batch = ?3 WHERE run_seq = ?1 AND n = ?2",
+                params![run, n, batch],
+            )?;
+        }
+        Ok(())
     }
 
     /// Record how a step ended, and add what it used to its own spending

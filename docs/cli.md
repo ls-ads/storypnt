@@ -24,7 +24,7 @@ storypnt send show|draft|check TARGET [--to STORY]
 storypnt dump STORY [--out FILE]
 storypnt load TEXT [--out STORY]
 storypnt run STORY [WHAT] [--model NAME] [--budget DOLLARS] [--budget-tokens N]
-             [--no-extract] [--no-check] [--yes] [--new]
+             [--no-extract] [--no-check] [--batch] [--yes] [--new]
 storypnt plan STORY [WHAT] [the flags of run but --yes]
 storypnt lsp STORY
 storypnt mcp STORY [--allow-content] [--allow-direct]
@@ -328,6 +328,7 @@ says which run has not finished.
 | `--budget-tokens` N | Stop the run once it has used this many tokens. |
 | `--no-extract` | Leave out the reading of what each scene established. |
 | `--no-check` | Leave out the reading of each scene against its limits and the records. |
+| `--batch` | Send what it can through the vendor's batch service, at half the price, answered within a day. docs/models.md says which steps go. |
 | `-y`, `--yes` | Start without asking. |
 | `--new` | Start a new run, even though one stopped before it finished. |
 

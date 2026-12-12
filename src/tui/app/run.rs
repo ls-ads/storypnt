@@ -407,6 +407,9 @@ impl App {
                 live.answer.load(String::new(), String::new());
             }
             Report::Text(text) => live.answer.append(&text),
+            Report::Batch { id, model, done, of } => {
+                live.doing = format!("batch {id} at {model}: {done} of {of} answered, within a day");
+            }
             // The run has written to the story: show what it wrote.
             Report::Ended { .. } => {
                 self.look_for_outside_changes();

@@ -69,18 +69,18 @@ The file's `user_version` is its story format, and storypnt reads every
 format up to its own.
 
 **A newer format** is refused, and the file is left exactly as it is:
-"mybook.storypnt was made by a newer storypnt (story format 8; this one
-reads up to 7). Update storypnt to open it."
+"mybook.storypnt was made by a newer storypnt (story format 9; this one
+reads up to 8). Update storypnt to open it."
 
 **An older format** is upgraded as the story opens:
 
 1. storypnt keeps a copy of the file as it was, beside it and named for its
    format: `mybook.format-3.storypnt`, or `mybook.format-3-2.storypnt` and
    so on if that name is taken.
-2. It brings the story up to format 7 in one transaction, through every
+2. It brings the story up to format 8 in one transaction, through every
    format between, and adds any built-in kind or field the story lacks. The
    upgrade finishes, or the file is left as it was and the copy is removed.
-3. It tells you where the copy is: "upgraded to story format 7; the file as
+3. It tells you where the copy is: "upgraded to story format 8; the file as
    it was is kept as mybook.format-3.storypnt".
 
 An older storypnt cannot open the upgraded story, but it can open the copy.
@@ -97,6 +97,9 @@ every change the moment it is made.
 | 3 | A step of a run can end `stopped`, and a scene can name the model that writes it, in its `model` field. |
 | 4 | No table changed. The built-in `publishing` kind arrived, with its one object. |
 | 5 | No table changed. A character has the built-in `alive` field, yes or no, which an impact changes like any other. A character with no value in it is alive. Text that `storypnt dump` wrote in format 4 still loads, and gains the field. |
+| 6 | `change` keeps who decided a change, in `decided`, apart from who asked for it, and every revert, undo and redo is a row of `move`. |
+| 7 | `proposal` keeps the agent, the model and the profile that asked, apart, in `actor`, `model` and `profile`. |
+| 8 | A step of a run can be sent in a vendor's batch, and `run_step` keeps the batch's id in `batch`. |
 
 ## How a story is kept
 
@@ -526,6 +529,7 @@ removed.
 | `cost` | INTEGER | What it cost over every try, in millionths of a dollar. |
 | `version_id` | TEXT | The version it kept or read; NULL if none. |
 | `note` | TEXT | How it went, in words; for a `check`, a line to sum up and then one for each finding; for a `talk`, the tools the call used, or `answered`. |
+| `batch` | TEXT | NULL for a step asked on its own. For one sent in a vendor's batch, empty until the batch has gone, then the batch's id, by which a stopped run finds its answers again. |
 
 ## Reading a story with sqlite3
 

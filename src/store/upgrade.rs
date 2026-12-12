@@ -97,6 +97,7 @@ impl Store {
             store.up_from_format_4(title)?;
             store.up_from_format_5()?;
             store.up_from_format_6()?;
+            store.up_from_format_7()?;
             let broken = store.list("PRAGMA foreign_key_check", [], |row| row.get::<_, String>(0))?;
             if !broken.is_empty() {
                 return Err(format!(
@@ -191,6 +192,26 @@ impl Store {
     /// made it and the profile it came through apart, as a version does.
     /// (AGENT-020) Before, `who` held them in one line; it is kept as it
     /// was, and the new columns are left empty.
+    /// Format 7 to 8: a step of a run may be sent in a vendor's batch,
+    /// and keeps the batch's id. No step before this was.
+    /// (MODEL-011)
+    fn up_from_format_7(&self) -> Result<(), String> {
+        let has: i64 = self
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('run_step') WHERE name = 'batch'",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(failed)?;
+        if has == 0 {
+            self.conn
+                .execute_batch("ALTER TABLE run_step ADD COLUMN batch TEXT")
+                .map_err(failed)?;
+        }
+        Ok(())
+    }
+
     fn up_from_format_6(&self) -> Result<(), String> {
         for column in ["actor", "model", "profile"] {
             let has: i64 = self

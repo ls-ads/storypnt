@@ -790,7 +790,9 @@ impl Agent {
 
     /// Start a planned run and work it through to its end, here and now,
     /// as `storypnt run` does once it has its yes; what it spends counts
-    /// against this connection's budgets. (CLI-013, SAFE-015)
+    /// against this connection's budgets. (CLI-013, SAFE-015) A vendor's
+    /// batch still at work is not waited on: the run stops there, and
+    /// carrying it on takes the batch up again. (MODEL-011)
     pub fn run_plan(
         &mut self,
         plan: &crate::harness::Plan,
@@ -801,12 +803,15 @@ impl Agent {
             run,
             ..RunEnded::default()
         };
-        crate::harness::work(
+        crate::harness::work_with(
             &self.path,
             run,
             models,
-            &crate::provider::Stop::new(),
-            crate::provider::WAIT,
+            (
+                &crate::provider::Stop::new(),
+                crate::provider::WAIT,
+                crate::harness::Batches::Leave,
+            ),
             &mut |report| {
                 if let crate::harness::Report::Done {
                     state,

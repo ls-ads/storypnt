@@ -875,7 +875,10 @@ fn passes(key: &str) -> Option<Passes> {
         // status, plan, run and export: figures, and a run's states as
         // the keys of its counts. (CLI-013)
         "run" | "cost_usd" | "budget_tokens" | "budget_usd" | "resumes_run" | "left" | "draft" | "new_draft"
-        | "unwritten" | "done" | "failed" | "stopped" | "running" => Passes::Count,
+        | "unwritten" | "done" | "failed" | "stopped" | "running" | "batched" => Passes::Count,
+        // A vendor's batch: its id, which the vendor gave, and storypnt's
+        // own sentences on what runs one by one instead. (MODEL-011)
+        "batch" | "in_order" => Passes::Code,
         // A profile's name is the author's set-up, not the story's words; a
         // plan's problems reach an agent only as storypnt's own sentence;
         // the path is where the export was written, which the agent asked
@@ -883,9 +886,8 @@ fn passes(key: &str) -> Option<Passes> {
         "action" | "model" | "state" | "problems" | "format" | "path" => Passes::Code,
         "writer" | "who" | "status" | "order" | "stale_in" | "unwritten_as" | "check" | "change" | "at"
         | "next_cursor" | "task" => Passes::Code,
-        "items" | "changed" | "refused" | "fields" | "shares" | "changes" | "proposals" | "steps" | "runs" => {
-            Passes::Holds
-        }
+        "items" | "changed" | "refused" | "fields" | "shares" | "changes" | "proposals" | "steps" | "runs"
+        | "batches" => Passes::Holds,
         _ => return None,
     })
 }

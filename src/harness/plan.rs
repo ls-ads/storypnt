@@ -19,7 +19,7 @@ use super::revise;
 use crate::compile::Book;
 use crate::config::{self, Configured, Job};
 use crate::model::Id;
-use crate::provider::{KeySource, Model, Usage};
+use crate::provider::{KeySource, Model, Usage, batch};
 use crate::tools::{ModelUse, RunRow, SceneLine, Story, VersionRow};
 use crate::world::World;
 
@@ -171,6 +171,11 @@ impl Action {
             .find(|action| action.name() == name)
     }
 
+    /// Whether it writes the scene's prose anew.
+    pub fn writes(self) -> bool {
+        matches!(self, Action::Draft | Action::Seam | Action::Revise)
+    }
+
     /// Whether it reads the scene's prose rather than writing it.
     pub fn reads(self) -> bool {
         Action::READINGS.contains(&self)
@@ -210,6 +215,9 @@ pub struct Step {
     pub cost: Option<u64>,
     /// What the vendor's prompt cache is expected to save. (MODEL-008)
     pub saved: u64,
+    /// Whether it goes in a vendor's batch: sent with the others at once,
+    /// answered within a day, at the batch rate. (MODEL-011)
+    pub batched: bool,
     /// What stops the run from starting while this step is in it: the
     /// model the scene names is not set up, say. Leaving the step out
     /// leaves the problem out with it. (GEN-013)
@@ -246,6 +254,9 @@ pub struct Plan {
     standing: Vec<String>,
     /// The run this plan carries on, if it is one stopped before.
     pub resumes: Option<i64>,
+    /// Asked to batch: why steps the batch could not take run one by one
+    /// instead, each said once. (MODEL-011)
+    pub in_order: Vec<String>,
     /// The run stops cleanly on reaching either: tokens sent and written,
     /// and millionths of a dollar. A money limit of 0 is none, for a run
     /// whose price nobody knows or that costs nothing. (SAFE-004)
@@ -330,6 +341,67 @@ impl Plan {
         self.redo_caching(&mut planner, &book, &lines)?;
         self.set_default_limits();
         Ok(())
+    }
+
+    /// Put in a vendor's batch each step that needs nothing another step
+    /// of the run writes, on a model whose vendor has a batch service, and
+    /// estimate again at the batch rate. A scene's writing needs the scene
+    /// before it as it will stand, and a reading needs the scene's own
+    /// prose: those wait for that step, and run one by one after the batch.
+    /// (MODEL-011)
+    pub fn batch(&mut self, story: &mut Story, models: &[Configured]) -> Result<(), String> {
+        let world = story.world()?;
+        let book = Book::new(&world);
+        let written: Vec<(Option<usize>, Id)> = self
+            .steps
+            .iter()
+            .filter(|step| step.action.writes())
+            .map(|step| (book.position(&step.target), step.target.clone()))
+            .collect();
+        let mut in_order = Vec::new();
+        let mut waiting = 0;
+        for step in &mut self.steps {
+            let Some(model) = models.iter().find(|configured| configured.model.name == step.model) else {
+                continue;
+            };
+            if matches!(step.action, Action::Keep | Action::Outline | Action::Inconsistencies) {
+                continue;
+            }
+            if !batch::has_batch(&model.model) {
+                let why = format!(
+                    "{} has no batch service storypnt can use, so its steps run one by one",
+                    step.model
+                );
+                if !in_order.contains(&why) {
+                    in_order.push(why);
+                }
+                continue;
+            }
+            let needs = match step.action.reads() {
+                true => written.iter().any(|(_, target)| *target == step.target),
+                false => {
+                    let before = book.position(&step.target).and_then(|at| at.checked_sub(1));
+                    before.is_some() && written.iter().any(|(position, _)| *position == before)
+                }
+            };
+            if needs {
+                waiting += 1;
+            } else {
+                step.batched = true;
+            }
+        }
+        match waiting {
+            0 => {}
+            1 => in_order.push("1 step needs what another writes, so it runs after the batch".to_string()),
+            n => in_order.push(format!("{n} steps need what others write, so they run after the batch")),
+        }
+        self.in_order = in_order;
+        self.estimate_again(story, models)
+    }
+
+    /// How many steps go in a batch.
+    pub fn batched(&self) -> usize {
+        self.steps.iter().filter(|step| step.batched).count()
     }
 
     /// Estimate every step again, after steps were left out or their
@@ -429,6 +501,7 @@ pub fn plan(story: &mut Story, scope: Scope, models: &[Configured], model: Optio
         problems: Vec::new(),
         standing: Vec::new(),
         resumes: None,
+        in_order: Vec::new(),
         limit_tokens: 0,
         limit_cost: 0,
     };
@@ -465,6 +538,7 @@ pub fn plan(story: &mut Story, scope: Scope, models: &[Configured], model: Optio
                     usage: Usage::default(),
                     cost: None,
                     saved: 0,
+                    batched: false,
                     problem,
                 };
                 planner.estimate(&book, &lines, at, &mut step)?;
@@ -527,6 +601,7 @@ pub fn plan_compare(story: &mut Story, scene: Id, models: &[Configured], named: 
         problems: Vec::new(),
         standing: Vec::new(),
         resumes: None,
+        in_order: Vec::new(),
         limit_tokens: 0,
         limit_cost: 0,
     };
@@ -553,6 +628,7 @@ pub fn plan_compare(story: &mut Story, scene: Id, models: &[Configured], named: 
             usage: Usage::default(),
             cost: None,
             saved: 0,
+            batched: false,
             problem,
         };
         planner.estimate(&book, &lines, at, &mut step)?;
@@ -588,6 +664,7 @@ pub fn plan_resume(story: &mut Story, run: &RunRow, models: &[Configured]) -> Re
         problems: Vec::new(),
         standing: Vec::new(),
         resumes: Some(run.seq),
+        in_order: Vec::new(),
         limit_tokens: 0,
         limit_cost: 0,
     };
@@ -628,6 +705,7 @@ pub fn plan_resume(story: &mut Story, run: &RunRow, models: &[Configured]) -> Re
             usage: Usage::default(),
             cost: None,
             saved: 0,
+            batched: row.batch.is_some(),
             problem,
         };
         planner.estimate(&book, &lines, at, &mut step)?;
@@ -868,6 +946,7 @@ impl<'s> Planner<'s> {
             usage: Usage::default(),
             cost: None,
             saved: 0,
+            batched: false,
             problem,
         };
         self.estimate_outline(world, &mut step);
@@ -913,6 +992,7 @@ impl<'s> Planner<'s> {
             usage: Usage::default(),
             cost: None,
             saved: 0,
+            batched: false,
             problem,
         };
         self.estimate_inconsistencies(world, &mut step);
@@ -970,6 +1050,7 @@ impl<'s> Planner<'s> {
             usage: Usage::default(),
             cost: None,
             saved: 0,
+            batched: false,
             // The writing's problem is the writing's: a reading left in
             // with its writing left out does not stop the run for it.
             problem: None,
@@ -1107,7 +1188,8 @@ impl<'s> Planner<'s> {
 
     fn price(&self, model: &Model, step: &mut Step) {
         let price = model.price();
-        step.cost = price.map(|(prices, _)| step.usage.cost(&prices));
+        let rate = |cost: u64| if step.batched { batch::at_rate(cost) } else { cost };
+        step.cost = price.map(|(prices, _)| rate(step.usage.cost(&prices)));
         step.saved = price.map_or(0, |(prices, _)| step.usage.saved(&prices));
     }
 

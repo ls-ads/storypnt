@@ -32,6 +32,9 @@ pub struct Asked {
     /// it stands against its limits and the records.
     pub no_extract: bool,
     pub no_check: bool,
+    /// Send what needs no other step's output in a vendor's batch.
+    /// (MODEL-011)
+    pub batch: bool,
 }
 
 impl Asked {
@@ -86,6 +89,9 @@ pub fn plan_asked(story: &mut Story, path: &Path, asked: &Asked, models: &[Confi
             if asked.no_check {
                 plan.leave_out(story, models, Action::Check)?;
             }
+            if asked.batch {
+                plan.batch(story, models)?;
+            }
             plan
         }
     };
@@ -126,6 +132,7 @@ pub fn plan_json(plan: &Plan, titled: bool) -> Json {
                 "model": step.model,
                 "tokens": step.usage.input + step.usage.output,
                 "cost_usd": step.cost.map(dollars),
+                "batched": step.batched,
             });
             if titled {
                 item["title"] = json!(step.title);
@@ -151,6 +158,8 @@ pub fn plan_json(plan: &Plan, titled: bool) -> Json {
         "budget_tokens": plan.limit_tokens,
         "budget_usd": (plan.limit_cost > 0).then(|| dollars(plan.limit_cost)),
         "problems": plan.problems,
+        "batched": plan.batched(),
+        "in_order": plan.in_order,
     });
     match titled {
         true => {

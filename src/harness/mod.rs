@@ -51,4 +51,4 @@ pub use plan::{
 };
 pub use vendors::{ask_vendors, with_what_vendors_said};
 pub use words::{begun, counted, step_line, summary};
-pub use work::{Report, start, work};
+pub use work::{Batches, Report, start, work, work_with};

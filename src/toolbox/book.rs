@@ -27,6 +27,7 @@ pub fn manifest() -> Vec<Json> {
         "new": { "type": "boolean", "description": "Leave a stopped run, not carry it on." },
         "no_extract": { "type": "boolean" },
         "no_check": { "type": "boolean" },
+        "batch": { "type": "boolean", "description": "Through the vendor's batch service, at about half the price, within a day." },
     });
     vec![
         json!({
@@ -110,6 +111,7 @@ fn asked(agent: &mut Agent, args: &Json) -> Result<Asked, String> {
         new: args["new"].as_bool().unwrap_or(false),
         no_extract: args["no_extract"].as_bool().unwrap_or(false),
         no_check: args["no_check"].as_bool().unwrap_or(false),
+        batch: args["batch"].as_bool().unwrap_or(false),
     })
 }
 
