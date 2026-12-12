@@ -267,17 +267,17 @@ const LAYOUT: &str = r#"
 // head, but keeps its number.
 #let quiet = [#metadata(none) <storypnt-quiet>]
 #let opening = [#metadata(none) <storypnt-opening>]
-#let marked(label, page) = query(label).any(found => found.location().page() == page)
+#let marked(label, at) = query(label).any(found => found.location().page() == at)
 
 #set page(
   width: trim.width,
   height: trim.height,
   margin: (inside: 0.875in, outside: 0.5in, top: 0.5in + 0.3in, bottom: 0.5in + 0.3in),
   header: context {
-    let page = here().page()
-    if not marked(<storypnt-quiet>, page) and not marked(<storypnt-opening>, page) {
+    let at = here().page()
+    if not marked(<storypnt-quiet>, at) and not marked(<storypnt-opening>, at) {
       set text(size: 0.85em, style: "italic")
-      if calc.even(page) {
+      if calc.even(at) {
         align(left, if book.author != none { book.author } else { book.title })
       } else {
         align(right, book.title)
@@ -285,14 +285,14 @@ const LAYOUT: &str = r#"
     }
   },
   footer: context {
-    let page = here().page()
-    if not marked(<storypnt-quiet>, page) {
+    let at = here().page()
+    if not marked(<storypnt-quiet>, at) {
       align(center, text(size: 0.85em, counter(page).display()))
     }
   },
 )
 
-#let words(spans) = { for (text, emphasis) in spans { if emphasis { emph(text) } else { text } } }
+#let words(spans) = { for (run, emphasis) in spans { if emphasis { emph(run) } else { run } } }
 
 #let scene-break = block(width: 100%, above: 1.2em, below: 1.2em, align(center, "*   *   *"))
 
@@ -348,8 +348,10 @@ const LAYOUT: &str = r#"
 
 #for piece in book.pieces { set-piece(piece) }
 
-// An even number of pages, as a printer binds them.
-#context if calc.odd(here().page()) {
+// An even number of pages, as a printer binds them. The page is read
+// from a mark set before the blank page, which the blank page cannot move.
+#metadata(none) <storypnt-end>
+#context if calc.odd(locate(<storypnt-end>).page()) {
   pagebreak()
   quiet
 }
