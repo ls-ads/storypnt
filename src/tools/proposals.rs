@@ -101,7 +101,7 @@ pub fn asked_from_json(changes: &[Json]) -> Result<Vec<Asked>, String> {
             Some(_) => return Err(format!("change {at}: value is text, a number, or yes or no")),
         };
         // A key the change's kind does not take is refused, as the tool's
-        // schema says, not passed over. (AGENT-010)
+        // schema says, not passed over. (AGENT-016)
         let takes: &[&str] = if adds(change) {
             &["add", "name"]
         } else if change.get("set").is_some_and(|set| !set.is_null()) {
@@ -740,7 +740,7 @@ impl Story {
         unlocked(&world, &scene, false)?;
         // Nothing is kept for prose that is current word for word, but
         // for one who may not read the story: told so, they would learn
-        // what the prose says by guessing it. (SAFE-013)
+        // what the prose says by guessing it. (SAFE-016)
         if !self.blind
             && let Some((_, current)) = self.prose(&scene)?
             && current == text

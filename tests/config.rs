@@ -1,5 +1,5 @@
 //! `storypnt config`, run as a person would run it, on a providers.ini of
-//! the test's own. (CLI-003, SAFE-006)
+//! the test's own. (CLI-017, SAFE-006)
 
 mod common;
 mod standin;

@@ -402,7 +402,7 @@ fn check_prints_its_findings_and_fails_only_when_it_finds_something() {
 
 /// A tool's command prints, with --json, exactly the answer an agent is
 /// sent over MCP, and nothing else; without it, the answer in words, with
-/// no note for an agent at its head. (CLI-005, CLI-008)
+/// no note for an agent at its head. (CLI-013, CLI-008)
 #[test]
 fn a_tool_command_answers_as_the_agent_is_answered() {
     let folder = Folder::new();
@@ -757,7 +757,7 @@ fn export_writes_the_story_bible_beside_the_story() {
 }
 
 /// A manuscript comes in as chapters and scenes, its text the author's
-/// own prose, after what the story tells already. (OUT-008)
+/// own prose, after what the story tells already. (OUT-013)
 #[test]
 fn import_brings_a_manuscript_in_as_chapters_and_scenes() {
     let folder = Folder::new();
@@ -796,7 +796,7 @@ fn import_brings_a_manuscript_in_as_chapters_and_scenes() {
 }
 
 /// A Word document, compressed as Word writes one, comes in by its
-/// heading styles, its title left out and its italics kept. (OUT-008)
+/// heading styles, its title left out and its italics kept. (OUT-013)
 #[test]
 fn import_reads_a_word_document_by_its_headings() {
     let folder = Folder::new();
@@ -830,7 +830,7 @@ fn import_reads_a_word_document_by_its_headings() {
 /// An allowance is honoured from one place alone, the person's folder as the system
 /// reports it: one planted where APPDATA, LOCALAPPDATA, HOME or
 /// the XDG folders point, as a project's MCP settings could make them,
-/// grants nothing. (AGENT-011, CLI-012; family convention A12)
+/// grants nothing. (AGENT-017, CLI-018; family convention A12)
 #[test]
 fn an_allowance_planted_by_environment_grants_nothing() {
     let folder = Folder::new();
@@ -870,7 +870,7 @@ fn an_allowance_planted_by_environment_grants_nothing() {
 
 /// `config set STORY --allow` keeps a story's powers in allow.ini, asking
 /// for the story's name only at a terminal, and `config show STORY` says
-/// them; taking them away asks nothing. (AGENT-011)
+/// them; taking them away asks nothing. (AGENT-017)
 #[test]
 fn config_sets_and_shows_a_storys_powers() {
     let folder = Folder::new();

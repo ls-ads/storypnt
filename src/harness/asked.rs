@@ -120,7 +120,7 @@ pub fn dollars(millionths: u64) -> f64 {
 /// to take and where it stops. (CLI-008) `titled` says whether the
 /// author's words may be given, each step's title and why, and what the
 /// plan covers: an agent without the content power gets ids, models and
-/// figures alone. (SAFE-013)
+/// figures alone. (SAFE-016)
 pub fn plan_json(plan: &Plan, titled: bool) -> Json {
     let steps: Vec<Json> = plan
         .steps

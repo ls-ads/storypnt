@@ -1115,7 +1115,7 @@ fn a_run_that_fails_still_spends_what_it_sent() {
 /// A scene sent only to one of the author's models reaches no agent by any
 /// path, content granted or not: not by brief, not by prose, not in the
 /// book read whole for the caller's model; and an answer for it is not
-/// taken. (AGENT-021, SAFE-007, convention 13.12)
+/// taken. (AGENT-021, convention 13.12)
 #[test]
 fn a_routed_scene_reaches_no_agent_by_any_path() {
     let standin = Standin::start(Vec::new());
@@ -1454,7 +1454,7 @@ fn status_plan_run_and_export_are_tools_giving_what_the_commands_give() {
 }
 
 /// Without the spend power `run` is refused, naming it; without content
-/// `plan` and `status` give ids and figures, and no title. (SAFE-013)
+/// `plan` and `status` give ids and figures, and no title. (SAFE-016)
 #[test]
 fn run_needs_spend_and_plan_without_content_gives_no_titles() {
     let standin = Standin::start(Vec::new());
@@ -1745,7 +1745,7 @@ fn over_mcp_a_key_is_sent_and_never_written() {
 /// author's: with `STORYPNT_HOME` sent to an empty folder, a scene the
 /// author's own providers.ini routes away is still kept from the agent;
 /// and with providers.ini found nowhere, a story with content levels set
-/// keeps every scene from the agent rather than none. (SAFE-007, 13.12)
+/// keeps every scene from the agent rather than none. (AGENT-021, 13.12)
 #[test]
 fn a_launch_folder_cannot_switch_routing_off() {
     let standin = Standin::start(Vec::new());
@@ -1805,7 +1805,7 @@ fn a_launch_folder_cannot_switch_routing_off() {
 /// directly cannot lower the level that sends a scene to the author's
 /// model, nor name another model on it; a proposal to do so waits for the
 /// author, and an agent cannot apply it; and the scene stays kept from
-/// the agent throughout. (SAFE-007, 13.12)
+/// the agent throughout. (AGENT-021, 13.12)
 #[test]
 fn an_agent_cannot_take_a_scene_from_the_authors_model() {
     let standin = Standin::start(Vec::new());

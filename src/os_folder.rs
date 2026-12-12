@@ -1,5 +1,5 @@
 //! The person's own config folder, as the operating system reports it,
-//! where `allow.ini` is kept. (CLI-012, AGENT-011; family convention A12)
+//! where `allow.ini` is kept. (CLI-018, AGENT-017; family convention A12)
 //!
 //! An agent's allowance is trusted only from here. The folders storypnt
 //! otherwise uses come from APPDATA, LOCALAPPDATA, XDG_* or HOME, and a

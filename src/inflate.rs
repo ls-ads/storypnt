@@ -1,7 +1,7 @@
 //! DEFLATE, read back: the compression a zip archive uses for its files,
 //! and so a DOCX that a word processor wrote. Only reading is needed, and
 //! the format is fixed (RFC 1951), so it is written here rather than
-//! taken from a crate. (OUT-008)
+//! taken from a crate. (OUT-013)
 //!
 //! A stream is a run of blocks. Each is stored as it is, or coded with
 //! Huffman codes that are either the format's fixed ones or set out at the

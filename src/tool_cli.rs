@@ -1,5 +1,5 @@
 //! The agent's tools as commands: `storypnt read STORY OBJECT`, and one
-//! command for every other tool an agent is given over MCP. (CLI-005)
+//! command for every other tool an agent is given over MCP. (CLI-013)
 //!
 //! The commands are read from the same table the MCP server lists, so the
 //! two faces cannot drift apart: a tool's required arguments follow the

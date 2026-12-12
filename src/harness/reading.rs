@@ -1,7 +1,7 @@
 //! A model reading a draft: what the prose says that the story does not
 //! hold yet, offered in Review (GEN-006), and how it stands against
 //! the scene's limits on what is shown and against the story's records,
-//! reported apart from what plain rules find (CHECK-008, CHECK-003).
+//! reported apart from what plain rules find (CHECK-008, CHECK-012).
 //!
 //! The reading model is given the scene's brief, as the writer had it but
 //! for how to write, with the draft, and answers in JSON. Nothing it says

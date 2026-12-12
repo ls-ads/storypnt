@@ -1,7 +1,7 @@
 //! Planning a run: the scenes it covers, in reading order, what each is to
 //! have done to it and by which model, and what it all is expected to
 //! cost, worked out before anything is sent. Nothing runs until the author
-//! has seen the plan and said yes. (GEN-004, GEN-013, GEN-016, SAFE-003)
+//! has seen the plan and said yes. (GEN-004, GEN-013, GEN-016, SAFE-015)
 //!
 //! Each scene a run writes is then read by a model of its own: once for
 //! what the prose says that the story does not hold, offered in
@@ -134,7 +134,7 @@ pub enum Action {
     /// hold, and offer that in Review. (GEN-006)
     Extract,
     /// Read its prose against the scene's limits on what is shown and
-    /// against the story's records, and report it. (CHECK-008, CHECK-003)
+    /// against the story's records, and report it. (CHECK-008, CHECK-012)
     Check,
     /// Not a scene's: propose a starting state from the story's premise,
     /// offered in Review. (GEN-011)
@@ -454,7 +454,7 @@ impl Plan {
 
 /// The model a scene must go to, whatever model is asked for: the one it
 /// names, or the one set up for its content level. `None` where any model
-/// may take it. (SAFE-007, convention 13.12)
+/// may take it. (AGENT-021, convention 13.12)
 pub fn routed(story: &mut Story, target: &Id, models: &[Configured]) -> Result<Option<String>, String> {
     let planner = Planner::new(story, models)?;
     let world = planner.story.world()?;
@@ -478,7 +478,7 @@ pub fn routed(story: &mut Story, target: &Id, models: &[Configured]) -> Result<O
 
 /// Every scene that must go to a model of the author's whatever is asked
 /// for: its place in the book, the scene and the events it tells, and the
-/// model. Worked out as `routed` works out one. (SAFE-007, 13.12)
+/// model. Worked out as `routed` works out one. (AGENT-021, 13.12)
 pub fn routed_all(story: &mut Story, models: &[Configured]) -> Result<Vec<(usize, Vec<Id>, String)>, String> {
     let planner = Planner::new(story, models)?;
     let world = planner.story.world()?;
@@ -504,7 +504,7 @@ pub fn routed_all(story: &mut Story, models: &[Configured]) -> Result<Vec<(usize
 /// Each scene of `world` that must go to one of the author's models, by
 /// the scene and events it tells, with the model: what `routed_all` finds,
 /// worked out from the world alone, so the world before a change can be
-/// held against the world after it. (SAFE-007, 13.12)
+/// held against the world after it. (AGENT-021, 13.12)
 pub fn routed_in(world: &World, models: &[Configured]) -> Vec<(Vec<Id>, String)> {
     let book = Book::new(world);
     let mut routed = Vec::new();
@@ -845,7 +845,7 @@ pub fn scope_named(world: &World, words: &[String]) -> Result<Scope, String> {
 
 /// What a run covers, as the `run` and `plan` tools name it: a word, and
 /// for a chapter, part or scene its id, never its name, so that what is
-/// refused says nothing of the story's words. (CLI-013, SAFE-013)
+/// refused says nothing of the story's words. (CLI-013, SAFE-016)
 pub fn scope_of(world: &World, what: &str, object: Option<&Id>) -> Result<Scope, String> {
     let fits = |kind: &str| -> Result<Id, String> {
         let id = object.ok_or_else(|| format!("{what} takes object, the {kind}'s id"))?;
@@ -1119,7 +1119,7 @@ impl<'s> Planner<'s> {
         // another model is set up for, is read by the model that writes
         // it: its prose is meant for that model alone. Otherwise the model
         // set up for the reading's job, else the run's, which is the one
-        // the author chose for the run. (MODEL-006, SAFE-007, GEN-016)
+        // the author chose for the run. (MODEL-006, SAFE-016, GEN-016)
         let set_up = self
             .models
             .iter()
@@ -1219,7 +1219,7 @@ impl<'s> Planner<'s> {
             step.saved = 0;
             return Ok(());
         }
-        // What the run will send, built as the run builds it. (SAFE-003)
+        // What the run will send, built as the run builds it. (SAFE-015)
         let version = lines[at].version.as_ref();
         let current = match version {
             Some(version) => self.story.version_text(&version.id)?.unwrap_or_default(),

@@ -3,7 +3,7 @@
 //! nothing is sent until `y`; then `t` says something in it. Each turn
 //! works on a thread of its own, as a run does, and the answer shows under
 //! the talk's steps as it arrives. `T` reads the whole talk. (GEN-008,
-//! SAFE-003, SAFE-005, PERF-002)
+//! SAFE-015, SAFE-005, PERF-002)
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
@@ -127,7 +127,7 @@ impl App {
     /// `y`: begin the talk offered, and open the prompt for what to say.
     fn begin_talk(&mut self) {
         // A y that arrives together with other keys is pasted text, not
-        // the author's answer. (SAFE-003)
+        // the author's answer. (SAFE-015)
         if self.burst {
             self.answered = Some("y");
             self.say("only a y pressed by itself begins a talk");

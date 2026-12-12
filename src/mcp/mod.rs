@@ -50,7 +50,7 @@ const UNSUPPORTED_VERSION: i64 = -32022;
 
 /// Serve the story at `path`, to an agent holding `powers`, until standard
 /// input ends. Each power must be allowed for the story on this machine
-/// as well, or nothing is served. (AGENT-011)
+/// as well, or nothing is served. (AGENT-017)
 pub fn run(path: &Path, powers: Powers) -> Result<(), String> {
     // A story in an older format is not upgraded here: the server starts,
     // and every tool says what the person runs. (Convention A17)
@@ -311,7 +311,7 @@ fn server_info() -> Json {
 
 /// A tool's answer, its JSON on one line in a single text block, or what
 /// went wrong, which the agent reads and can act on. (A failure here is
-/// not a failure of the protocol.) (AGENT-010)
+/// not a failure of the protocol.) (AGENT-016)
 fn tool_result(outcome: Result<Json, String>) -> Json {
     let (text, failed) = match outcome {
         Ok(answer) => (answer.to_string(), false),

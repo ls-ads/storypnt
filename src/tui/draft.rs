@@ -77,7 +77,7 @@ pub enum Shows {
     Prose,
     /// What a writer is told for it. (GEN-002)
     Brief,
-    /// What the checks find in it. (CHECK-001, CHECK-002)
+    /// What the checks find in it. (CHECK-011, CHECK-002)
     Findings,
     /// Two of its versions compared. (TEXT-006)
     Compared(Box<Compared>),

@@ -1,6 +1,6 @@
 //! A plan in words, as the faces show it before the author says yes: which
 //! models, sold by whom, how much text goes to them, what it is expected
-//! to cost, and where the run will stop. (SAFE-003, SAFE-004)
+//! to cost, and where the run will stop. (SAFE-015, SAFE-004)
 
 use super::plan::{Action, Plan, Step};
 use crate::config::Configured;

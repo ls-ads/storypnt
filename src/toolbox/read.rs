@@ -1,6 +1,6 @@
 //! The story as an agent reads it: plain text, compact, with ids where an
 //! agent may need to name a thing exactly. Pure: everything here is worked
-//! out from a `World` and what the `Agent` gave back. (AGENT-002)
+//! out from a `World` and what the `Agent` gave back. (AGENT-018)
 
 use crate::model::{Field, Id, Kind, Shape, Side, Value};
 use crate::plot::{self, Since};

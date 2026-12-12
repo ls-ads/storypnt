@@ -11,7 +11,7 @@
 //!
 //! No redirect is followed. A vendor's address that sends the call on
 //! elsewhere is reported, so neither the brief nor the key goes to a host
-//! the author did not name. (SAFE-006, SAFE-007)
+//! the author did not name. (SAFE-006, SAFE-016)
 
 use std::io::Read;
 use std::sync::Once;
@@ -32,7 +32,7 @@ const ERROR_TEXT: usize = 300;
 /// An agent for one call: its own, so that shutting it down stops that
 /// call and no other (D-026). `local` is a model on this machine, whose
 /// calls go straight to it: a proxy would carry text the plan said stays
-/// here. (SAFE-003)
+/// here. (SAFE-015)
 pub(super) fn agent(wait: Duration, local: bool) -> Agent {
     agent_trusting(wait, local, RootCerts::PlatformVerifier)
 }

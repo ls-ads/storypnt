@@ -1,5 +1,5 @@
 //! Checking the book: the plan and the current prose of every scene, read
-//! together and handed to `check`, which only reports. (CHECK-001,
+//! together and handed to `check`, which only reports. (CHECK-011,
 //! CHECK-002, CHECK-006)
 //!
 //! Beside what the checks find goes what a model found reading each

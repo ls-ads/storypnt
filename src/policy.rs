@@ -125,7 +125,7 @@ impl StoryKey {
 }
 
 /// What an agent may be let do beyond reading what storypnt itself made
-/// of a story: each is off unless the author grants it. (AGENT-011)
+/// of a story: each is off unless the author grants it. (AGENT-017)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Power {
     /// Receive the story's text: names, titles, values, briefs and prose.
@@ -275,7 +275,7 @@ pub fn needs(tool: &str, power: Power) -> String {
 /// ```
 ///
 /// A power granted when an agent is started is honoured only where this
-/// allows it too (AGENT-011); only a person changes it, at a terminal, by
+/// allows it too (AGENT-017); only a person changes it, at a terminal, by
 /// `storypnt config set STORY --allow`, or `:direct` in the viewer.
 #[derive(Clone, Debug)]
 pub struct Trust {
@@ -285,7 +285,7 @@ pub struct Trust {
 
 impl Trust {
     /// The person's own `allow.ini`, as the operating system places it:
-    /// never a path a project or an environment variable names. (CLI-012)
+    /// never a path a project or an environment variable names. (CLI-018)
     pub fn here() -> Trust {
         Trust {
             file: crate::os_folder::config_dir().map(|folder| folder.join("allow.ini")),
@@ -434,7 +434,7 @@ pub struct Agent {
 /// The scenes the author's set-up sends to one of their models only, for
 /// an agent: by place in the book, and by the scene and events each tells.
 /// The one rule: what is made of such a scene's text, or its plan, is
-/// given to no agent. The person is given everything. (SAFE-007, 13.12)
+/// given to no agent. The person is given everything. (AGENT-021, 13.12)
 #[derive(Clone, Debug, Default)]
 pub struct Routed {
     scenes: Vec<(usize, Vec<Id>, String)>,
@@ -577,7 +577,7 @@ impl Agent {
         }
         // An agent that may not read the story is told nothing of it by
         // what its changes come to: a value it sets to what is there is
-        // kept, as any other. (SAFE-013)
+        // kept, as any other. (SAFE-016)
         if !powers.content {
             story.make_blind();
         }
@@ -620,7 +620,7 @@ impl Agent {
     /// Open the story for an agent started over MCP: each power granted
     /// at launch must be allowed for this story on this machine too, or
     /// the agent is not started, and both halves are named. A grant is
-    /// never quietly dropped. (AGENT-011)
+    /// never quietly dropped. (AGENT-017)
     pub fn open_granted(path: &Path, trust: Trust, powers: Powers) -> Result<Agent, String> {
         let agent = Agent::open(path, trust, powers)?;
         let story = crate::cli::shell_word(path);
@@ -670,7 +670,7 @@ impl Agent {
 
     /// Whether this agent's changes are made at once: it was granted the
     /// power, and the story allows it as this machine has it now, which
-    /// `:direct off` narrows. (AGENT-011)
+    /// `:direct off` narrows. (AGENT-017)
     pub fn direct(&self) -> bool {
         self.powers.direct && self.trust.is_direct(&self.key)
     }
@@ -679,7 +679,7 @@ impl Agent {
         self.story.close()
     }
 
-    // ---- reading: whatever the author can see (AGENT-002) ----
+    // ---- reading: whatever the author can see (AGENT-018) ----
 
     pub fn world(&mut self) -> Result<Arc<World>, String> {
         self.story.world()
@@ -952,7 +952,7 @@ impl Agent {
     /// `allow.ini` is read. Where storypnt was sent elsewhere and neither
     /// place has the file, a story with content levels set cannot be told
     /// from one whose rules were hidden: it is treated as unreadable, and
-    /// every scene is kept from the agent. (SAFE-007, 13.12)
+    /// every scene is kept from the agent. (AGENT-021, 13.12)
     pub fn routing_models(&mut self) -> Result<Vec<crate::config::Configured>, String> {
         let mut models = self.models()?;
         if self.powers.person {
@@ -1106,7 +1106,7 @@ impl Agent {
     }
 
     /// The story at a glance, in words and as one object; its title only
-    /// with the content power. (CLI-013, SAFE-013)
+    /// with the content power. (CLI-013, SAFE-016)
     pub fn at_a_glance(&mut self) -> Result<(String, serde_json::Value), String> {
         let glance = self.story.at_a_glance()?;
         Ok(glance.told(self.content()))

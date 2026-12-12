@@ -1,5 +1,5 @@
 //! A talk with a model, in the Run view: the box that offers one, with
-//! what it will send and what it may cost (SAFE-003), and the talk as the
+//! what it will send and what it may cost (SAFE-015), and the talk as the
 //! author reads it, in the pane under the steps. (GEN-008)
 
 use ratatui::Frame;

@@ -1,6 +1,6 @@
 //! `storypnt config`: add, list, show, edit, check and remove models in
 //! `providers.ini`, by flags or by answering questions, in the manner of
-//! gridpnt's own `config`. (CLI-003)
+//! gridpnt's own `config`. (CLI-017)
 
 use std::io::{BufRead, Write};
 use std::path::Path;
@@ -88,7 +88,7 @@ pub fn run(
         ["rm", ..] => Err(usage(
             "`config rm` is now `config remove`, as every datapnt tool names it",
         )),
-        // --allow marks the name as a story's, not a model's. (AGENT-011)
+        // --allow marks the name as a story's, not a model's. (AGENT-017)
         // One word for one meaning across the family: the old one is
         // refused, naming the new. (CLI-017)
         ["add", ..] => Err(usage(

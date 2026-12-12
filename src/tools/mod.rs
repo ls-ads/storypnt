@@ -73,11 +73,11 @@ pub struct Story {
     decider: Option<String>,
     /// Changes are made for one who may not read the story: a value set to
     /// what it holds is kept like any other, so that nothing made tells
-    /// them what it held. (SAFE-013)
+    /// them what it held. (SAFE-016)
     blind: bool,
     /// Set for an agent: why a change, the world before and after it, may
     /// not stand. Asked inside the change's transaction, so a change it
-    /// refuses is never saved. (SAFE-007)
+    /// refuses is never saved. (SAFE-016)
     guard: Option<Guard>,
 }
 

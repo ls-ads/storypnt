@@ -1,5 +1,5 @@
 //! Checks: what a draft, or the plan itself, gets wrong against the story,
-//! found by plain rules. (CHECK-001, CHECK-002, CHECK-004, CHECK-008,
+//! found by plain rules. (CHECK-011, CHECK-002, CHECK-004, CHECK-008,
 //! CHECK-009, TEXT-010)
 //!
 //! A check only reports. It never changes a word of prose or a value in
@@ -64,7 +64,7 @@ pub enum Check {
     Arc,
     /// A character in an event's `who` who is dead by then. (CHECK-011)
     Dead,
-    /// A name found nowhere in the story. (CHECK-001)
+    /// A name found nowhere in the story. (CHECK-011)
     Name,
     /// A draft's length against its target.
     Length,
@@ -76,7 +76,7 @@ pub enum Check {
     Banned,
     /// Strong language past the scene's level. (CHECK-008)
     Language,
-    /// Narration in the other tense from the story's. (CHECK-001)
+    /// Narration in the other tense from the story's. (CHECK-011)
     Tense,
     /// Narration in another person than the story's point of view.
     Person,

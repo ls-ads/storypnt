@@ -81,7 +81,7 @@ pub struct Recorder<'s> {
     edits: Vec<Edit>,
     /// Keep a value set even to what it was: for one who may not read the
     /// story, whose change must not tell them whether they guessed what
-    /// it holds. (SAFE-013)
+    /// it holds. (SAFE-016)
     blind: bool,
 }
 

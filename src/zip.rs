@@ -150,7 +150,7 @@ pub fn read_stored(archive: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
 /// The files in any zip archive, read through the directory at its end:
 /// each stored or compressed with DEFLATE, the two ways nearly every
 /// archive is written, and each checked against its checksum. `most`
-/// bounds each file once read. (OUT-008)
+/// bounds each file once read. (OUT-013)
 pub fn read(archive: &[u8], most: usize) -> Result<Vec<(String, Vec<u8>)>, String> {
     let u16_at = |at: usize| -> Option<usize> {
         Some(usize::from(u16::from_le_bytes(

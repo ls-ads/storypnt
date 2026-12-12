@@ -279,7 +279,7 @@ fn export_bible(path: &Path, out: Option<&Path>, piece: Option<&Piece>) -> Resul
     })
 }
 
-/// Bring a manuscript into the story as chapters and scenes. (OUT-008)
+/// Bring a manuscript into the story as chapters and scenes. (OUT-013)
 fn import_manuscript(path: &Path, manuscript: &Path) -> Result<Told, String> {
     let shown = manuscript.display();
     let bytes = std::fs::read(manuscript).map_err(|error| format!("cannot read {shown}: {error}"))?;
@@ -383,7 +383,7 @@ fn load_story(text_path: &Path, out: Option<&Path>) -> Result<Told, String> {
 }
 
 /// One of the agent's tools, run for a person or a script. `check` exits
-/// with 1 when it finds anything, so a script can stop on it. (CLI-005)
+/// with 1 when it finds anything, so a script can stop on it. (CLI-013)
 fn run_tool(call: &storypnt::tool_cli::Call) -> ExitCode {
     let mut input = std::io::stdin().lock();
     // The person typing at a terminal is the author; anything else is a

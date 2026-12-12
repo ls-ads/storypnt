@@ -3,7 +3,7 @@
 //! instructions of its own: those are the task's, from `show_task`. Every
 //! prompt is listed whatever the agent holds; a task works from the
 //! story's text, so its prompt says it needs the content power and is
-//! given only where it is granted. (AGENT-008, AGENT-019, convention 13)
+//! given only where it is granted. (AGENT-019, convention 13)
 
 use serde_json::{Value as Json, json};
 

@@ -7,7 +7,7 @@
 //! from start to end, and a scene whose draft is clean. A change to what
 //! the checks report shows up as a difference from the file, to be read
 //! and accepted on purpose: run with `STORYPNT_BLESS=1` to write it
-//! afresh, then read the diff. (CHECK-001, CHECK-002, CHECK-004,
+//! afresh, then read the diff. (CHECK-011, CHECK-002, CHECK-004,
 //! CHECK-006, CHECK-008, CHECK-009, TEXT-010)
 
 mod common;
@@ -548,7 +548,7 @@ fn review_irony_is_not_spent_while_someone_in_its_first_event_does_not_know() {
 }
 
 /// The author typed the name with a straight apostrophe; the draft has the
-/// curly one, as a model or a smart editor writes it. Same name. (CHECK-001)
+/// curly one, as a model or a smart editor writes it. Same name. (CHECK-011)
 #[test]
 fn review_a_name_the_story_has_is_known_whichever_apostrophe_it_is_written_with() {
     let mut book = Book::new();
@@ -564,7 +564,7 @@ fn review_a_name_the_story_has_is_known_whichever_apostrophe_it_is_written_with(
 }
 
 /// The story bans "couldn't help but"; the draft writes it with a curly
-/// apostrophe. (CHECK-001)
+/// apostrophe. (CHECK-011)
 #[test]
 fn review_a_banned_phrase_is_caught_whichever_apostrophe_the_draft_uses() {
     let mut book = Book::new();
@@ -722,7 +722,7 @@ fn review_a_huge_word_target_does_not_break_the_length_check() {
 // ---- review of M3: defects found, each shown by a test that fails ----
 
 /// A scene told in close third at a coal mine: "the mine" is a place, not
-/// the narrator saying "mine". (CHECK-001)
+/// the narrator saying "mine". (CHECK-011)
 #[test]
 fn review_a_mine_in_the_narration_is_not_the_first_person() {
     let mut book = Book::new();
@@ -744,7 +744,7 @@ fn review_a_mine_in_the_narration_is_not_the_first_person() {
 
 /// The crew's song comes back to its refrain, as songs do. Verse is a song
 /// in the story, not its telling, and the draft is not coming back to a
-/// phrase of its own. (CHECK-001)
+/// phrase of its own. (CHECK-011)
 #[test]
 fn review_a_refrain_in_verse_is_not_a_phrase_the_draft_keeps_coming_back_to() {
     let mut book = Book::new();
@@ -764,7 +764,7 @@ fn review_a_refrain_in_verse_is_not_a_phrase_the_draft_keeps_coming_back_to() {
 }
 
 /// The scene is seen through AJ's eyes, and names AJ twice: a name
-/// written in capitals is still the name. (CHECK-001)
+/// written in capitals is still the name. (CHECK-011)
 #[test]
 fn review_a_point_of_view_named_in_capitals_is_named() {
     let mut book = Book::new();
@@ -782,7 +782,7 @@ fn review_a_point_of_view_named_in_capitals_is_named() {
 }
 
 /// The story is told in the present. Cora remembers a day at sea, and the
-/// memory is told in the past, as a flashback is. (CHECK-001)
+/// memory is told in the past, as a flashback is. (CHECK-011)
 #[test]
 fn review_a_flashback_in_a_book_told_in_the_present_is_not_the_wrong_tense() {
     let mut book = Book::new();
@@ -806,7 +806,7 @@ fn review_a_flashback_in_a_book_told_in_the_present_is_not_the_wrong_tense() {
 }
 
 /// Zoë's name written with a combining diaeresis, as text from some
-/// editors and file systems has it, is the name the story has. (CHECK-001)
+/// editors and file systems has it, is the name the story has. (CHECK-011)
 #[test]
 fn review_a_name_with_a_combining_accent_is_the_name_the_story_has() {
     let mut book = Book::new();
@@ -822,7 +822,7 @@ fn review_a_name_with_a_combining_accent_is_the_name_the_story_has() {
 }
 
 /// Forms of address and ranks are not names: "Your Majesty", "His Grace",
-/// "Captain" before a name the story has. (CHECK-001)
+/// "Captain" before a name the story has. (CHECK-011)
 #[test]
 fn forms_of_address_and_ranks_are_not_taken_for_names() {
     let mut book = Book::new();
@@ -839,7 +839,7 @@ fn forms_of_address_and_ranks_are_not_taken_for_names() {
 
 /// A cry set in italics between dashes starts afresh, as speech does:
 /// "Duck" there is no name. A capital met after a dash without italics
-/// still is. (CHECK-001)
+/// still is. (CHECK-011)
 #[test]
 fn a_cry_in_italics_after_a_dash_is_not_a_name() {
     let mut book = Book::new();
@@ -856,7 +856,7 @@ fn a_cry_in_italics_after_a_dash_is_not_a_name() {
 }
 
 /// A name a character's name begins with is still unknown until it is one
-/// of their aliases, but the finding says so. (CHECK-001)
+/// of their aliases, but the finding says so. (CHECK-011)
 #[test]
 fn a_short_form_of_a_name_says_to_add_it_as_an_alias() {
     let mut book = Book::new();
@@ -877,7 +877,7 @@ fn a_short_form_of_a_name_says_to_add_it_as_an_alias() {
 
 /// A place named again and again is the place, not a habit of the prose:
 /// "the Hall of Ashes" three times is no repeated phrase. A phrase of the
-/// prose's own said as often still is. (CHECK-001)
+/// prose's own said as often still is. (CHECK-011)
 #[test]
 fn a_name_said_again_is_not_a_repeated_phrase() {
     let mut book = Book::new();
@@ -899,7 +899,7 @@ fn a_name_said_again_is_not_a_repeated_phrase() {
 
 /// A model trained on Markdown writes a heading and bold; storypnt reads
 /// neither, so the book would print the bare characters. Emphasis and a
-/// break inside the scene are storypnt's own marks and pass. (CHECK-001)
+/// break inside the scene are storypnt's own marks and pass. (CHECK-011)
 #[test]
 fn markdown_marks_storypnt_does_not_read_are_found() {
     let mut book = Book::new();

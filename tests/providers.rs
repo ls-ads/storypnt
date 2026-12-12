@@ -554,7 +554,7 @@ fn redirecting(status: u16, location: &str) -> String {
 }
 
 /// The model's address sends the call on to another host: nothing follows
-/// it there, least of all the key. (SAFE-006, SAFE-007)
+/// it there, least of all the key. (SAFE-006, SAFE-016)
 #[test]
 fn a_redirect_takes_neither_the_call_nor_the_key_to_another_host() {
     let key = Key::new("sk-test-key");

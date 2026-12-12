@@ -1,5 +1,5 @@
 //! Calling a model: the one place storypnt reaches the network. (DIST-007,
-//! SAFE-007)
+//! SAFE-016)
 //!
 //! Nearly every vendor speaks one of four wire formats, so storypnt speaks
 //! those four and nothing else (MODEL-001):

@@ -1,7 +1,7 @@
 //! What an agent may do with the powers it was started with, and nothing
 //! more: without the content power, no text the author wrote reaches it,
-//! whatever it calls and however it calls it. (AGENT-011, AGENT-012,
-//! AGENT-014, AGENT-015, SAFE-013)
+//! whatever it calls and however it calls it. (AGENT-017, AGENT-018,
+//! AGENT-014, AGENT-019, SAFE-016)
 
 mod common;
 
@@ -255,7 +255,7 @@ fn plant_where_others_write(book: &Book) {
 /// Calls that an agent without the content power, or without the power a
 /// tool needs, is refused, each of which might carry the story's text if
 /// a refusal were careless: the tasks, an answer given back, a revert,
-/// and reading a scene. (SAFE-013, convention 13.5)
+/// and reading a scene. (SAFE-016, convention 13.5)
 fn refused_calls(book: &Book) -> Vec<(&'static str, Json)> {
     let scene = first_scene(book);
     vec![
@@ -327,7 +327,7 @@ fn without_content_no_text_the_author_wrote_reaches_the_agent() {
 
 /// Without the content power a name is not looked up, so a refusal says
 /// nothing of whether the story has it: the same for a name that is there
-/// and one that is not. (SAFE-013)
+/// and one that is not. (SAFE-016)
 #[test]
 fn without_content_a_name_is_no_oracle() {
     let book = Book::new();
@@ -341,7 +341,7 @@ fn without_content_a_name_is_no_oracle() {
 }
 
 /// Without the content power, a kind or field the author made is given by
-/// id, and storypnt's own by key, each field with its shape. (AGENT-012)
+/// id, and storypnt's own by key, each field with its shape. (AGENT-018)
 #[test]
 fn without_content_kinds_are_ids_and_built_in_keys() {
     let book = Book::new();
@@ -798,7 +798,7 @@ fn an_agents_proposal_the_author_applied_is_the_authors_to_take_back() {
 /// Without content, a change names objects by id only, a reference's value
 /// included, and a name that exists is refused in the same words as one
 /// that does not: no proposal tells an agent which names the story holds.
-/// (SAFE-013)
+/// (SAFE-016)
 #[test]
 fn without_content_a_proposal_is_no_way_to_learn_a_name() {
     let book = Book::new();
@@ -836,7 +836,7 @@ fn without_content_a_proposal_is_no_way_to_learn_a_name() {
 /// wrong one is, both waiting in Review, and a kind
 /// or field the author named is refused as a made-up one is. Made at once
 /// by an agent writing directly, a right guess moves the story's version
-/// as a wrong one does. (SAFE-013)
+/// as a wrong one does. (SAFE-016)
 #[test]
 fn without_content_a_proposal_is_no_way_to_learn_a_value() {
     let book = Book::new();
@@ -923,7 +923,7 @@ fn a_kept_field_does_not_say_whether_it_is_empty() {
 
 /// Without the content power, check gives counts alone: which check found
 /// what, and at which position, is read from the story. authorship names
-/// its scene as scene_id, as every answer does. (AGENT-012)
+/// its scene as scene_id, as every answer does. (AGENT-018)
 #[test]
 fn without_content_check_gives_counts_alone() {
     let book = Book::new();
@@ -953,7 +953,7 @@ fn without_content_check_gives_counts_alone() {
 /// Without the content power a guess is no oracle either: prose that is
 /// the current version word for word is answered as any other prose is,
 /// and a choice is refused in the same words whether the option guessed
-/// is one of the story's or not. (SAFE-013)
+/// is one of the story's or not. (SAFE-016)
 #[test]
 fn without_content_a_right_guess_answers_as_a_wrong_one() {
     let book = Book::new();

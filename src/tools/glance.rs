@@ -81,7 +81,7 @@ impl Story {
 impl Glance {
     /// In words, and as one object. `titled` says whether the story's
     /// title, the author's words, may be given: an agent without the
-    /// content power gets the counts alone. (SAFE-013)
+    /// content power gets the counts alone. (SAFE-016)
     pub fn told(&self, titled: bool) -> (String, Json) {
         let runs_said = match self.runs.is_empty() {
             true => "no runs".to_string(),

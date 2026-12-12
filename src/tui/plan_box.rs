@@ -1,7 +1,7 @@
 //! The plan of a run, open over the screen before anything is sent: what
 //! the run covers, each model and who sells it, how much text goes, the
 //! estimate and the limit, then each step and why. Nothing starts until
-//! `y`. (SAFE-003, SAFE-004, GEN-013)
+//! `y`. (SAFE-015, SAFE-004, GEN-013)
 //!
 //! The steps of a new run can be changed here, each one's action or
 //! whether it runs at all, and the estimate follows. A run carried on

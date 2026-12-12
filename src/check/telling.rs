@@ -1,7 +1,7 @@
 //! Checks of how a draft tells its scene, against how the story says it
 //! is told: the tense and the person of the narration, the point-of-view
 //! character named in it, who speaks in it against who the events it
-//! tells hold, and phrases it comes back to again and again. (CHECK-001)
+//! tells hold, and phrases it comes back to again and again. (CHECK-011)
 //!
 //! Read as English, as the names are. Speech, and thought set in italics,
 //! are kept apart from the narration: a tense or a person is the

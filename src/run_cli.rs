@@ -1,7 +1,7 @@
 //! `storypnt run`: a run with no terminal view, for a script, or for a
 //! book left to draft on its own. It shows the plan, waits for the
 //! author's yes (or `--yes`), then prints each step as it ends. (GEN-010,
-//! CLI-002, CLI-006) `storypnt plan` shows the same plan and stops.
+//! CLI-002, CLI-014) `storypnt plan` shows the same plan and stops.
 //!
 //! A run that stops before it finishes, at its budget or because storypnt
 //! was killed, carries on where it was the next time `run` is given, after
@@ -21,7 +21,7 @@ fn shown(error: std::io::Error) -> String {
 }
 
 /// `storypnt plan`: the plan `run` would show, and nothing started. A
-/// plan that could not start fails as `run` would. (CLI-006)
+/// plan that could not start fails as `run` would. (CLI-014)
 pub fn plan(request: &Run, out: &mut dyn std::io::Write) -> Result<(), String> {
     let mut models = config::load()?;
     harness::ask_vendors(&mut models);

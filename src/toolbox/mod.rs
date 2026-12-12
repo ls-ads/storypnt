@@ -59,7 +59,7 @@ pub fn for_people(text: &str) -> &str {
 }
 
 /// What the agent is told when it connects, with which powers there are
-/// and which it holds. (AGENT-011)
+/// and which it holds. (AGENT-017)
 pub fn instructions(powers: &Powers) -> String {
     let held = powers.names();
     let held = if held.is_empty() {
@@ -248,7 +248,7 @@ pub fn manifest() -> Vec<Json> {
     ];
     tools.extend(book::manifest());
     tools.extend(tasks::manifest());
-    // An argument a tool does not name is refused, not ignored. (AGENT-010)
+    // An argument a tool does not name is refused, not ignored. (AGENT-016)
     for tool in &mut tools {
         tool["inputSchema"]["additionalProperties"] = json!(false);
     }
@@ -256,7 +256,7 @@ pub fn manifest() -> Vec<Json> {
 }
 
 /// What a tool gives back. `json` is the answer an agent is sent over MCP,
-/// and `storypnt --json` prints (AGENT-010, CLI-008): one object, with the
+/// and `storypnt --json` prints (AGENT-016, CLI-008): one object, with the
 /// ids and counts a program needs, the answer in words as `text`, and a
 /// `data_note` when it carries the author's material. `text` is that
 /// answer as a person, or the model in the Run view, reads it, headed by
@@ -311,7 +311,7 @@ impl Answer {
 }
 
 /// `value` without the fields that hold nothing, at every depth: an
-/// answer as both faces give it. (AGENT-010's successor; convention 7)
+/// answer as both faces give it. (AGENT-016's successor; convention 7)
 pub fn tidy(value: Json) -> Json {
     match value {
         Json::Object(object) => Json::Object(
@@ -359,7 +359,7 @@ pub fn call(agent: &mut Agent, name: &str, args: &Json) -> Option<Result<String,
 
 /// Run the tool called `name`: `None` if there is none. Its arguments are
 /// checked against its schema first, and anything the schema does not
-/// allow is refused, never bent to fit. (AGENT-010)
+/// allow is refused, never bent to fit. (AGENT-016)
 pub fn run(agent: &mut Agent, name: &str, args: &Json) -> Option<Result<Answer, String>> {
     let tool = manifest().into_iter().find(|tool| tool["name"] == name)?;
     if let Err(error) = allowed(&tool, args) {
@@ -546,7 +546,7 @@ fn list_proposals(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
     // Who asked is a name another agent chose, or the author's model's: a
     // way for one holding the content power to pass the story's text to
     // one without it. Without the power an agent is told which are its
-    // own, and no more. (SAFE-013)
+    // own, and no more. (SAFE-016)
     let content = agent.content();
     let own = agent.name().to_string();
     let who = |asked: &str| -> String {
@@ -707,7 +707,7 @@ const ONLY_CONTENT: [&str; 2] = ["brief", "prose"];
 /// A tool's answer for an agent without the content power: what storypnt
 /// itself made of the story (ids, built-in keys, positions, counts) and
 /// none of the author's own words, not even names, labels or keys made
-/// from them, in the answer or in an error. (AGENT-012, SAFE-013)
+/// from them, in the answer or in an error. (AGENT-018, SAFE-016)
 ///
 /// What passes is a list of keys known to carry nothing of the author's,
 /// each with what it may hold; anything else is left out, so a key an
@@ -754,7 +754,7 @@ fn without_content(agent: &mut Agent, name: &str, args: &Json) -> Result<Answer,
 /// only, a reference field's value included, and anything else is refused
 /// in the same words whether or not a thing of that name exists: else a
 /// proposal that succeeds would tell an agent a name is in the story.
-/// Checked before anything is looked up by name. (SAFE-013)
+/// Checked before anything is looked up by name. (SAFE-016)
 fn changes_by_id_only(world: &World, args: &Json) -> Result<(), String> {
     const REFUSED: &str = "without the content power, a change names objects by id, or #N for one this proposal \
                            adds, and kinds and fields by id or built-in key: outline, list, events and kinds \
@@ -764,7 +764,7 @@ fn changes_by_id_only(world: &World, args: &Json) -> Result<(), String> {
         world.contains(&Id::new(text)) || text.strip_prefix('#').is_some_and(|n| n.parse::<u32>().is_ok())
     };
     // A kind, and a field, by id or a built-in key: one the author named
-    // and keyed would be found by its name. (SAFE-013)
+    // and keyed would be found by its name. (SAFE-016)
     let a_kind = |text: &str| {
         let text = text.trim();
         world
@@ -822,7 +822,7 @@ fn changes_by_id_only(world: &World, args: &Json) -> Result<(), String> {
         // A choice is set by one of its options' names, which an agent
         // without the power is never shown: whether a guess was taken
         // would tell it them. So no choice is set, whatever is given.
-        // (SAFE-013)
+        // (SAFE-016)
         if named
             .iter()
             .any(|found| matches!(found.shape, crate::model::Shape::Choice(_)))
@@ -1153,7 +1153,7 @@ fn outline(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
                 "stale": line.stale.first().map(|change| change.summary()),
                 // Why, as codes storypnt has rather than words of the
                 // story's: the brief's sections that changed, and how the
-                // last run of it ended. (AGENT-012)
+                // last run of it ended. (AGENT-018)
                 "stale_in": line.stale.iter().map(|change| change.heading).collect::<Vec<_>>(),
                 "unwritten": line.unwritten.as_ref().map(|unwritten| match person {
                     true => unwritten.described(),
@@ -1285,7 +1285,7 @@ fn read_one(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
         None => None,
     };
     // Each field by its key, and whether it holds anything: what an agent
-    // without the content power is given of an object. (AGENT-012) A field
+    // without the content power is given of an object. (AGENT-018) A field
     // kept from agents says only that: not even whether it is empty.
     // (AGENT-024, convention 8.2a)
     let person = agent.powers().person;
@@ -1400,7 +1400,7 @@ fn brief(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
     ))
 }
 
-/// The checks' findings, for the book or one scene. (AGENT-002, CHECK-006)
+/// The checks' findings, for the book or one scene. (AGENT-018, CHECK-006)
 fn check(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
     let world = agent.world()?;
     let (head, findings, readings, scene, counts) = match optional(args, "scene")? {
@@ -1998,7 +1998,7 @@ mod tests {
     }
 
     /// propose says what each kind of change holds, so an agent need not
-    /// guess its keys. (AGENT-010)
+    /// guess its keys. (AGENT-016)
     #[test]
     fn each_kind_of_change_has_a_schema_of_its_own() {
         let tools = manifest();

@@ -4,7 +4,7 @@
 //! sent until `y`. The run then works on a thread of its own and reports
 //! through the main loop's inbox, so the keys never wait on it. The Run
 //! view shows it, and every run before it. (GEN-001, GEN-004, GEN-005,
-//! GEN-007, GEN-013, SAFE-003, SAFE-004, PERF-002)
+//! GEN-007, GEN-013, SAFE-015, SAFE-004, PERF-002)
 
 use std::path::PathBuf;
 
@@ -411,7 +411,7 @@ impl App {
     /// `y`: start the run planned, and set it to work.
     fn start_planned(&mut self) {
         // A y that arrives together with other keys is pasted text, not
-        // the author's answer. (SAFE-003)
+        // the author's answer. (SAFE-015)
         if self.burst {
             self.answered = Some("y");
             self.say("a run starts only on a y pressed by itself");

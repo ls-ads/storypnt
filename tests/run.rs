@@ -1,6 +1,6 @@
 //! `storypnt run`, run as a person or a script would run it, against a
 //! stand-in vendor on this machine, never a vendor's own model (ENG-012).
-//! (GEN-001, GEN-004, GEN-005, GEN-006, GEN-010, SAFE-002, SAFE-003,
+//! (GEN-001, GEN-004, GEN-005, GEN-006, GEN-010, SAFE-002, SAFE-015,
 //! SAFE-004, MODEL-006, MODEL-007, CHECK-008, TEXT-003, TEXT-008, WORLD-010)
 //!
 //! Most tests here are of the writing, and leave out the readings that
@@ -223,7 +223,7 @@ fn nothing_is_sent_without_a_yes() {
 }
 
 /// plan shows what run would, word for word, and starts nothing: no run
-/// is recorded and no model is asked. (CLI-006)
+/// is recorded and no model is asked. (CLI-014)
 #[test]
 fn a_plan_is_the_run_shown_and_not_started() {
     let standin = Standin::start(vec![written("the quay")]);
@@ -1105,7 +1105,7 @@ fn a_starting_state_is_offered_in_review_from_the_premise() {
 
 /// A model on this machine is reached directly: HTTPS_PROXY is for https
 /// addresses, and the plan has just told the author that the text stays
-/// on this machine. (SAFE-003, SAFE-007, DIST-005)
+/// on this machine. (SAFE-015, SAFE-016, DIST-005)
 #[test]
 fn a_model_on_this_machine_is_not_reached_through_the_https_proxy() {
     let standin = Standin::start(vec![written("the quay")]);
@@ -1418,7 +1418,7 @@ fn a_key_command_has_the_persons_environment() {
 
 /// A model whose vendor says its price, as OpenRouter does, is planned and
 /// held to a limit at that price, the one `storypnt config check` shows.
-/// (MODEL-004, SAFE-003, SAFE-004)
+/// (MODEL-004, SAFE-015, SAFE-004)
 #[test]
 fn a_run_is_priced_at_the_vendors_own_price_where_it_says_one() {
     let listed = r#"{"data":[{"id":"acme/novelist-9","pricing":{"prompt":"0.000002","completion":"0.00001"}}]}"#;

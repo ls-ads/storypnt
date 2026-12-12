@@ -5,7 +5,7 @@
 //! marked as its own, as an agent's is. (GEN-008, Q-003)
 //!
 //! A talk is a run of its own, so what it may cost is shown before
-//! anything is sent (SAFE-003), what it spends is held to a limit like any
+//! anything is sent (SAFE-015), what it spends is held to a limit like any
 //! run's (SAFE-004), and Ctrl-c stops its call in flight (SAFE-005). Each
 //! call is a step of it. One turn of the author's may take several calls:
 //! the model asks for tools, they answer, and it carries on, until it has
@@ -116,7 +116,7 @@ pub fn chosen<'a>(models: &'a [Configured], named: Option<&str>) -> Result<&'a C
 }
 
 /// What a talk will send and to whom, and what it may cost, for the author
-/// to see before anything is sent. (SAFE-003)
+/// to see before anything is sent. (SAFE-015)
 #[derive(Clone, Debug)]
 pub struct Offer {
     pub model: Configured,

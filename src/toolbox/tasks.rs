@@ -431,7 +431,7 @@ fn recorded_batch(agent: &mut Agent, task: Task, scenes: &[Id], model: &str) -> 
 /// Refused to an agent, as for the caller's model: a scene sent to one of
 /// the author's models only is read by no agent, by brief or by prose, any
 /// more than it is prepared for one. The person reads it as ever.
-/// (13.12, SAFE-007)
+/// (13.12, AGENT-021)
 pub(super) fn not_routed_to_agents(agent: &mut Agent, scene: &Id) -> Result<(), String> {
     match agent.powers().person {
         true => Ok(()),
@@ -460,7 +460,7 @@ fn written_for_the_caller(agent: &mut Agent) -> Result<(Written, Vec<Id>), Strin
 }
 
 /// Refused for the caller's model: a scene its content level, or its own
-/// setting, sends to one of the author's models only. (13.12, SAFE-007)
+/// setting, sends to one of the author's models only. (13.12, AGENT-021)
 fn not_routed(agent: &mut Agent, scene: &Id) -> Result<(), String> {
     let models = agent.routing_models().map_err(|why| set_up(agent, why))?;
     match agent.routed(scene, &models)? {

@@ -150,7 +150,7 @@ impl Fixture {
     }
 
     /// A tool's answer, which must not be a failure: one object of compact
-    /// JSON. (AGENT-010)
+    /// JSON. (AGENT-016)
     fn answer(&mut self, tool: &str, arguments: Json) -> Json {
         let (text, failed) = self.call(tool, arguments);
         assert!(!failed, "{tool} failed: {text}");
@@ -669,7 +669,7 @@ fn an_agent_reads_a_scenes_brief_and_its_prose() {
 
 /// An agent can see what the checks find, for the book or one scene, and
 /// checking changes nothing; and what a model found reading a scene's
-/// current prose in a run, apart. (AGENT-002, CHECK-006, CHECK-008)
+/// current prose in a run, apart. (AGENT-018, CHECK-006, CHECK-008)
 #[test]
 fn an_agent_reads_what_the_checks_find() {
     let mut fixture = Fixture::new();
@@ -1366,7 +1366,7 @@ fn every_id_field_is_named_for_what_it_identifies() {
 
 /// The everyday calls, made by an agent with the content power rather than
 /// the person: each is answered, a change asked for waits in Review in the
-/// agent's name, and what only the person may do is refused. (AGENT-010,
+/// agent's name, and what only the person may do is refused. (AGENT-016,
 /// AGENT-014)
 #[test]
 fn an_agent_with_content_is_answered_as_the_person_is_but_proposes() {

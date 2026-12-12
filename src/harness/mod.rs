@@ -1,5 +1,5 @@
 //! The built-in harness: models storypnt calls itself to write the book.
-//! (GEN-001, GEN-004, GEN-005, GEN-007, GEN-013, SAFE-003, SAFE-004)
+//! (GEN-001, GEN-004, GEN-005, GEN-007, GEN-013, SAFE-015, SAFE-004)
 //!
 //! A run is planned first: the scenes it covers in reading order, what
 //! each is to have done to it (drafted, seamed, revised or kept), by which

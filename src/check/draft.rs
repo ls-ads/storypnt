@@ -1,7 +1,7 @@
 //! Checks of a scene's draft against the story: a name found nowhere in
 //! the story, the length against its target, how long its sentences and
 //! paragraphs run against theirs, a phrase the story bans, and strong
-//! language beyond the scene's level. (CHECK-001, TEXT-010, CHECK-008)
+//! language beyond the scene's level. (CHECK-011, TEXT-010, CHECK-008)
 //!
 //! The names and the strong language are read as English: a story whose
 //! spelling names another language is not checked for them. Pure.

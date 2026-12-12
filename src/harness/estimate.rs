@@ -1,7 +1,7 @@
 //! What a step is expected to take, in tokens and money, worked out here
 //! before anything is sent. No vendor is asked to count the tokens: that
-//! would send it the story before the author agrees to the run. (SAFE-003,
-//! SAFE-007)
+//! would send it the story before the author agrees to the run. (SAFE-015,
+//! SAFE-016)
 //!
 //! A brief is measured in characters, which say how many tokens it is
 //! well enough. What a model writes is the uncertain part: how long it

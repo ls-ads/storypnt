@@ -1,6 +1,6 @@
 //! A manuscript the author already has, brought into a story. Every
 //! scene of it is kept as the author's own prose, in a chapter, under a
-//! part where the manuscript has parts. (OUT-008)
+//! part where the manuscript has parts. (OUT-013)
 //!
 //! Markdown is read by its headings: with one level of heading, each is a
 //! chapter; with two or more, the highest are parts and the next are

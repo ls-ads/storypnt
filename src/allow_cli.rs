@@ -1,7 +1,7 @@
 //! `storypnt config set STORY --allow POWERS` and `config show STORY`:
 //! which powers this machine lets an agent hold for a story, kept in
 //! `allow.ini`. An agent started with a power gets it only where this
-//! allows it too. (AGENT-011)
+//! allows it too. (AGENT-017)
 //!
 //! Granting is trust, so a person does it, at a terminal, by typing the
 //! story's name: never with `--yes`, never from an agent. Taking a power

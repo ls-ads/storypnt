@@ -311,9 +311,9 @@ pub struct App {
     draft: DraftPane,
     review: ReviewPane,
     run: RunPane,
-    /// A run's plan, open for the author's yes. (SAFE-003)
+    /// A run's plan, open for the author's yes. (SAFE-015)
     plan_box: Option<PlanBox>,
-    /// A talk offered, open for the author's yes. (SAFE-003, GEN-008)
+    /// A talk offered, open for the author's yes. (SAFE-015, GEN-008)
     talk_box: Option<TalkBox>,
     /// The models a test gives, to plan with instead of `providers.ini`.
     models_given: Option<Vec<Configured>>,

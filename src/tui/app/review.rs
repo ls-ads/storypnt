@@ -215,7 +215,7 @@ impl App {
     /// on this machine, or make them propose again. Kept outside the story,
     /// so a copy of the file never carries it. Granting takes the story's
     /// name typed, as `storypnt config set STORY --allow` does: a power is
-    /// never granted by a keystroke made in passing. (D-017, SAFE-003)
+    /// never granted by a keystroke made in passing. (D-017, SAFE-015)
     pub(super) fn set_direct(&mut self, rest: &str) {
         let Some((trust, key)) = &self.trust else {
             return self.message = Some((

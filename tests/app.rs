@@ -1647,7 +1647,7 @@ fn direct_on_lets_agents_write_at_once_on_this_machine_and_off_stops_them() {
         session.status(),
         "agents propose: their changes wait in Review · :direct on NAME lets them write directly"
     );
-    // Granting takes the story's name, typed. (SAFE-003)
+    // Granting takes the story's name, typed. (SAFE-015)
     let name = story_name(&session);
     session.keys(":direct on\n");
     assert_eq!(
@@ -2466,7 +2466,7 @@ fn a_prose_field_and_a_definition_are_written_in_the_editor() {
 }
 
 /// `x` shows what the checks find in the scene under the cursor, and
-/// changes nothing. (CHECK-001, CHECK-006)
+/// changes nothing. (CHECK-011, CHECK-006)
 #[test]
 fn x_shows_what_the_checks_find_in_a_scene() {
     let mut session = Session::made(|story| {
@@ -2789,7 +2789,7 @@ fn drafts_are_compared_scene_by_scene_with_the_story_behind_them() {
     assert_eq!(session.status(), "there is no draft 7");
 }
 
-// ---- runs of a model (GEN-001, GEN-005, GEN-013, SAFE-003, SAFE-005) ----
+// ---- runs of a model (GEN-001, GEN-005, GEN-013, SAFE-015, SAFE-005) ----
 
 /// A story of two events, each told in a scene of its own, with storypnt
 /// given one model to run: the stand-in, never a vendor's (ENG-012).
@@ -4721,7 +4721,7 @@ fn review_enter_on_a_finding_goes_to_its_scene_after_the_book_changes_under_the_
     assert!(screen.contains("Hollis Vane went down"), "{screen}");
 }
 
-/// The plan says how much text goes before anything is sent (SAFE-003). A
+/// The plan says how much text goes before anything is sent (SAFE-015). A
 /// revision sends the scene as it stands along with its brief, so turning
 /// a step from draft to revise must count that text too.
 #[test]
@@ -4904,7 +4904,7 @@ fn review_r_does_not_carry_on_a_run_another_storypnt_is_at_work_on() {
 
 /// The author leaves "Mira climbs out" out of the run, then presses `m` to
 /// use the other model. The scene stays out: `y` must run what the author
-/// chose, not the plan as it first stood. (GEN-013, SAFE-003)
+/// chose, not the plan as it first stood. (GEN-013, SAFE-015)
 #[test]
 fn review_m_keeps_the_steps_the_author_left_out() {
     let standin = Standin::start(vec![answer(&["The stair gave way."], "stop")]);
@@ -4931,7 +4931,7 @@ fn review_m_keeps_the_steps_the_author_left_out() {
     );
 }
 
-// ---- talks with a model (GEN-008, SAFE-003, SAFE-005) ----
+// ---- talks with a model (GEN-008, SAFE-015, SAFE-005) ----
 
 /// The turn of a talk the app asked the main loop to set to work.
 fn talk_asked_for(session: &mut Session) -> TalkWork {

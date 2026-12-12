@@ -218,9 +218,9 @@ pub enum Command {
     /// `lsp STORY`: the language server, on stdio. (EDIT-006)
     Lsp(PathBuf),
     /// One of the agent's tools, as a command: `outline`, `read`, `check`,
-    /// `authorship` and the rest. (CLI-005)
+    /// `authorship` and the rest. (CLI-013)
     Tool(crate::tool_cli::Call),
-    /// `tools`: the tools, with what each does. (CLI-005)
+    /// `tools`: the tools, with what each does. (CLI-013)
     Tools,
     /// `export STORY [--format FORMAT] [--out PLACE]`: write the book as a
     /// file. The format is checked when it is used. (OUT-001)
@@ -232,7 +232,7 @@ pub enum Command {
         piece: Option<Piece>,
     },
     /// `import STORY MANUSCRIPT`: bring a Markdown, DOCX or text manuscript into
-    /// the story as chapters and scenes. (OUT-008)
+    /// the story as chapters and scenes. (OUT-013)
     Import { story: PathBuf, manuscript: PathBuf },
     /// `send VERB TARGET [--to STORY]`: ask a running terminal view to
     /// show, plan a draft of, or check a scene. (EDIT-008)
@@ -250,10 +250,10 @@ pub enum Command {
     /// (FILE-009)
     Load { text: PathBuf, out: Option<PathBuf> },
     /// `config [COMMAND]`: the models in `providers.ini`, with the words
-    /// after it as given. (CLI-003)
+    /// after it as given. (CLI-017)
     Config(Vec<String>),
     /// `run STORY [WHAT] [options]`: draft with a model, with no terminal
-    /// view. (GEN-010, CLI-002, CLI-006)
+    /// view. (GEN-010, CLI-002, CLI-014)
     Run(Run),
     /// `plan STORY [WHAT] [flags]`: what `run` would do, and nothing sent.
     Plan(Run),
@@ -847,7 +847,7 @@ mod tests {
     }
 
     /// The usage lists every tool's command exactly as the tool's table
-    /// gives it, so --help, MCP and the commands cannot disagree. (CLI-005)
+    /// gives it, so --help, MCP and the commands cannot disagree. (CLI-013)
     #[test]
     fn the_usage_lists_every_tool_as_its_table_gives_it() {
         // A line carried on below is joined to the line it carries on.
@@ -889,7 +889,7 @@ mod tests {
         assert_eq!(parsed(&["run"]), Command::Usage);
         assert_eq!(parsed(&["run", "tides", "--model"]), Command::Usage);
         assert_eq!(parsed(&["run", "tides", "--fast"]), Command::Usage);
-        // The old names are gone, not kept beside the new ones. (CLI-006)
+        // The old names are gone, not kept beside the new ones. (CLI-014)
         assert_eq!(parsed(&["run", "tides", "--limit", "5"]), Command::Usage);
     }
 
@@ -1071,7 +1071,7 @@ mod tests {
     }
 
     /// Powers are granted by name when the server starts, and spending
-    /// only with a budget. (AGENT-011)
+    /// only with a budget. (AGENT-017)
     #[test]
     fn mcp_takes_the_powers_it_is_granted() {
         let granted = parsed(&["mcp", "--allow-content", "tides", "--allow-direct"]);
