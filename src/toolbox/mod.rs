@@ -78,8 +78,20 @@ pub fn manifest() -> Vec<Json> {
             "limit": { "type": "integer", "minimum": 1, "maximum": most, "description": format!("How many, at most (default {default}).") },
         })
     };
-    let reading = json!({ "readOnlyHint": true, "destructiveHint": false, "openWorldHint": false });
-    let asking = json!({ "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false });
+    // What each call does, as hints a client may act on. A read changes
+    // nothing; a proposal or a version adds a new one each time; a
+    // decision taken once is not taken again. (AGENT-016)
+    let reading =
+        json!({ "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false });
+    let asking =
+        json!({ "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false });
+    // Every write may say why; an edit may name the story_version it was
+    // made on. (AGENT-016)
+    let writing = json!({
+        "message": { "type": "string", "description": "Why, kept with the change." },
+        "expect_version": { "type": "integer", "minimum": 0, "description": "story_version as you read it; refused if moved." },
+    });
+    let deciding = |destructive: bool| json!({ "readOnlyHint": false, "destructiveHint": destructive, "idempotentHint": true, "openWorldHint": false });
     let with = |mut base: Json, more: Json| {
         if let (Some(base), Some(more)) = (base.as_object_mut(), more.as_object()) {
             base.extend(more.clone());
@@ -89,7 +101,7 @@ pub fn manifest() -> Vec<Json> {
     let mut tools = vec![
         json!({
             "name": "outline",
-            "description": "The story at a glance: its settings, then its chapters and scenes in the order the book tells them, each scene with its words, who wrote it, and whether its plan has changed since (stale).",
+            "description": "The story at a glance: its settings, then its chapters and scenes in book order, each with its words, writer, and whether its plan changed since (stale).",
             "inputSchema": { "type": "object", "properties": paging(80, 300) },
             "annotations": reading,
         }),
@@ -137,7 +149,7 @@ pub fn manifest() -> Vec<Json> {
         }),
         json!({
             "name": "prose",
-            "description": "The current prose of a scene, a page of paragraphs at a time, or of every scene in a chapter, a page of scenes at a time. Give version for an earlier version of one scene; the versions tool lists them.",
+            "description": "The current prose of a scene, paged by paragraphs, or of a chapter, paged by scenes. version gives an earlier one (see versions).",
             "inputSchema": { "type": "object", "properties": with(json!({
                 "scene": { "type": "string", "description": "A scene, or the event it tells: name or id." },
                 "chapter": { "type": "string", "description": "A chapter: name or id." },
@@ -156,7 +168,7 @@ pub fn manifest() -> Vec<Json> {
         }),
         json!({
             "name": "authorship",
-            "description": "Who wrote the book, or one scene: how much of the prose the author wrote, edited or chose, and how much a model or agent wrote, by which, and when. A record to keep or send.",
+            "description": "Who wrote the book, or one scene: how much the author wrote, edited or chose, and how much a model or agent wrote, by which, and when.",
             "inputSchema": { "type": "object", "properties": {
                 "scene": { "type": "string", "description": "One scene, or the event it tells: name or id." },
             } },
@@ -164,7 +176,7 @@ pub fn manifest() -> Vec<Json> {
         }),
         json!({
             "name": "check",
-            "description": "What plain rules find wrong: in the plan (a setup never paid off, an effect before its cause, an arc that never ends…) and in drafts (a name the story lacks, length, sentence and paragraph length off target, banned phrases, strong language past the scene's level, the wrong tense or person, a point-of-view character never named, someone speaking who is in none of the scene's events, a phrase repeated). After them, apart, what a model found reading a scene's current prose in a run: how much violence and sexual content it shows against the scene's limits, and where it goes against the records. Give scene for one scene. Changes nothing.",
+            "description": "What plain rules find wrong: in the plan (a setup never paid off, an effect before its cause, an arc that never ends…) and in drafts (a name the story lacks, length, sentence and paragraph length off target, banned phrases, strong language past the scene's level, wrong tense or person, an unnamed point-of-view character, a speaker in none of the scene's events, a repeated phrase). Then, apart, what a model found reading a scene's prose: violence and sexual content against its limits, and contradictions of the records. scene gives one scene.",
             "inputSchema": { "type": "object", "properties": {
                 "scene": { "type": "string", "description": "A scene, or the event it tells: name or id." },
             } },
@@ -173,7 +185,7 @@ pub fn manifest() -> Vec<Json> {
         json!({
             "name": "propose",
             "description": "Ask for changes to the story, applied or rejected together. Each change is {add: kind, name}, {set: object, field, value, way?} or {delete: object}. An object is a name, an id, or #N for what change N of this list adds, counting from #1. Values are typed as a person would: a choice by its words, objects by name (comma separated for several), a dial as a number. way is ab or ba, for a field held each way. Unless the author lets agents write directly, nothing changes until the author applies it.",
-            "inputSchema": { "type": "object", "required": ["changes"], "properties": {
+            "inputSchema": { "type": "object", "required": ["changes"], "properties": with(writing.clone(), json!({
                 "changes": { "type": "array", "minItems": 1, "items": { "oneOf": [
                     { "type": "object", "required": ["add"], "additionalProperties": false, "properties": {
                         "add": { "type": "string", "description": "A kind." },
@@ -189,16 +201,16 @@ pub fn manifest() -> Vec<Json> {
                         "delete": { "type": "string", "description": "An object, or #N." },
                     } },
                 ] } },
-            } },
+            })) },
             "annotations": asking,
         }),
         json!({
             "name": "save_prose",
             "description": "Keep prose for a scene as a new version, marked as yours. It becomes the current version, unless the author's own words are current: then it waits in Review for the author to choose it.",
-            "inputSchema": { "type": "object", "required": ["scene", "text"], "properties": {
+            "inputSchema": { "type": "object", "required": ["scene", "text"], "properties": with(writing.clone(), json!({
                 "scene": { "type": "string", "description": "The scene, or the event it tells: name or id." },
                 "text": { "type": "string", "description": "The whole scene." },
-            } },
+            })) },
             "annotations": asking,
         }),
         json!({
@@ -210,10 +222,10 @@ pub fn manifest() -> Vec<Json> {
         json!({
             "name": "review_apply",
             "description": "Apply waiting proposals, all from one proposer, as one change. Needs the direct power. Never makes a version of a scene's prose current.",
-            "inputSchema": { "type": "object", "required": ["proposals"], "properties": {
+            "inputSchema": { "type": "object", "required": ["proposals"], "properties": with(writing.clone(), json!({
                 "proposals": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "Proposal ids, from review_list." },
-            } },
-            "annotations": asking,
+            })) },
+            "annotations": deciding(true),
         }),
         json!({
             "name": "review_reject",
@@ -221,7 +233,7 @@ pub fn manifest() -> Vec<Json> {
             "inputSchema": { "type": "object", "required": ["proposal"], "properties": {
                 "proposal": { "type": "string", "description": "A proposal id, from review_list." },
             } },
-            "annotations": asking,
+            "annotations": deciding(false),
         }),
     ];
     tools.extend(tasks::manifest());
@@ -250,7 +262,15 @@ impl Answer {
     /// heads it when it carries the author's material.
     fn new(note: Option<&str>, body: &str, fields: Json) -> Answer {
         let body = bounded(body);
+        // A paged answer always has its rows and its cursor, which is
+        // null once there is no next page; nothing else empty is sent. (Convention
+        // A1, A2, A3)
+        let paged = fields.get("items").is_some() || fields.get("next_cursor").is_some();
         let mut json = tidy(fields);
+        if paged && let Some(object) = json.as_object_mut() {
+            object.entry("items").or_insert(json!([]));
+            object.entry("next_cursor").or_insert(Json::Null);
+        }
         if let Some(object) = json.as_object_mut() {
             if let Some(note) = note {
                 object.insert("data_note".to_string(), json!(note));
@@ -321,10 +341,103 @@ pub fn run(agent: &mut Agent, name: &str, args: &Json) -> Option<Result<Answer, 
     if let Some(answer) = without_story(name, args) {
         return Some(answer);
     }
-    if !agent.content() {
-        return Some(without_content(agent, name, args));
+    let given = match unsealed(name, args).and_then(|given| current(agent, given)) {
+        Ok(given) => given,
+        Err(error) => return Some(Err(error)),
+    };
+    let answer = match agent.content() {
+        true => answer(agent, name, &given),
+        false => without_content(agent, name, &given),
+    };
+    agent.set_message(None);
+    Some(answer.and_then(|answer| versioned(agent, name, sealed(name, args, answer))))
+}
+
+/// `args` once the story is as the caller last read it, when they gave
+/// `expect_version`: an edit made on what has changed since is refused.
+/// Any `message` is said for the change the call makes. (AGENT-016)
+fn current(agent: &mut Agent, args: Json) -> Result<Json, String> {
+    if let Some(expected) = whole(&args, "expect_version")? {
+        let now = agent.story_version()?;
+        if now != expected as i64 {
+            return Err(format!(
+                "the story has changed since story_version {expected}: it is at {now}; read again and redo"
+            ));
+        }
     }
-    Some(answer(agent, name, args))
+    agent.set_message(optional(&args, "message")?);
+    Ok(args)
+}
+
+/// A write's report, and the outline, with the story_version it leaves.
+fn versioned(agent: &mut Agent, name: &str, mut answer: Answer) -> Result<Answer, String> {
+    if answer.json.get("changed").is_some() || name == "outline" {
+        answer.json["story_version"] = json!(agent.story_version()?);
+    }
+    Ok(answer)
+}
+
+/// What ties a cursor to the query it came from: the tool and every
+/// argument but where the page starts and how long it is.
+fn query_mark(name: &str, args: &Json) -> String {
+    let query: std::collections::BTreeMap<&String, &Json> = args
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(key, _)| !matches!(key.as_str(), "cursor" | "limit" | "offset"))
+        .collect();
+    let mark = crate::compile::fingerprint(&format!("{name} {}", json!(query)));
+    mark[..8].to_string()
+}
+
+/// `args` with a cursor storypnt sealed opened to where its page starts;
+/// one from another query, or not storypnt's, is refused. A caller keeps
+/// a cursor whole and never reads into it. (Convention A11)
+pub(crate) fn unsealed(name: &str, args: &Json) -> Result<Json, String> {
+    let Some(cursor) = optional(args, "cursor")? else {
+        return Ok(args.clone());
+    };
+    let (mark, from) = cursor
+        .split_once('.')
+        .filter(|(mark, from)| mark.len() == 8 && from.parse::<usize>().is_ok())
+        .ok_or("that cursor is not one storypnt gave")?;
+    if mark != query_mark(name, args) {
+        return Err(
+            "that cursor is from another query: give the same arguments again, or start without it".to_string(),
+        );
+    }
+    let mut args = args.clone();
+    args["cursor"] = json!(from);
+    Ok(args)
+}
+
+/// `text` with the cursor `from` named as `cursor` instead.
+fn resealed(text: &str, from: &str, cursor: &str) -> String {
+    [("cursor \"", "\""), ("\"next_cursor\":\"", "\"")]
+        .iter()
+        .fold(text.to_string(), |text, (open, close)| {
+            text.replace(&format!("{open}{from}{close}"), &format!("{open}{cursor}{close}"))
+        })
+}
+
+/// `answer` with its next cursor sealed to the query that asked for it.
+fn sealed(name: &str, args: &Json, mut answer: Answer) -> Answer {
+    if let Some(from) = answer
+        .json
+        .get("next_cursor")
+        .and_then(Json::as_str)
+        .map(str::to_string)
+    {
+        let cursor = format!("{}.{from}", query_mark(name, args));
+        answer.json["next_cursor"] = json!(cursor);
+        // The words name the cursor too, and without the content power
+        // the words are the answer's JSON.
+        answer.text = resealed(&answer.text, &from, &cursor);
+        if let Some(text) = answer.json.get("text").and_then(Json::as_str) {
+            answer.json["text"] = json!(resealed(text, &from, &cursor));
+        }
+    }
+    answer
 }
 
 /// Whether a tool is a model task. (AGENT-020)
@@ -386,9 +499,13 @@ fn review_list(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
         .filter(|proposal| proposal.standing == crate::policy::Standing::Waiting)
         .collect();
     if waiting.is_empty() {
-        return Ok(Answer::plain("Nothing waits in Review.", json!({ "count": 0 })));
+        page.range(0)?;
+        return Ok(Answer::plain(
+            "Nothing waits in Review.",
+            json!({ "count": 0, "items": [] }),
+        ));
     }
-    let (from, to) = page.range(waiting.len());
+    let (from, to) = page.range(waiting.len())?;
     let mut lines = Vec::new();
     let mut items = Vec::new();
     for proposal in &waiting[from..to] {
@@ -430,11 +547,10 @@ fn review_list(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
         lines.join("\n"),
         page.more(waiting.len(), "proposals")
     );
-    let mut answer = Answer::data(&text, json!({ "count": waiting.len(), "items": items }));
-    if let Some(next) = page.next(waiting.len()) {
-        answer.json["next_cursor"] = json!(next);
-    }
-    Ok(answer)
+    Ok(Answer::data(
+        &text,
+        json!({ "count": waiting.len(), "items": items, "next_cursor": page.next(waiting.len()) }),
+    ))
 }
 
 fn review_apply(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
@@ -619,7 +735,7 @@ fn passes(key: &str) -> Option<Passes> {
         "kind" | "kinds" | "field" => Passes::Key,
         "count" | "words" | "scenes" | "chapters" | "position" | "number" | "version" | "written" | "drafted"
         | "waiting" | "set" | "current" | "final" | "kept" | "branched" | "stale" | "findings" | "readings"
-        | "impacts" | "versions" | "tokens" | "cost" | "offered" | "paragraphs" => Passes::Count,
+        | "impacts" | "versions" | "tokens" | "cost" | "offered" | "paragraphs" | "paragraph" => Passes::Count,
         "writer" | "who" | "status" | "order" | "stale_in" | "unwritten_as" | "check" | "change" | "at"
         | "next_cursor" | "task" => Passes::Code,
         "items" | "changed" | "refused" | "fields" | "shares" | "changes" | "proposals" => Passes::Holds,
@@ -649,7 +765,7 @@ fn withheld(world: &World, key: Option<&str>, json: &Json) -> Option<Json> {
         (Json::Number(_) | Json::Bool(_), Passes::Count | Passes::Id) => Some(json.clone()),
         (Json::String(text), Passes::Id) => is_id(world, text).then(|| json.clone()),
         (Json::String(text), Passes::Key) => storypnts_key(world, text).map(Json::String),
-        (Json::String(_), Passes::Code) | (Json::Number(_), Passes::Code) => Some(json.clone()),
+        (Json::String(_) | Json::Number(_) | Json::Null, Passes::Code) => Some(json.clone()),
         _ => None,
     }
 }
@@ -770,7 +886,7 @@ fn outline(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
     let page = Page::from(args, 80)?;
     let world = agent.world()?;
     let scenes = agent.scene_lines()?;
-    let (from, to) = page.range(scenes.len());
+    let (from, to) = page.range(scenes.len())?;
     let shown = &scenes[from..to];
     let mut text = read::story_head(&world, &scenes);
     text.push_str(&read::outline_lines(&world, shown, from).join("\n"));
@@ -846,9 +962,13 @@ fn list(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
     let query = optional(args, "query")?.unwrap_or("");
     let found = read::objects(&world, kind, query);
     if found.is_empty() {
-        return Ok(Answer::plain("Nothing in the story matches.", json!({})));
+        page.range(0)?;
+        return Ok(Answer::plain(
+            "Nothing in the story matches.",
+            json!({ "items": [], "count": 0 }),
+        ));
     }
-    let (from, to) = page.range(found.len());
+    let (from, to) = page.range(found.len())?;
     let lines: Vec<String> = found[from..to].iter().map(|id| read::object_line(&world, id)).collect();
     let items: Vec<Json> = found[from..to]
         .iter()
@@ -901,9 +1021,13 @@ fn events(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
     let world = agent.world()?;
     let order = read::event_order(&world, story_time);
     if order.is_empty() {
-        return Ok(Answer::plain("The story has no events yet.", json!({})));
+        page.range(0)?;
+        return Ok(Answer::plain(
+            "The story has no events yet.",
+            json!({ "items": [], "count": 0 }),
+        ));
     }
-    let (from, to) = page.range(order.len());
+    let (from, to) = page.range(order.len())?;
     let lines = read::event_lines(&world, &order[from..to], from);
     let heading = if story_time {
         "Events in story time, earliest first."
@@ -1042,12 +1166,13 @@ fn prose(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
                 .filter(|line| line.slot.chapter.as_ref() == Some(&chapter) && line.slot.id().is_some())
                 .collect();
             if lines.is_empty() {
+                page.range(0)?;
                 return Ok(Answer::plain(
                     &format!("{} has no scenes yet.", world.name(&chapter)),
-                    json!({ "chapter": chapter.as_str() }),
+                    json!({ "chapter": chapter.as_str(), "items": [] }),
                 ));
             }
-            let (from, to) = page.range(lines.len());
+            let (from, to) = page.range(lines.len())?;
             let mut parts = Vec::new();
             let mut items = Vec::new();
             for line in &lines[from..to] {
@@ -1102,7 +1227,7 @@ fn prose(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
                 .map(str::trim)
                 .filter(|paragraph| !paragraph.is_empty())
                 .collect();
-            let (from, to) = page.range(paragraphs.len());
+            let (from, to) = page.range(paragraphs.len())?;
             let text = format!(
                 "{}{}",
                 paragraphs[from..to].join("\n\n"),
@@ -1123,6 +1248,9 @@ fn prose(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
                     "writer": read::writer(chosen),
                     "words": chosen.words,
                     "paragraphs": paragraphs.len(),
+                    "items": (from..to)
+                        .map(|n| json!({ "paragraph": n, "words": paragraphs[n].split_whitespace().count() }))
+                        .collect::<Vec<_>>(),
                     "next_cursor": page.next(paragraphs.len()),
                 }),
             ))
@@ -1355,21 +1483,32 @@ impl Page {
         Ok(Page { from, limit })
     }
 
-    /// Where this page starts and ends in a list of `count`.
-    fn range(&self, count: usize) -> (usize, usize) {
+    /// Where this page starts and ends in a list of `count`. A page that
+    /// would start past the end is refused, not answered empty: the list
+    /// has changed, or the cursor was never storypnt's. (Convention A11)
+    fn range(&self, count: usize) -> Result<(usize, usize), String> {
+        if self.from > 0 && self.from >= count {
+            return Err(format!(
+                "that starts past the end: there are {count}; start again without a cursor"
+            ));
+        }
+        Ok(self.span(count))
+    }
+
+    fn span(&self, count: usize) -> (usize, usize) {
         let from = self.from.min(count);
         (from, (from + self.limit).min(count))
     }
 
     /// The cursor for the page after this one, if there is one.
     fn next(&self, count: usize) -> Option<String> {
-        let (_, to) = self.range(count);
+        let (_, to) = self.span(count);
         (to < count).then(|| to.to_string())
     }
 
     /// What a person is told at the end of a page with more after it.
     fn more(&self, count: usize, what: &str) -> String {
-        let (from, to) = self.range(count);
+        let (from, to) = self.span(count);
         match self.next(count) {
             Some(next) => format!(
                 "\n({what} {}–{to} of {count}; for more, call again with cursor \"{next}\")",
@@ -1403,16 +1542,42 @@ mod tests {
     #[test]
     fn a_page_says_where_the_next_begins() {
         let page = Page::from(&json!({ "limit": 2 }), 10).unwrap();
-        assert_eq!(page.range(5), (0, 2));
+        assert_eq!(page.range(5), Ok((0, 2)));
         assert_eq!(page.next(5).as_deref(), Some("2"));
         assert_eq!(
             page.more(5, "items"),
             "\n(items 1–2 of 5; for more, call again with cursor \"2\")"
         );
         let page = Page::from(&json!({ "limit": 2, "cursor": "4" }), 10).unwrap();
-        assert_eq!((page.range(5), page.next(5)), ((4, 5), None));
+        assert_eq!((page.range(5), page.next(5)), (Ok((4, 5)), None));
         assert_eq!(page.more(5, "items"), "");
+        assert!(page.range(4).is_err(), "a page past the end is refused");
         assert!(Page::from(&json!({ "cursor": "x" }), 10).is_err());
+    }
+
+    /// A cursor goes out sealed to its query, and comes back only to the
+    /// same one. (Convention A11)
+    #[test]
+    fn a_cursor_is_bound_to_its_query() {
+        let query = json!({ "kind": "character", "limit": 2 });
+        let mut answer = Answer::plain(
+            "x\n(for more, call again with cursor \"2\")",
+            json!({ "items": [], "next_cursor": "2" }),
+        );
+        answer = sealed("list", &query, answer);
+        let cursor = answer.json["next_cursor"].as_str().unwrap().to_string();
+        assert_ne!(cursor, "2");
+        assert!(answer.text.contains(&format!("cursor \"{cursor}\"")), "{}", answer.text);
+        let again = json!({ "kind": "character", "limit": 5, "cursor": cursor });
+        assert_eq!(unsealed("list", &again).unwrap()["cursor"], "2");
+        let other = json!({ "kind": "place", "cursor": cursor });
+        assert!(unsealed("list", &other).unwrap_err().contains("another query"));
+        assert!(unsealed("events", &again).unwrap_err().contains("another query"));
+        assert!(
+            unsealed("list", &json!({ "cursor": "2" }))
+                .unwrap_err()
+                .contains("not one storypnt gave")
+        );
     }
 
     #[test]

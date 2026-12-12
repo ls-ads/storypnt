@@ -640,12 +640,13 @@ impl Story {
         asked: &[Asked],
     ) -> Result<Proposed, String> {
         let cached = self.cache.clone();
+        let message = self.with_message(String::new());
         let (kept, read) = self.store.transaction(|store| {
             let (world, read) = super::world_under_lock(store, cached)?;
             let (edits, label) = store.trial(|store| run_asked(&mut Recorder::new(store), world, asked))?;
             let label = match about {
-                Some(about) => format!("{about}: {label}"),
-                None => label,
+                Some(about) => format!("{about}: {label}{message}"),
+                None => format!("{label}{message}"),
             };
             let id = store.insert_proposal(who, &label, ProposalState::Waiting, None, &edits)?;
             Ok(((id, label, edits), read))

@@ -26,7 +26,7 @@ pub fn manifest() -> Vec<Json> {
     let pending = json!({ "type": "boolean", "description": "Only scenes that still need it." });
     let limit = json!({ "type": "integer", "minimum": 1, "description": "Page size; 10 if left out." });
     let cursor = json!({ "type": "string", "description": "next_cursor of the page before." });
-    let model = json!({ "type": "string", "description": "One of the author's models, from storypnt config, or caller for your own." });
+    let model = json!({ "type": "string", "description": "An author's model (spend power), or caller: your own, given a prompt for submit_task (content power)." });
     let mut tools = vec![
         json!({
             "name": "list_tasks",
@@ -55,7 +55,7 @@ pub fn manifest() -> Vec<Json> {
         tools.push(json!({
             "name": task.name(),
             "description": format!(
-                "{} An author's model is sent it, within the spend power's budget. With caller, storypnt answers with the prompt, context, output_schema and a revision, for submit_task; that needs the content power.",
+                "{} See model.",
                 task.about()
             ),
             "inputSchema": { "type": "object", "required": needed, "properties": properties },
@@ -64,13 +64,14 @@ pub fn manifest() -> Vec<Json> {
     }
     tools.push(json!({
         "name": "submit_task",
-        "description": "Give back what your model made for a prepared task. It is kept only while the story holds the revision it was made from, and only if it has the shape the task asks for; otherwise prepare it again. Prose is kept as a version that never replaces the author's own; changes wait in Review. Needs the content power.",
+        "description": "Give back what your model made for a prepared task. Kept only if the story still holds its revision and it has the task's shape; else prepare again. Prose never replaces the author's own; changes wait in Review. Needs the content power.",
         "inputSchema": { "type": "object", "required": ["task", "revision", "model", "result"], "properties": {
             "scene": scene,
             "task": { "type": "string", "description": "The task prepared." },
             "revision": { "type": "string", "description": "As the prepared task gave it." },
             "model": { "type": "string", "description": "The model that made the result, as you know it." },
             "result": { "type": "object", "description": "The answer, in the task's output_schema." },
+            "message": { "type": "string", "description": "Why, kept with the change." },
         } },
         "annotations": json!({ "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false }),
     }));
@@ -174,7 +175,7 @@ fn batch(agent: &mut Agent, task: Task, args: &Json, model: &str) -> Result<Answ
     let name = task.name();
     let page = batch_size(args)?;
     let wanted = wanted(args, agent.task_items(task)?);
-    let (from, to) = page.range(wanted.len());
+    let (from, to) = page.range(wanted.len())?;
     let scenes = &wanted[from..to];
     let mut fields = match model {
         CALLER => prepared_batch(agent, task, scenes)?,
@@ -234,10 +235,12 @@ fn wanted(args: &Json, items: Vec<tasks::Item>) -> Vec<Id> {
 }
 
 /// The scenes of a batch's page, and how many it is a page of.
-pub fn batch_page(args: &Json, items: Vec<tasks::Item>) -> Result<(Vec<Id>, usize), String> {
-    let page = batch_size(args)?;
-    let wanted = wanted(args, items);
-    let (from, to) = page.range(wanted.len());
+/// `args` are as the caller gave them to the tool called `name`.
+pub fn batch_page(name: &str, args: &Json, items: Vec<tasks::Item>) -> Result<(Vec<Id>, usize), String> {
+    let args = super::unsealed(name, args)?;
+    let page = batch_size(&args)?;
+    let wanted = wanted(&args, items);
+    let (from, to) = page.range(wanted.len())?;
     Ok((wanted[from..to].to_vec(), wanted.len()))
 }
 

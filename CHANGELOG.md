@@ -448,6 +448,13 @@ This project follows [Semantic Versioning](https://semver.org/).
   `--offset` (`offset`) to start a read at a paragraph, or a chapter's
   scene. A task in caller mode is refused for a scene that only one of the
   author's models may take, and that scene is refused in a batch.
+- Paged answers always hold `items` and `next_cursor`, which is `null`
+  when no page follows. A cursor is sealed to its query, and one from another
+  query, malformed, or past the end is refused. Every tool says whether
+  it is idempotent. `outline` and every write give `story_version`;
+  `propose`, `save_prose` and `review_apply` take `expect_version` and
+  refuse a story that has moved on, and every write takes a `message`
+  kept with the change.
 - `storypnt config set NAME` is the name for adding or changing a model;
   `add` still works. `config remove` asks first, or takes `--yes`, and
   `config edit` edits a copy, which replaces `providers.ini` only once it

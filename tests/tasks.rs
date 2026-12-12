@@ -465,14 +465,14 @@ fn a_scene_task_with_no_scene_runs_over_the_books_scenes_a_page_at_a_time() {
     assert_eq!(first["status"], "prepared");
     assert_eq!(first["count"], 2);
     assert_eq!(first["items"].as_array().unwrap().len(), 1);
-    assert_eq!(first["next_cursor"], "1");
+    let cursor = first["next_cursor"].as_str().unwrap().to_string();
     // What every scene shares of the prompt comes once, at the top.
     assert!(first["prompt"].as_str().unwrap().contains("HOW TO WRITE IT"));
     assert!(first["items"][0].get("prompt").is_none());
     let second = call(
         &mut agent,
         "draft_scene",
-        json!({ "model": "caller", "limit": 1, "cursor": "1" }),
+        json!({ "model": "caller", "limit": 1, "cursor": cursor }),
     )
     .unwrap();
     assert_eq!(second["next_cursor"], json!(null));
@@ -701,15 +701,15 @@ fn a_long_scene_is_read_a_page_of_paragraphs_at_a_time() {
         .unwrap()
         .unwrap();
     assert!(answer.text.contains("Two.") && !answer.text.contains("One.") && !answer.text.contains("Three."));
-    assert_eq!(answer.json["next_cursor"], "2");
-    let rest = toolbox::run(&mut agent, "prose", &json!({ "scene": scene, "cursor": "2" }))
+    let cursor = answer.json["next_cursor"].as_str().unwrap().to_string();
+    let rest = toolbox::run(&mut agent, "prose", &json!({ "scene": scene, "cursor": cursor }))
         .unwrap()
         .unwrap();
     assert!(rest.text.contains("Three.") && !rest.text.contains("Two."));
     let both = call(
         &mut agent,
         "prose",
-        json!({ "scene": scene, "cursor": "2", "offset": 1 }),
+        json!({ "scene": scene, "cursor": cursor, "offset": 1 }),
     );
     assert!(both.unwrap_err().contains("not both"));
 }

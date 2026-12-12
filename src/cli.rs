@@ -50,10 +50,10 @@ Usage:
   storypnt versions STORY SCENE
   storypnt authorship STORY [--scene SCENE]
   storypnt check STORY [--scene SCENE]
-  storypnt propose STORY CHANGES
-  storypnt save-prose STORY SCENE TEXT
+  storypnt propose STORY CHANGES [--expect-version N] [--message MESSAGE]
+  storypnt save-prose STORY SCENE TEXT [--expect-version N] [--message MESSAGE]
   storypnt review list STORY [--cursor CURSOR] [--limit N]
-  storypnt review apply STORY PROPOSALS...
+  storypnt review apply STORY PROPOSALS... [--expect-version N] [--message MESSAGE]
   storypnt review reject STORY PROPOSAL
   storypnt task list
   storypnt task show TASK
@@ -62,7 +62,8 @@ Usage:
   storypnt extract STORY [SCENE] [--model MODEL] [--cursor CURSOR] [--limit N] [--pending]
   storypnt scene check STORY [SCENE] [--model MODEL] [--cursor CURSOR] [--limit N] [--pending]
   storypnt find-inconsistencies STORY [--model MODEL]
-  storypnt task submit STORY TASK REVISION --model MODEL RESULT [--scene SCENE]
+  storypnt task submit STORY TASK REVISION --model MODEL RESULT [--message MESSAGE]
+        [--scene SCENE]
   storypnt --json COMMAND ...
                           the answer an agent is given, for the commands above
   storypnt config [COMMAND]

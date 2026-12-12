@@ -388,7 +388,7 @@ fn confirm(call: &Call, input: &mut dyn std::io::Read) -> Result<(), String> {
         }
         None if task.of_a_scene() => {
             let items = crate::harness::tasks::items(&mut story, task)?;
-            let (scenes, _) = crate::toolbox::batch_page(&call.args, items)?;
+            let (scenes, _) = crate::toolbox::batch_page(&call.tool, &call.args, items)?;
             let (plan, _) = crate::harness::tasks::plan_batch(&mut story, task, &scenes, &models, model)?;
             plan.ok_or_else(|| format!("{} has no scene to take here as the story stands", task.name()))?
         }

@@ -473,23 +473,24 @@ fn an_agent_reads_the_outline_the_kinds_and_any_object() {
     // A page is counted in scenes, and its end gives the next cursor in
     // words and as next_cursor.
     let page = fixture.answer("outline", json!({ "limit": 1 }));
-    assert_eq!(page["next_cursor"], "1", "{page}");
+    let cursor = page["next_cursor"].as_str().unwrap().to_string();
     assert_eq!(page["items"].as_array().unwrap().len(), 1, "{page}");
     assert_eq!(page["scenes"], 2, "{page}");
     assert!(
-        page["text"]
-            .as_str()
-            .unwrap()
-            .contains("(scenes 1–1 of 2; for more, call again with cursor \"1\")"),
+        page["text"].as_str().unwrap().contains(&format!(
+            "(scenes 1–1 of 2; for more, call again with cursor \"{cursor}\")"
+        )),
         "{page}"
     );
-    let next = fixture.answer("outline", json!({ "limit": 1, "cursor": "1" }));
+    let next = fixture.answer("outline", json!({ "limit": 1, "cursor": cursor }));
     assert!(
         next["text"].as_str().unwrap().contains("2. Mira finds the letter"),
         "{next}"
     );
     assert_eq!(next["items"][0]["position"], 2, "{next}");
-    assert!(next.get("next_cursor").is_none(), "the last page has no next: {next}");
+    // The last page says so with a null cursor, not by leaving it out.
+    // (Convention A1)
+    assert_eq!(next["next_cursor"], json!(null), "the last page has no next: {next}");
 
     let kinds = fixture.read("kinds", json!({}));
     assert!(kinds.contains("- character (Characters, 2): name,"), "{kinds}");
@@ -1119,4 +1120,141 @@ fn a_kept_field_shows_the_same_mark_empty_or_not() {
     };
     assert!(marked(&empty).is_some(), "{empty}");
     assert_eq!(marked(&empty), marked(&full));
+}
+
+/// A paged answer always holds its rows under `items` and its cursor,
+/// null when there is no next page, and leaves out what is empty. A cursor is
+/// opaque and good only for the query that gave it: one malformed, from
+/// another query, or past the end is refused, never answered empty.
+/// (AGENT-016; convention A1, A2, A3, A11)
+#[test]
+fn a_page_always_has_its_rows_and_its_cursor_and_a_cursor_its_query() {
+    let mut fixture = Fixture::new();
+    let nothing = fixture.answer("list", json!({ "query": "no such words anywhere" }));
+    assert_eq!(nothing["items"], json!([]), "{nothing}");
+    assert_eq!(nothing["next_cursor"], json!(null), "{nothing}");
+    assert_eq!(nothing["count"], 0, "zero is kept: {nothing}");
+
+    let first = fixture.answer("events", json!({ "limit": 1 }));
+    let cursor = first["next_cursor"].as_str().unwrap().to_string();
+    assert!(
+        cursor.parse::<usize>().is_err(),
+        "a cursor is not a bare offset: {cursor}"
+    );
+    let next = fixture.answer("events", json!({ "limit": 1, "cursor": cursor }));
+    assert_eq!(next["items"][0]["position"], 2, "{next}");
+
+    let (foreign, failed) = fixture.call("events", json!({ "order": "story", "cursor": cursor }));
+    assert!(failed && foreign.contains("another query"), "{foreign}");
+    let (other_tool, failed) = fixture.call("outline", json!({ "cursor": cursor }));
+    assert!(failed && other_tool.contains("another query"), "{other_tool}");
+    let (malformed, failed) = fixture.call("events", json!({ "cursor": "1" }));
+    assert!(failed && malformed.contains("not one storypnt gave"), "{malformed}");
+    let (past, failed) = {
+        let stair = fixture.stair.as_str().to_string();
+        fixture.call("prose", json!({ "scene": stair, "offset": 99 }))
+    };
+    assert!(failed && past.contains("past the end"), "{past}");
+}
+
+/// Every tool says all four things a client may act on, and says them
+/// truly: a read changes nothing, a write that adds a new thing each time
+/// is not idempotent, and applying a proposal may overwrite what was
+/// there. (AGENT-016; convention 7.4)
+#[test]
+fn every_tool_carries_the_four_hints_and_they_hold() {
+    let mut fixture = Fixture::new();
+    let listed = fixture.send("tools/list", json!({}));
+    let tools = listed["result"]["tools"].as_array().unwrap();
+    let hints = |name: &str| -> (bool, bool, bool, bool) {
+        let tool = tools.iter().find(|tool| tool["name"] == name).unwrap();
+        let hint = |key: &str| {
+            tool["annotations"][key]
+                .as_bool()
+                .unwrap_or_else(|| panic!("{name} has no {key}"))
+        };
+        (
+            hint("readOnlyHint"),
+            hint("destructiveHint"),
+            hint("idempotentHint"),
+            hint("openWorldHint"),
+        )
+    };
+    for tool in tools {
+        let name = tool["name"].as_str().unwrap();
+        let (read_only, destructive, idempotent, _) = hints(name);
+        assert!(!(read_only && destructive), "{name}");
+        assert!(!read_only || idempotent, "a read is idempotent: {name}");
+    }
+    for name in ["outline", "list", "read", "events", "prose", "review_list", "check"] {
+        assert_eq!(hints(name), (true, false, true, false), "{name}");
+    }
+    assert_eq!(hints("propose"), (false, false, false, false));
+    assert_eq!(hints("save_prose"), (false, false, false, false));
+    assert_eq!(hints("review_apply"), (false, true, true, false));
+    assert_eq!(hints("review_reject"), (false, false, true, false));
+    assert_eq!(hints("draft_scene"), (false, false, false, true));
+
+    // A read leaves the story as it was, and a proposal made twice is two.
+    let before = fixture.answer("review_list", json!({}))["count"].clone();
+    fixture.answer("outline", json!({}));
+    assert_eq!(fixture.answer("review_list", json!({}))["count"], before);
+    let change = json!({ "changes": [{ "add": "character", "name": "Oren Vale" }] });
+    fixture.answer("propose", change.clone());
+    fixture.answer("propose", change);
+    assert_eq!(fixture.answer("review_list", json!({}))["count"], 2);
+}
+
+/// A write may say why, kept with the change; an edit may name the
+/// story_version it was made on, and is refused once the story has moved
+/// on from it. Each write reports the story_version it leaves. (AGENT-016;
+/// convention 7.10)
+#[test]
+fn a_write_says_why_and_an_edit_on_a_moved_story_is_refused() {
+    let mut fixture = Fixture::new();
+    let read = fixture.answer("outline", json!({}))["story_version"].as_i64().unwrap();
+    let change = json!([{ "add": "character", "name": "Oren Vale" }]);
+    let made = fixture.answer(
+        "propose",
+        json!({ "changes": change, "message": "the ferryman the letter needs", "expect_version": read }),
+    );
+    // It waits in Review with the message after its label; asking moves
+    // nothing.
+    assert_eq!(made["changed"]["waiting"], true, "{made}");
+    assert_eq!(made["story_version"], read, "{made}");
+    let waiting = fixture.answer("review_list", json!({}));
+    let proposal = waiting["items"][0]["proposal"].as_str().unwrap().to_string();
+    assert_eq!(
+        waiting["items"][0]["label"], "add character Oren Vale — the ferryman the letter needs",
+        "{waiting}"
+    );
+    // Applying it is a change in the history, with its own message.
+    let applied = fixture.answer(
+        "review_apply",
+        json!({ "proposals": [proposal], "message": "as the author asked", "expect_version": read }),
+    );
+    let after = applied["story_version"].as_i64().unwrap();
+    assert!(after > read, "{applied}");
+    let kept = fixture.story.history_change(after).unwrap().unwrap();
+    assert!(kept.label.ends_with(" — as the author asked"), "{}", kept.label);
+
+    // The author changes the story; an edit made on what was read before
+    // is refused, and says where the story is now.
+    let mira = fixture.mira.clone();
+    let name = fixture
+        .story
+        .world()
+        .unwrap()
+        .field_by_key(&kind(&mut fixture.story, "character"), "name")
+        .unwrap()
+        .id
+        .clone();
+    fixture.story.set_text(&mira, &name, Side::Both, "Mira Holt").unwrap();
+    let (stale, failed) = fixture.call(
+        "propose",
+        json!({ "changes": [{ "delete": "Oren Vale" }], "expect_version": after }),
+    );
+    assert!(failed && stale.contains("has changed since story_version"), "{stale}");
+    let now = fixture.answer("outline", json!({}))["story_version"].as_i64().unwrap();
+    assert!(now > after);
 }

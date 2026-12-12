@@ -58,6 +58,9 @@ pub struct Story {
     /// Set when a change started a new branch of the history: how many
     /// undone changes it left on the old one.
     branched: Option<usize>,
+    /// Why, in the words of whoever makes the next change, kept with it in
+    /// the history and in Review. (AGENT-016)
+    message: Option<String>,
 }
 
 /// Who made a change, when the author made it. Never a person's or a
@@ -107,6 +110,7 @@ impl Story {
             who: AUTHOR.to_string(),
             cache: None,
             branched: None,
+            message: None,
         }
     }
 
@@ -129,6 +133,22 @@ impl Story {
     /// many undone changes are kept on the branch it left. Said once.
     pub fn take_branch_notice(&mut self) -> Option<usize> {
         self.branched.take()
+    }
+
+    /// Say why the next change is made; `None` says nothing.
+    pub fn set_message(&mut self, message: Option<&str>) {
+        self.message = message
+            .map(str::trim)
+            .filter(|message| !message.is_empty())
+            .map(str::to_string);
+    }
+
+    /// A change's label with the message given for it, if any, after it.
+    pub(crate) fn with_message(&mut self, label: String) -> String {
+        match self.message.take() {
+            Some(message) => format!("{label} — {message}"),
+            None => label,
+        }
     }
 
     // ---- reading ----
@@ -211,10 +231,15 @@ impl Story {
         then: impl FnOnce(&Store, Option<i64>, &mut T) -> Result<(), String>,
     ) -> Result<T, String> {
         let cached = self.cache.clone();
+        let message = self.message.take();
         let (value, committed, read) = self.store.transaction(|store| {
             let (world, read) = world_under_lock(store, cached)?;
             let mut recorder = Recorder::new(store);
             let (mut value, label) = work(&mut recorder, world)?;
+            let label = match &message {
+                Some(message) => format!("{label} — {message}"),
+                None => label,
+            };
             let committed = recorder.commit(who, &label)?;
             then(store, committed.as_ref().map(|committed| committed.seq), &mut value)?;
             Ok((value, committed, read))

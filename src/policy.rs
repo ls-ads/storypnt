@@ -551,6 +551,17 @@ impl Agent {
         self.story.take_branch_notice()
     }
 
+    /// Say why the next change this agent makes is made. (AGENT-016)
+    pub fn set_message(&mut self, message: Option<&str>) {
+        self.story.set_message(message);
+    }
+
+    /// The story's version: the change it stands at, which every change,
+    /// the author's or an agent's, moves. (AGENT-016)
+    pub fn story_version(&self) -> Result<i64, String> {
+        self.story.head()
+    }
+
     // ---- deciding ----
 
     /// Every proposal, oldest first. Reading them needs no power; what an

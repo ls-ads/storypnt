@@ -396,6 +396,13 @@ A scene's prose versions, with their writers and words.
 .TP
 .BI "storypnt propose" " story changes"
 Ask for changes to the story, given as JSON.
+.BI \-\-message " message"
+says why, kept with the change in Review and in the history, on every
+command that changes the story;
+.BI \-\-expect\-version " n"
+refuses the change if the story is no longer at the
+.I story_version
+read.
 .TP
 .BI "storypnt save\-prose" " story scene text"
 Keep prose for a scene as a new version;
