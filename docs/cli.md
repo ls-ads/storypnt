@@ -20,7 +20,8 @@ storypnt load TEXT [--out STORY]
 storypnt run STORY [WHAT] [--model NAME] [--budget DOLLARS] [--budget-tokens N]
              [--no-extract] [--no-check] [--yes] [--new]
 storypnt plan STORY [WHAT] [the flags of run but --yes]
-storypnt mcp STORY [--allow-content] [--allow-direct] [--allow-spend --budget DOLLARS]
+storypnt mcp STORY [--allow-content] [--allow-direct]
+             [--allow-spend [--budget DOLLARS] [--budget-tokens N]]
 storypnt tools
 storypnt outline STORY [--cursor CURSOR] [--limit N]
 storypnt kinds STORY [--kind KIND]
@@ -306,7 +307,7 @@ when the server starts and allow it for the story on this machine:
 |---|---|
 | `--allow-content` | Read the story's text: names, titles, values, briefs and prose. Without it, it gets ids, kinds, positions, counts and field keys, and `brief` and `prose` are refused. |
 | `--allow-direct` | Have its changes made at once, and apply and reject proposals. |
-| `--allow-spend` `--budget` DOLLARS | Start runs within the budget. No tool starts one yet, so the server refuses this flag rather than start as if it could. |
+| `--allow-spend` with `--budget` DOLLARS, `--budget-tokens` N or both | Send a task (`draft_scene`, `check_scene` and the rest) to one of your models when its estimate is within the budgets; the run stops at them whatever the estimate. A model storypnt cannot price is held by `--budget-tokens` alone; one it can price needs `--budget`. |
 
 A power granted but not allowed stops the server, and the message names
 both halves. An agent never replaces prose you wrote, whatever it holds:

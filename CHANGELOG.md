@@ -442,6 +442,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 - An agent's changes over MCP carry `mcp:` and the name its program
   gives, such as `mcp:claude-code`, and `mcp:agent` until it gives one.
   An unknown tool is refused as "there is no tool `NAME`".
+- `storypnt mcp --allow-spend` takes `--budget-tokens N` beside or in place
+  of `--budget`: a model storypnt cannot price is held by tokens alone.
 - The MCP prompts are the model tasks, one to each: `build_world` is now
   `world_from_premise`, and `extract` and `check_scene` join them. Each
   starts its task for the agent's own model and needs `--allow-content`.

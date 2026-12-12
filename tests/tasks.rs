@@ -546,6 +546,11 @@ fn on_the_command_line_a_batch_goes_to_a_model_after_a_yes() {
 
 /// One tool call over MCP with the spend power, allowed for the story.
 fn over_mcp_with_spend(book: &Book, tool: &str, arguments: Json) -> Json {
+    over_mcp_spending(book, &["--budget", "1"], tool, arguments)
+}
+
+/// One tool call over MCP with the spend power, under `budget`.
+fn over_mcp_spending(book: &Book, budget: &[&str], tool: &str, arguments: Json) -> Json {
     let story = Story::open(&book.path).unwrap();
     let key = StoryKey::of(&story, &book.path).unwrap();
     drop(story);
@@ -555,15 +560,14 @@ fn over_mcp_with_spend(book: &Book, tool: &str, arguments: Json) -> Json {
             "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "tester", "version": "1" } } }),
         json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": { "name": tool, "arguments": arguments } }),
     ];
-    let mut child = storypnt(
-        book,
-        &["mcp", book.path.to_str().unwrap(), "--allow-spend", "--budget", "1"],
-    )
-    .stdin(Stdio::piped())
-    .stdout(Stdio::piped())
-    .stderr(Stdio::piped())
-    .spawn()
-    .unwrap();
+    let mut launch = vec!["mcp", book.path.to_str().unwrap(), "--allow-spend"];
+    launch.extend(budget);
+    let mut child = storypnt(book, &launch)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
     {
         let mut input = child.stdin.take().unwrap();
         for request in &requests {
@@ -600,4 +604,30 @@ fn an_agent_is_not_told_where_the_keys_are_kept() {
     for kept in ["STORYPNT_TEST_NEVER_SET", "providers.ini", "127.0.0.1"] {
         assert!(!said.contains(kept), "{kept} in {said}");
     }
+}
+
+/// A model with no price is held by the budget in tokens, not dollars:
+/// within it, the task is sent; past it, refused.
+/// (SAFE-015)
+#[test]
+fn an_unpriced_model_is_held_by_the_budget_in_tokens() {
+    let standin = Standin::start(vec![answer(&["The letter was under the step."], "stop")]);
+    let book = bench(&standin);
+    let scene = book.letter.as_str();
+    let refused = over_mcp_spending(
+        &book,
+        &["--budget-tokens", "10"],
+        "draft_scene",
+        json!({ "scene": scene, "model": "local" }),
+    );
+    assert_eq!(refused["result"]["isError"], true, "{refused}");
+    assert!(standin.requests().iter().all(|seen| seen.method != "POST"));
+    let sent = over_mcp_spending(
+        &book,
+        &["--budget-tokens", "100000"],
+        "draft_scene",
+        json!({ "scene": scene, "model": "local" }),
+    );
+    let answer: Json = serde_json::from_str(sent["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(answer["status"], "recorded", "{answer}");
 }

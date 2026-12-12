@@ -173,6 +173,9 @@ pub struct Powers {
     pub direct: bool,
     /// The most a run it starts may cost, in millionths of a dollar.
     pub spend: Option<i64>,
+    /// The most tokens a run it starts may use: for a model with no price,
+    /// the only budget that can hold it. (Convention 8.6)
+    pub spend_tokens: Option<u64>,
     /// It is the person, at the command line: the author decides on
     /// proposals there as in the Review view.
     pub person: bool,
@@ -185,6 +188,7 @@ impl Powers {
             content: true,
             direct: true,
             spend: None,
+            spend_tokens: None,
             person: true,
         }
     }
@@ -203,7 +207,7 @@ impl Powers {
         match power {
             Power::Content => self.content,
             Power::Direct => self.direct,
-            Power::Spend => self.spend.is_some(),
+            Power::Spend => self.spend.is_some() || self.spend_tokens.is_some(),
         }
     }
 

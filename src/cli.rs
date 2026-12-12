@@ -35,7 +35,7 @@ Usage:
                           what run would send, to which model, and at what
                           cost, without starting it
   storypnt mcp STORY [--allow-content] [--allow-direct]
-        [--allow-spend --budget DOLLARS]
+        [--allow-spend [--budget DOLLARS] [--budget-tokens N]]
                           serve the story to an agent over MCP, on stdio
   storypnt tools          the commands below, which are an agent's tools too
   storypnt outline STORY [--cursor CURSOR] [--limit N]
@@ -466,12 +466,14 @@ fn parse_run(args: &[OsString]) -> Option<Run> {
 }
 
 /// What follows `mcp`: the story, and the powers granted to the agent.
-/// Spending needs its budget, and a budget means nothing without it.
+/// Spending needs a budget, in dollars, in tokens or both, and a budget
+/// means nothing without it.
 fn parse_mcp(args: &[OsString]) -> Option<(PathBuf, Powers)> {
     let mut story = None;
     let mut powers = Powers::default();
     let mut spend = false;
     let mut budget = None;
+    let mut tokens = None;
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         let (flag, given) = flag_and_value(arg);
@@ -484,14 +486,20 @@ fn parse_mcp(args: &[OsString]) -> Option<(PathBuf, Powers)> {
                 let cost = crate::provider::prices::read_dollars(dollars.to_str()?).filter(|cost| *cost > 0)?;
                 budget = Some(i64::try_from(cost).ok()?);
             }
+            "--budget-tokens" if tokens.is_none() => {
+                let given = given.or_else(|| args.next().cloned())?;
+                let digits: String = given.to_str()?.chars().filter(|c| !matches!(c, ',' | '_')).collect();
+                tokens = Some(digits.parse::<u64>().ok().filter(|tokens| *tokens > 0)?);
+            }
             _ if is_flag(arg) || story.is_some() => return None,
             _ => story = Some(PathBuf::from(arg)),
         }
     }
-    if spend != budget.is_some() {
+    if spend != (budget.is_some() || tokens.is_some()) {
         return None;
     }
     powers.spend = budget;
+    powers.spend_tokens = tokens;
     Some((story?, powers))
 }
 
@@ -851,9 +859,22 @@ mod tests {
                 }
             )
         );
+        let tokens_only = parsed(&["mcp", "tides", "--allow-spend", "--budget-tokens", "200,000"]);
+        assert_eq!(
+            tokens_only,
+            mcp(
+                "tides",
+                Powers {
+                    spend_tokens: Some(200_000),
+                    ..Powers::default()
+                }
+            )
+        );
         for wrong in [
             &["mcp", "tides", "--allow-spend"][..],
             &["mcp", "tides", "--budget", "5"],
+            &["mcp", "tides", "--budget-tokens", "5000"],
+            &["mcp", "tides", "--allow-spend", "--budget-tokens", "many"],
             &["mcp", "tides", "--allow-content", "--allow-content"],
             &["mcp", "tides", "--allow-everything"],
             &["mcp", "tides", "--allow-content=yes"],

@@ -75,7 +75,10 @@ storypnt \- a story-writing harness for the terminal
 .RB [ \-\-allow\-content ]
 .RB [ \-\-allow\-direct ]
 .RB [ \-\-allow\-spend
-.BI \-\-budget " dollars" ]
+.RB [ \-\-budget
+.IR dollars ]
+.RB [ \-\-budget\-tokens
+.IR n ]]
 .br
 .B storypnt config
 .RI [ command ]
@@ -314,10 +317,12 @@ and counts, and no name, value or prose.
 .B \-\-allow\-direct
 makes its changes at once and lets it apply and reject proposals.
 .B \-\-allow\-spend
-with
+lets it send a task to one of your models when the estimate is within
 .BI \-\-budget " dollars"
-is for runs it starts, within that budget; no tool starts one yet, so the
-server refuses it rather than start as if it could.
+or
+.BI \-\-budget\-tokens " n" ,
+or both, and the run stops at them; a model storypnt cannot price is held
+by the budget in tokens alone.
 An agent never replaces prose you wrote, whatever it holds: its version
 waits beside yours.
 Give an agent the MCP server, not a shell: the commands are yours and hold

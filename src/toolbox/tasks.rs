@@ -296,7 +296,7 @@ fn recorded_batch(agent: &mut Agent, task: Task, scenes: &[Id], model: &str) -> 
                 format!("{} cannot start: {}", task.name(), plan.problems.join("; ")),
             ));
         }
-        held_to_budget(task.name(), &mut plan, powers.spend)?;
+        held_to_budget(task.name(), &mut plan, &powers)?;
         ran = Some(agent.run_task(&plan, &models)?);
     }
     let content = agent.content();
@@ -343,30 +343,55 @@ fn set_up(agent: &Agent, why: String) -> String {
 /// line.
 fn on_a_profile_gate(agent: &Agent, name: &str) -> Result<(), String> {
     let powers = agent.powers();
-    if !powers.person && powers.spend.is_none() {
+    if !powers.person && !powers.has(crate::policy::Power::Spend) {
         return Err(crate::policy::needs(name, crate::policy::Power::Spend));
     }
     Ok(())
 }
 
-/// A planned run held to the spend power's budget: refused when it is
-/// estimated at more, and stopped at it whatever it was estimated at.
-fn held_to_budget(name: &str, plan: &mut crate::harness::Plan, budget: Option<i64>) -> Result<(), String> {
-    let Some(budget) = budget else {
+/// A planned run held to the spend power's budgets: refused when it is
+/// estimated at more, and stopped at them whatever it was estimated at.
+/// A model with no price costs nothing storypnt can count, so only the
+/// budget in tokens holds it; priced work needs a budget in
+/// dollars. The person at the command line has said yes to the plan.
+/// (SAFE-015, convention 8.6)
+fn held_to_budget(name: &str, plan: &mut crate::harness::Plan, powers: &crate::policy::Powers) -> Result<(), String> {
+    use crate::provider::prices::money;
+    if powers.person {
         return Ok(());
-    };
-    let budget = budget.max(0) as u64;
-    if let Some(cost) = plan.cost()
-        && cost > budget
-    {
-        return Err(format!(
-            "{name} is estimated at {}, more than the {} granted with --budget",
-            crate::provider::prices::money(cost),
-            crate::provider::prices::money(budget)
-        ));
     }
-    if plan.limit_cost == 0 || plan.limit_cost > budget {
-        plan.limit_cost = budget;
+    match (plan.cost(), powers.spend) {
+        (Some(cost), None) if cost > 0 => {
+            return Err(format!(
+                "{name} is estimated at {}, and no budget in dollars was granted: start storypnt mcp with --budget",
+                money(cost)
+            ));
+        }
+        (Some(cost), Some(budget)) if cost > budget.max(0) as u64 => {
+            return Err(format!(
+                "{name} is estimated at {}, more than the {} granted with --budget",
+                money(cost),
+                money(budget.max(0) as u64)
+            ));
+        }
+        _ => {}
+    }
+    if let Some(budget) = powers.spend {
+        let budget = budget.max(0) as u64;
+        if plan.limit_cost == 0 || plan.limit_cost > budget {
+            plan.limit_cost = budget;
+        }
+    }
+    if let Some(tokens) = powers.spend_tokens {
+        if plan.tokens() > tokens {
+            return Err(format!(
+                "{name} is estimated at {} tokens, more than the {tokens} granted with --budget-tokens",
+                plan.tokens()
+            ));
+        }
+        if plan.limit_tokens == 0 || plan.limit_tokens > tokens {
+            plan.limit_tokens = tokens;
+        }
     }
     Ok(())
 }
@@ -391,7 +416,7 @@ fn on_a_profile(agent: &mut Agent, task: Task, args: &Json, model: &str) -> Resu
             format!("{name} cannot start: {}", plan.problems.join("; ")),
         ));
     }
-    held_to_budget(name, &mut plan, powers.spend)?;
+    held_to_budget(name, &mut plan, &powers)?;
     let (ran, steps) = agent.run_task(&plan, &models)?;
     let step = steps.first();
     let version = step.and_then(|step| step.version.clone());
