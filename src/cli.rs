@@ -46,7 +46,7 @@ Usage:
   storypnt events STORY [--cursor CURSOR] [--limit N] [--order book|story]
   storypnt brief STORY SCENE
   storypnt prose STORY [--chapter CHAPTER] [--cursor CURSOR] [--limit N]
-        [--scene SCENE] [--version N]
+        [--offset N] [--scene SCENE] [--version N]
   storypnt versions STORY SCENE
   storypnt authorship STORY [--scene SCENE]
   storypnt check STORY [--scene SCENE]

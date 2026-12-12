@@ -29,7 +29,7 @@ storypnt list STORY [--cursor CURSOR] [--kind KIND] [--limit N] [--query QUERY]
 storypnt read STORY OBJECT [--at AT]
 storypnt events STORY [--cursor CURSOR] [--limit N] [--order book|story]
 storypnt brief STORY SCENE
-storypnt prose STORY [--chapter CHAPTER] [--cursor CURSOR] [--limit N] [--scene SCENE] [--version N]
+storypnt prose STORY [--chapter CHAPTER] [--cursor CURSOR] [--limit N] [--offset N] [--scene SCENE] [--version N]
 storypnt versions STORY SCENE
 storypnt propose STORY CHANGES
 storypnt save-prose STORY SCENE TEXT
@@ -307,7 +307,7 @@ when the server starts and allow it for the story on this machine:
 |---|---|
 | `--allow-content` | Read the story's text: names, titles, values, briefs and prose. Without it, it gets ids, kinds, positions, counts and field keys, and `brief` and `prose` are refused. |
 | `--allow-direct` | Have its changes made at once, and apply and reject proposals. |
-| `--allow-spend` with `--budget` DOLLARS, `--budget-tokens` N or both | Send a task (`draft_scene`, `check_scene` and the rest) to one of your models when its estimate is within the budgets; the run stops at them whatever the estimate. A model storypnt cannot price is held by `--budget-tokens` alone; one it can price needs `--budget`. |
+| `--allow-spend` with `--budget` DOLLARS, `--budget-tokens` N or both | Send a task (`draft_scene`, `check_scene` and the rest) to one of your models when its estimate is within the budgets; the run stops at them whatever the estimate. For a model with no price only `--budget-tokens` counts; a priced one needs `--budget`. |
 
 A power granted but not allowed stops the server, and the message names
 both halves. An agent never replaces prose you wrote, whatever it holds:
@@ -332,7 +332,7 @@ for `_`.
 | `storypnt read` STORY OBJECT | One object in full; `--at` AT, an event, for its values just after it. |
 | `storypnt events` STORY | Events in the book's order, or `--order story` for story time. |
 | `storypnt brief` STORY SCENE | What a scene's writer is told. |
-| `storypnt prose` STORY | A scene's current prose (`--scene`), or a chapter's (`--chapter`); `--version` N for an earlier one. |
+| `storypnt prose` STORY | A scene's current prose (`--scene`), fifty paragraphs to a page, or a chapter's (`--chapter`), ten scenes to a page; `--version` N for an earlier one, `--offset` N to start at a paragraph or scene, counted from 0. |
 | `storypnt versions` STORY SCENE | A scene's prose versions, with their writers and words. |
 | `storypnt propose` STORY CHANGES | Ask for changes, as JSON: `'[{"add": "character", "name": "Oren"}]'`. |
 | `storypnt save-prose` STORY SCENE TEXT | Keep prose for a scene as a new version; TEXT as `-` reads standard input. |

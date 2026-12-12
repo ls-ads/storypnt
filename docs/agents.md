@@ -58,7 +58,7 @@ command line, and you allow it for the story on this machine too:
 |---|---|
 | `--allow-content` | Read your text: names, values, briefs and prose. `brief`, `prose`, a `list` search and the prompts that draft or read prose need it. |
 | `--allow-direct` | Have its changes made at once, and apply and reject what waits in Review. |
-| `--allow-spend` with `--budget` DOLLARS, `--budget-tokens` N or both | Send a task (`draft_scene`, `check_scene` and the rest) to one of your models when its estimate is within the budgets; the run stops at them whatever the estimate. A model storypnt cannot price is held by `--budget-tokens` alone; one it can price needs `--budget`. |
+| `--allow-spend` with `--budget` DOLLARS, `--budget-tokens` N or both | Send a task (`draft_scene`, `check_scene` and the rest) to one of your models when its estimate is within the budgets; the run stops at them whatever the estimate. For a model with no price only `--budget-tokens` counts; a priced one needs `--budget`. |
 
 ```sh
 storypnt config set /path/to/book.storypnt --allow content

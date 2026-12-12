@@ -137,11 +137,12 @@ pub fn manifest() -> Vec<Json> {
         }),
         json!({
             "name": "prose",
-            "description": "The current prose of a scene, or of every scene in a chapter, in order. Give version for an earlier version of one scene; the versions tool lists them.",
+            "description": "The current prose of a scene, a page of paragraphs at a time, or of every scene in a chapter, a page of scenes at a time. Give version for an earlier version of one scene; the versions tool lists them.",
             "inputSchema": { "type": "object", "properties": with(json!({
                 "scene": { "type": "string", "description": "A scene, or the event it tells: name or id." },
                 "chapter": { "type": "string", "description": "A chapter: name or id." },
                 "version": { "type": "integer", "minimum": 1, "description": "That version of the scene." },
+                "offset": { "type": "integer", "minimum": 0, "description": "Start at this paragraph of a scene, or scene of a chapter, from 0." },
             }), paging(10, 50)) },
             "annotations": reading,
         }),
@@ -618,7 +619,7 @@ fn passes(key: &str) -> Option<Passes> {
         "kind" | "kinds" | "field" => Passes::Key,
         "count" | "words" | "scenes" | "chapters" | "position" | "number" | "version" | "written" | "drafted"
         | "waiting" | "set" | "current" | "final" | "kept" | "branched" | "stale" | "findings" | "readings"
-        | "impacts" | "versions" | "tokens" | "cost" | "offered" => Passes::Count,
+        | "impacts" | "versions" | "tokens" | "cost" | "offered" | "paragraphs" => Passes::Count,
         "writer" | "who" | "status" | "order" | "stale_in" | "unwritten_as" | "check" | "change" | "at"
         | "next_cursor" | "task" => Passes::Code,
         "items" | "changed" | "refused" | "fields" | "shares" | "changes" | "proposals" => Passes::Holds,
@@ -1093,6 +1094,20 @@ fn prose(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
                 },
             };
             let text = agent.version_text(&chosen.id)?.unwrap_or_default();
+            // One scene pages by paragraphs, most scenes in one page.
+            // (AGENT-021, convention 13.13)
+            let page = Page::from(args, 50)?;
+            let paragraphs: Vec<&str> = text
+                .split("\n\n")
+                .map(str::trim)
+                .filter(|paragraph| !paragraph.is_empty())
+                .collect();
+            let (from, to) = page.range(paragraphs.len());
+            let text = format!(
+                "{}{}",
+                paragraphs[from..to].join("\n\n"),
+                page.more(paragraphs.len(), "paragraphs")
+            );
             Ok(Answer::data(
                 &format!(
                     "## {}, version {} by {}, {} words\n\n{text}",
@@ -1107,6 +1122,8 @@ fn prose(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
                     "version_id": chosen.id.as_str(),
                     "writer": read::writer(chosen),
                     "words": chosen.words,
+                    "paragraphs": paragraphs.len(),
+                    "next_cursor": page.next(paragraphs.len()),
                 }),
             ))
         }
@@ -1324,11 +1341,15 @@ struct Page {
 
 impl Page {
     fn from(args: &Json, default: usize) -> Result<Page, String> {
-        let from = match optional(args, "cursor")? {
-            Some(cursor) => cursor
+        // A read may start at a known place, and goes on by cursor.
+        let offset = whole(args, "offset")?;
+        let from = match (optional(args, "cursor")?, offset) {
+            (Some(_), Some(_)) => return Err("give a cursor or an offset, not both".to_string()),
+            (Some(cursor), None) => cursor
                 .parse()
                 .map_err(|_| "that cursor is not one storypnt gave".to_string())?,
-            None => 0,
+            (None, Some(offset)) => offset as usize,
+            (None, None) => 0,
         };
         let limit = whole(args, "limit")?.map_or(default, |limit| limit as usize);
         Ok(Page { from, limit })

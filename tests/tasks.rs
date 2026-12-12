@@ -13,7 +13,7 @@ use std::process::{Command, Stdio};
 use common::Folder;
 use serde_json::{Value as Json, json};
 use standin::{Standin, answer};
-use storypnt::model::{Id, Side};
+use storypnt::model::{Id, Side, Value};
 use storypnt::policy::{Agent, Power, Powers, StoryKey, Trust};
 use storypnt::toolbox;
 use storypnt::tools::{AUTHOR, Story};
@@ -606,7 +606,7 @@ fn an_agent_is_not_told_where_the_keys_are_kept() {
     }
 }
 
-/// A model with no price is held by the budget in tokens, not dollars:
+/// For a model with no price the budget in tokens counts, not dollars:
 /// within it, the task is sent; past it, refused.
 /// (SAFE-015)
 #[test]
@@ -630,4 +630,86 @@ fn an_unpriced_model_is_held_by_the_budget_in_tokens() {
     );
     let answer: Json = serde_json::from_str(sent["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(answer["status"], "recorded", "{answer}");
+}
+
+/// A scene whose content level sends it to one of the author's models
+/// only is never prepared for the caller's model, alone or in a batch.
+/// (AGENT-021, convention 13.12)
+#[test]
+fn a_scene_set_up_for_another_model_is_not_prepared_for_the_caller() {
+    let standin = Standin::start(Vec::new());
+    let book = bench(&standin);
+    let config = book.folder.path().join("storypnt").join("providers.ini");
+    let mut ini = std::fs::read_to_string(&config).unwrap();
+    ini.push_str(&format!(
+        "\n[other]\napi = compatible\nmodel = qwen3\nurl = {}/v1\nabove = sex 2\n",
+        standin.url
+    ));
+    std::fs::write(&config, ini).unwrap();
+    let mut story = Story::open(&book.path).unwrap();
+    let world = story.world().unwrap();
+    let events = world.kind_by_key("event").unwrap().id.clone();
+    let sex = world.field_by_key(&events, "sex").unwrap().id.clone();
+    story
+        .set_value(&book.letter, &sex, Side::Both, Some(Value::Number(3)))
+        .unwrap();
+    drop(story);
+    let path = book.path.to_str().unwrap();
+
+    let refused = storypnt(
+        &book,
+        &["scene", "draft", path, book.letter.as_str(), "--model", "caller"],
+    )
+    .output()
+    .unwrap();
+    assert!(!refused.status.success());
+    assert!(
+        text(&refused.stderr).contains("goes only to the author's model other"),
+        "{}",
+        text(&refused.stderr)
+    );
+
+    let batch = storypnt(&book, &["--json", "scene", "draft", path, "--model", "caller"])
+        .output()
+        .unwrap();
+    let answer: Json = serde_json::from_str(text(&batch.stdout).trim()).unwrap();
+    let statuses: Vec<&str> = answer["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["status"].as_str().unwrap())
+        .collect();
+    assert_eq!(statuses, ["prepared", "refused"], "{answer}");
+}
+
+/// One scene's prose pages by paragraphs, and a read may start at a known
+/// paragraph and go on by cursor. (AGENT-021, convention 13.13)
+#[test]
+fn a_long_scene_is_read_a_page_of_paragraphs_at_a_time() {
+    let book = Book::new();
+    let mut story = Story::open(&book.path).unwrap();
+    story
+        .save_prose(&book.stair, "One.\n\nTwo.\n\nThree.", AUTHOR, "")
+        .unwrap();
+    drop(story);
+    let mut agent = book.agent(true);
+    let scene = book.stair.as_str();
+    let whole = call(&mut agent, "prose", json!({ "scene": scene })).unwrap();
+    assert_eq!(whole["paragraphs"], 3);
+    assert_eq!(whole["next_cursor"], json!(null));
+    let answer = toolbox::run(&mut agent, "prose", &json!({ "scene": scene, "offset": 1, "limit": 1 }))
+        .unwrap()
+        .unwrap();
+    assert!(answer.text.contains("Two.") && !answer.text.contains("One.") && !answer.text.contains("Three."));
+    assert_eq!(answer.json["next_cursor"], "2");
+    let rest = toolbox::run(&mut agent, "prose", &json!({ "scene": scene, "cursor": "2" }))
+        .unwrap()
+        .unwrap();
+    assert!(rest.text.contains("Three.") && !rest.text.contains("Two."));
+    let both = call(
+        &mut agent,
+        "prose",
+        json!({ "scene": scene, "cursor": "2", "offset": 1 }),
+    );
+    assert!(both.unwrap_err().contains("not both"));
 }

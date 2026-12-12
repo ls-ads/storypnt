@@ -128,6 +128,7 @@ pub fn start(agent: &mut Agent, name: &str, args: &Json) -> Result<Answer, Strin
     let world = agent.world()?;
     let (item, prepared) = if task.of_a_scene() {
         let scene = scene_of(agent, required(args, "scene")?)?;
+        not_routed(agent, &scene)?;
         let brief = agent
             .brief(&scene)?
             .ok_or_else(|| format!("{} is not a scene in the book", world.name(&scene)))?;
@@ -246,6 +247,10 @@ fn prepared_batch(agent: &mut Agent, task: Task, scenes: &[Id]) -> Result<Json, 
     let mut items = Vec::new();
     let mut prompts: Vec<String> = Vec::new();
     for scene in scenes {
+        if let Err(why) = not_routed(agent, scene) {
+            items.push(json!({ "scene_id": scene.as_str(), "status": "refused", "note": why }));
+            continue;
+        }
         let prepared = match agent.brief(scene)? {
             Some(brief) => {
                 let current = agent.prose(scene)?;
@@ -324,6 +329,18 @@ fn recorded_batch(agent: &mut Agent, task: Task, scenes: &[Id], model: &str) -> 
         .as_ref()
         .map_or((None, 0, 0), |(ran, _)| (Some(ran.run), ran.tokens, ran.cost));
     Ok(json!({ "status": "recorded", "run_id": run, "tokens": tokens, "cost": cost, "items": items }))
+}
+
+/// Refused for the caller's model: a scene its content level, or its own
+/// setting, sends to one of the author's models only. (13.12, SAFE-007)
+fn not_routed(agent: &mut Agent, scene: &Id) -> Result<(), String> {
+    let models = crate::config::load().map_err(|why| set_up(agent, why))?;
+    match agent.routed(scene, &models)? {
+        Some(model) => Err(format!(
+            "this scene goes only to the author's model {model}, set up for it, so it is not prepared for yours"
+        )),
+        None => Ok(()),
+    }
 }
 
 /// What went wrong with the author's model set-up, for whoever asked: the
@@ -502,6 +519,7 @@ pub fn submit(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
         agent,
         optional(args, "scene")?.ok_or_else(|| format!("{name} needs scene"))?,
     )?;
+    not_routed(agent, &scene)?;
     let brief = agent
         .brief(&scene)?
         .ok_or_else(|| format!("{} is not a scene in the book", world.name(&scene)))?;

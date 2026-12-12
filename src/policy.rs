@@ -635,6 +635,12 @@ impl Agent {
         crate::harness::tasks::plan_task(&mut self.story, task, target, models, model)
     }
 
+    /// The model a scene must go to, if its content level or its own
+    /// setting sends it to one.
+    pub fn routed(&mut self, target: &Id, models: &[crate::config::Configured]) -> Result<Option<String>, String> {
+        crate::harness::routed(&mut self.story, target, models)
+    }
+
     /// The scenes a batch of `task` may take, with whether each needs it.
     pub fn task_items(
         &mut self,

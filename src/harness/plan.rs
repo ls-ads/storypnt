@@ -371,6 +371,30 @@ impl Plan {
     }
 }
 
+/// The model a scene must go to, whatever model is asked for: the one it
+/// names, or the one set up for its content level. `None` where any model
+/// may take it. (SAFE-007, convention 13.12)
+pub fn routed(story: &mut Story, target: &Id, models: &[Configured]) -> Result<Option<String>, String> {
+    let planner = Planner::new(story, models)?;
+    let world = planner.story.world()?;
+    let lines = planner.story.scene_lines()?;
+    let book = Book::new(&world);
+    let Some(at) = book.position(target) else {
+        return Ok(None);
+    };
+    // A model the scene names goes with it even where it is not set up.
+    let named = lines[at]
+        .slot
+        .scene
+        .as_ref()
+        .and_then(|scene| world.text(scene, "model"));
+    if let Some(named) = named.map(str::trim).filter(|named| !named.is_empty()) {
+        return Ok(Some(named.to_string()));
+    }
+    let (model, _) = planner.scene_model(&world, &book, at, &lines[at], "");
+    Ok(Some(model).filter(|model| !model.is_empty()))
+}
+
 /// Plan a run over `scope`, drafting with the model named `model`, or the
 /// one `providers.ini` gives for drafting.
 pub fn plan(story: &mut Story, scope: Scope, models: &[Configured], model: Option<&str>) -> Result<Plan, String> {

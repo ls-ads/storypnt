@@ -444,6 +444,10 @@ This project follows [Semantic Versioning](https://semver.org/).
   An unknown tool is refused as "there is no tool `NAME`".
 - `storypnt mcp --allow-spend` takes `--budget-tokens N` beside or in place
   of `--budget`: a model storypnt cannot price is held by tokens alone.
+- `prose` gives one scene a page of paragraphs at a time, and takes
+  `--offset` (`offset`) to start a read at a paragraph, or a chapter's
+  scene. A task in caller mode is refused for a scene that only one of the
+  author's models may take, and that scene is refused in a batch.
 - The MCP prompts are the model tasks, one to each: `build_world` is now
   `world_from_premise`, and `extract` and `check_scene` join them. Each
   starts its task for the agent's own model and needs `--allow-content`.
