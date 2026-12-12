@@ -150,7 +150,25 @@ pub fn pdf(source: &str, made: i64) -> Result<Vec<u8>, String> {
             first_error(&said)
         ));
     }
-    std::fs::read(&output).map_err(|error| format!("{TYPST} made no PDF: {error}"))
+    let made = std::fs::read(&output).map_err(|error| format!("{TYPST} made no PDF: {error}"))?;
+    if !names_the_font(&made) {
+        return Err(FONTLESS.to_string());
+    }
+    Ok(made)
+}
+
+/// What the author is told when typst set the book without its font.
+pub const FONTLESS: &str = "typst set the book without Libertinus Serif, so its pages would have \
+no type; a typst built without its own fonts does this. Nothing was written: install typst \
+from typst.app, or export the format typst to set the source elsewhere";
+
+/// Whether a PDF holds the book's font. typst names an embedded font
+/// without its spaces (`LibertinusSerif-Regular`); a typst with no fonts
+/// of its own, told to use none of the system's, sets pages with no type
+/// and still ends well, so its PDF is read for the name before it is kept.
+fn names_the_font(pdf: &[u8]) -> bool {
+    let name = FONT.replace(' ', "");
+    pdf.windows(name.len()).any(|window| window == name.as_bytes())
 }
 
 /// The first line of typst's complaint, which names what went wrong. The

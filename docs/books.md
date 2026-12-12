@@ -350,7 +350,9 @@ The trim size follows the format's name after a colon, `:export pdf:6x9`:
 - The type is Libertinus Serif, a book face typst carries inside itself.
   storypnt tells typst to use no font from your system, so the same draft
   gives the same pages on every machine, and the font is embedded in the
-  PDF, as printers ask.
+  PDF, as printers ask. A typst built without its own fonts would set
+  pages with no type; storypnt reads the PDF for the font before it keeps
+  it, and if it is not there, writes nothing and says so.
 - The margin on the inside is 0.875 in, which Kindle Direct Publishing
   asks of its thickest books, so the gutter is wide enough however long
   the book; the other margins are 0.5 in, with room above and below for

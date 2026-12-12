@@ -35,7 +35,7 @@ fn main() {
         std::fs::write(format!("{}.woke", args[2]), "still here").unwrap();
         return;
     }
-    let tests: [(&str, fn()); 13] = [
+    let tests: [(&str, fn()); 14] = [
         ("a_scene_is_drafted_through_an_agent_program", drafted),
         ("a_program_not_signed_in_is_told_to_sign_in_with_itself", not_signed_in),
         ("a_refusal_from_a_program_keeps_nothing", refused),
@@ -61,6 +61,7 @@ fn main() {
             stopped_tree,
         ),
         ("a_typst_past_its_time_is_stopped_and_leaves_nothing", slow_typst),
+        ("a_pdf_made_without_the_font_is_not_kept", fontless_typst),
     ];
     if args.iter().any(|arg| arg == "--list") {
         for (name, _) in tests {
@@ -707,8 +708,11 @@ fn is_typst(args: &[String]) -> bool {
         .is_some_and(|name| name == "typst")
 }
 
-/// A typst that says its version at once and takes a minute to set a
-/// book, then makes a PDF: one is left only if nothing stops it.
+/// A typst that says its version at once. Asked to set a book, it does
+/// what the test left word of beside its folder: `slow` takes a minute
+/// and then makes a PDF, so one is left only if nothing stops it;
+/// `fontless` at once makes a PDF with no font in it, as a typst built
+/// without its own fonts would.
 fn typst(args: &[String]) {
     if args.get(1).map(String::as_str) == Some("--version") {
         println!("typst 0.0.0 (a stand-in)");
@@ -717,21 +721,22 @@ fn typst(args: &[String]) {
     // Where it was given its folder, written beside that folder, so the
     // test can see the folder go.
     let here = std::env::current_dir().unwrap();
-    std::fs::write(
-        here.parent().unwrap().join("typst-was-in"),
-        here.to_string_lossy().as_bytes(),
-    )
-    .unwrap();
-    std::thread::sleep(std::time::Duration::from_secs(60));
+    let beside = here.parent().unwrap();
+    std::fs::write(beside.join("typst-was-in"), here.to_string_lossy().as_bytes()).unwrap();
+    let mode = std::fs::read_to_string(beside.join("typst-should")).unwrap();
+    if mode == "slow" {
+        std::thread::sleep(std::time::Duration::from_secs(60));
+    }
     if let Some(output) = args.last() {
-        std::fs::write(output, "%PDF-1.7 a stand-in").unwrap();
+        std::fs::write(output, "%PDF-1.7 a stand-in with no font\n%%EOF\n").unwrap();
     }
 }
 
-/// A typst that takes longer than its limit is stopped: the author is
-/// told so, no PDF is left beside the story, and the folder typst was
-/// given is gone. The limit is shortened to a second for the test.
-fn slow_typst() {
+/// `storypnt export --format pdf` on a story of one scene, with the copy
+/// of this program called `typst` acting as `mode` says, and the limit on
+/// setting a book at a second. What it said, how long it took, and the
+/// folder typst was given (which should be gone).
+fn export_with_typst(mode: &str) -> (String, std::time::Duration, std::path::PathBuf) {
     let folder = Folder::new();
     let story = folder.file("tides.storypnt");
     let mut made = Story::create(&story).unwrap();
@@ -743,6 +748,7 @@ fn slow_typst() {
     let temporary = folder.file("temporary");
     std::fs::create_dir(&bin).unwrap();
     std::fs::create_dir(&temporary).unwrap();
+    std::fs::write(temporary.join("typst-should"), mode).unwrap();
     let me = std::env::current_exe().unwrap();
     let name = format!("typst{}", std::env::consts::EXE_SUFFIX);
     std::fs::copy(&me, bin.join(name)).unwrap();
@@ -758,13 +764,9 @@ fn slow_typst() {
         .output()
         .unwrap();
     let took = began.elapsed();
-    let said = String::from_utf8_lossy(&out.stderr);
+    let said = String::from_utf8_lossy(&out.stderr).replace("\r\n", "\n");
     assert_eq!(out.status.code(), Some(1), "{said}");
-    assert!(
-        said.contains("typst took more than 1 second to set the book and was stopped; nothing was written"),
-        "{said}"
-    );
-    assert!(took < std::time::Duration::from_secs(30), "took {took:?}");
+    // No PDF anywhere: not beside the story, not left by typst.
     let mut left = Vec::new();
     let mut folders = vec![folder.path().to_path_buf()];
     while let Some(at) = folders.pop() {
@@ -783,4 +785,25 @@ fn slow_typst() {
     assert!(!std::path::Path::new(&was_in).exists(), "{was_in} is still there");
     let typst_folders = storypnt::tools::typeset::folders_in(&temporary);
     assert!(typst_folders.is_empty(), "{typst_folders:?}");
+    (said, took, folder.path().to_path_buf())
+}
+
+/// A typst that takes longer than its limit is stopped: the author is
+/// told so, no PDF is left beside the story, and the folder typst was
+/// given is gone. The limit is shortened to a second for the test.
+/// (OUT-004)
+fn slow_typst() {
+    let (said, took, _) = export_with_typst("slow");
+    assert!(
+        said.contains("typst took more than 1 second to set the book and was stopped; nothing was written"),
+        "{said}"
+    );
+    assert!(took < std::time::Duration::from_secs(30), "took {took:?}");
+}
+
+/// A PDF typst made without the book's font is not kept: its pages would
+/// have no type. The author is told why, in one sentence. (OUT-004)
+fn fontless_typst() {
+    let (said, _, _) = export_with_typst("fontless");
+    assert_eq!(said, format!("storypnt: {}\n", storypnt::tools::typeset::FONTLESS));
 }
