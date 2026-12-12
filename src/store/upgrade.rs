@@ -224,6 +224,25 @@ impl Store {
                 .execute_batch("ALTER TABLE proposal ADD COLUMN scene TEXT NOT NULL DEFAULT ''")
                 .map_err(failed)?;
         }
+        // And a move keeps the newest change there was, to be listed among
+        // the changes. One made before is placed after the later of the two
+        // changes it went between: the best the file can say of it.
+        let has: i64 = self
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('move') WHERE name = 'newest'",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(failed)?;
+        if has == 0 {
+            self.conn
+                .execute_batch(
+                    "ALTER TABLE move ADD COLUMN newest INTEGER NOT NULL DEFAULT 0;
+                     UPDATE move SET newest = MAX(left_at, reached);",
+                )
+                .map_err(failed)?;
+        }
         Ok(())
     }
 

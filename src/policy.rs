@@ -702,6 +702,13 @@ impl Agent {
         }
     }
 
+    /// Every change and move through the history, newest first. Reading
+    /// it needs no power: without content its answer is ids, kinds of
+    /// actor, times and which way each move went. (CLI-011)
+    pub fn timeline(&self) -> Result<crate::tools::Timeline, String> {
+        self.story.timeline()
+    }
+
     /// A scene's current prose, with its version.
     pub fn prose(&mut self, target: &Id) -> Result<Option<(VersionRow, String)>, String> {
         self.story.prose(target)

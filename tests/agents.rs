@@ -750,3 +750,163 @@ fn a_proposal_whose_change_is_redone_is_not_listed_as_rejected() {
         "Review lists as rejected a change that is in the story"
     );
 }
+
+// ---- the history shows every move, a revert among them (CLI-011) ----
+
+/// The `history` tool's answer for `agent`.
+fn history(agent: &mut Agent) -> (serde_json::Value, String) {
+    let answer = storypnt::toolbox::run(agent, "history", &serde_json::json!({}))
+        .expect("history is a tool")
+        .expect("history answers");
+    (answer.json, answer.text)
+}
+
+/// A revert over several changes is one move, listed newest with who made
+/// it, why, which way it went and over how many changes; the changes it
+/// took back stay listed, no longer in the story. One lacking the
+/// content power learns the numbers, times and kinds of actor only.
+#[test]
+fn a_revert_over_several_changes_is_listed_with_who_why_and_how_far() {
+    let folder = Folder::new();
+    let (mut story, mut agent, mira) = story_and_agent(&folder);
+    agent.call("mcp:claude-code");
+    let warmth = field(&mut story, "character", "warmth");
+    assert_eq!(story.make_state_version("before").unwrap(), Some(1));
+    for value in [3, 5, 7] {
+        story
+            .set_value(&mira, &warmth, Side::Both, Some(Value::Number(value)))
+            .unwrap();
+    }
+    agent.set_message(Some("back to the plan"));
+    let (taken, _) = agent.revert(Some(1)).unwrap();
+    assert_eq!(taken, 3);
+    let (listed, text) = history(&mut agent);
+    let items = listed["items"].as_array().unwrap();
+    assert_eq!(listed["count"], 5, "{listed}");
+    let revert = &items[0];
+    assert_eq!(
+        (
+            &revert["entry"],
+            &revert["way"],
+            &revert["count"],
+            &revert["actor"],
+            &revert["message"]
+        ),
+        (
+            &json("move"),
+            &json("back"),
+            &serde_json::json!(3),
+            &json("mcp:claude-code"),
+            &json("back to the plan")
+        ),
+        "{revert}"
+    );
+    assert_eq!(revert["actor_class"], "agent");
+    for undone in &items[1..4] {
+        assert_eq!(undone["in_story"], false, "{undone}");
+    }
+    assert_eq!(items[4]["in_story"], true);
+    assert!(
+        text.contains("back from change 4 to change 1, 3 changes · \"back to the plan\""),
+        "{text}"
+    );
+    assert!(text.contains("(not in the story now)"), "{text}");
+
+    // An agent without the content power: no label, name or message.
+    std::fs::write(folder.file("providers.ini"), "").unwrap();
+    let mut blind = Agent::open(
+        &folder.file("s.storypnt"),
+        Trust::at(folder.file("trust")),
+        Powers::default(),
+    )
+    .unwrap();
+    blind.set_up_from(&folder.file("providers.ini"));
+    blind.call("mcp:other");
+    let (listed, text) = history(&mut blind);
+    let first = &listed["items"][0];
+    assert_eq!(
+        (&first["entry"], &first["way"], &first["actor_class"]),
+        (&json("move"), &json("back"), &json("agent"))
+    );
+    for kept in ["actor", "message", "label", "decided"] {
+        assert!(first.get(kept).is_none(), "{first}");
+    }
+    for words in ["back to the plan", "Mira", "warmth", "claude-code"] {
+        assert!(!text.contains(words), "{text}");
+    }
+}
+
+/// Proposals of several kinds applied together are one change in the
+/// proposer's name, decided by the author; undoing it is a move the author
+/// made, and the change stays listed.
+#[test]
+fn a_mixed_batch_applied_and_undone_is_one_change_and_one_move() {
+    let folder = Folder::new();
+    let (mut story, mut agent, _) = story_and_agent(&folder);
+    agent.call("mcp:claude-code");
+    let first = agent
+        .propose(&[set("Mira Castellan", "warmth", "8"), add("place", "The quay")])
+        .unwrap()
+        .id;
+    let second = agent
+        .propose(&[set("Mira Castellan", "over time", "dynamic")])
+        .unwrap()
+        .id;
+    story.apply_proposals(&[first, second]).unwrap();
+    story.undo().unwrap().expect("there is a change to undo");
+    let (listed, text) = history(&mut agent);
+    let items = listed["items"].as_array().unwrap();
+    assert_eq!(
+        (
+            &items[0]["entry"],
+            &items[0]["way"],
+            &items[0]["count"],
+            &items[0]["actor_class"]
+        ),
+        (&json("move"), &json("back"), &serde_json::json!(1), &json("author"))
+    );
+    let batch = &items[1];
+    assert_eq!(
+        (&batch["entry"], &batch["actor"], &batch["decided"], &batch["in_story"]),
+        (
+            &json("change"),
+            &json("mcp:claude-code"),
+            &json("author"),
+            &serde_json::json!(false)
+        ),
+        "{batch}"
+    );
+    assert_eq!(batch["label"], "2 changes from mcp:claude-code", "{batch}");
+    assert!(text.contains("mcp:claude-code, decided by author"), "{text}");
+    // Only one change was made of the two proposals, after Mira was added.
+    assert_eq!(listed["count"], 3, "{listed}");
+}
+
+/// A value the author changed in Review before applying it is listed as
+/// a change the author decided; undo and redo are listed as the two ways.
+#[test]
+fn a_value_edited_in_review_is_listed_and_so_are_undo_and_redo() {
+    let folder = Folder::new();
+    let (mut story, mut agent, mira) = story_and_agent(&folder);
+    agent.call("mcp:claude-code");
+    let id = agent.propose(&[set("Mira Castellan", "warmth", "8")]).unwrap().id;
+    story.apply_edited(&id, 0, "5").unwrap();
+    assert_eq!(warmth(&mut story, &mira), Some(5));
+    story.undo().unwrap();
+    story.redo().unwrap();
+    let (listed, _) = history(&mut agent);
+    let items = listed["items"].as_array().unwrap();
+    let ways: Vec<&str> = items[..2].iter().map(|item| item["way"].as_str().unwrap()).collect();
+    assert_eq!(ways, ["forward", "back"]);
+    let edited = &items[2];
+    assert_eq!(
+        (&edited["entry"], &edited["decided"], &edited["in_story"]),
+        (&json("change"), &json("author"), &serde_json::json!(true)),
+        "{edited}"
+    );
+    assert!(edited["label"].as_str().unwrap().contains("warmth"), "{edited}");
+}
+
+fn json(text: &str) -> serde_json::Value {
+    serde_json::Value::String(text.to_string())
+}

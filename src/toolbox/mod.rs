@@ -214,6 +214,12 @@ pub fn manifest() -> Vec<Json> {
             "annotations": reading,
         }),
         json!({
+            "name": "history",
+            "description": "Every change and every move through the history, such as a revert, newest first, with who made it.",
+            "inputSchema": { "type": "object", "properties": paging(50, 200) },
+            "annotations": reading,
+        }),
+        json!({
             "name": "apply_proposals",
             "description": "Apply waiting proposals from one proposer as one change; needs the direct power.",
             "inputSchema": { "type": "object", "required": ["proposals"], "properties": with(writing.clone(), json!({
@@ -519,6 +525,7 @@ fn answer(agent: &mut Agent, name: &str, args: &Json) -> Result<Answer, String> 
         "add_proposal" => propose(agent, args),
         "save_prose" => save_prose(agent, args),
         "list_proposals" => list_proposals(agent, args),
+        "history" => history(agent, args),
         "apply_proposals" => apply_proposals(agent, args),
         "revert" => revert(agent, args),
         "reject_proposal" => reject_proposal(agent, args),
@@ -923,7 +930,7 @@ fn passes(key: &str) -> Option<Passes> {
         "count" | "words" | "scenes" | "chapters" | "position" | "number" | "version" | "written" | "drafted"
         | "waiting" | "set" | "current" | "final" | "kept" | "rejected" | "branched" | "stale" | "findings"
         | "readings" | "impacts" | "versions" | "tokens" | "cost" | "offered" | "paragraphs" | "paragraph"
-        | "reverted" => Passes::Count,
+        | "reverted" | "reached" | "in_story" => Passes::Count,
         // status, plan, run and export: figures, and a run's states as
         // the keys of its counts. (CLI-013)
         "run" | "cost_usd" | "budget_tokens" | "budget_usd" | "resumes_run" | "left" | "draft" | "new_draft"
@@ -938,6 +945,9 @@ fn passes(key: &str) -> Option<Passes> {
         "action" | "model" | "state" | "problems" | "format" | "path" => Passes::Code,
         "writer" | "who" | "status" | "order" | "stale_in" | "unwritten_as" | "check" | "change" | "at"
         | "next_cursor" | "task" => Passes::Code,
+        // The history: which kind of entry, which kind of actor in
+        // storypnt's own words, and which way a move went. (CLI-011)
+        "entry" | "actor_class" | "way" => Passes::Code,
         "items" | "changed" | "refused" | "fields" | "shares" | "changes" | "proposals" | "steps" | "runs"
         | "batches" => Passes::Holds,
         _ => return None,
@@ -1177,6 +1187,31 @@ fn kinds(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
             Ok(Answer::data(&read::kinds_in_short(&world), json!({ "kinds": keys })))
         }
     }
+}
+
+/// Every change and move through the history, newest first, a page at a
+/// time: a revert is a move, shown with who made it and why. The viewer's
+/// `:history` lists the same entries in the same words. (CLI-011)
+fn history(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
+    let page = Page::from(args, 50)?;
+    let timeline = agent.timeline()?;
+    let entries = &timeline.entries;
+    if entries.is_empty() {
+        page.range(0)?;
+        return Ok(Answer::plain(
+            "Nothing has been changed yet.",
+            json!({ "count": 0, "items": [] }),
+        ));
+    }
+    let (from, to) = page.range(entries.len())?;
+    let shown = &entries[from..to];
+    let lines: Vec<String> = shown.iter().map(|entry| timeline.line(entry)).collect();
+    let items: Vec<Json> = shown.iter().map(|entry| timeline.json(entry, true)).collect();
+    let text = format!("{}{}", lines.join("\n"), page.more(entries.len(), "entries"));
+    Ok(Answer::data(
+        &text,
+        json!({ "items": items, "count": entries.len(), "next_cursor": page.next(entries.len()) }),
+    ))
 }
 
 /// Whether `id` is a scene or an event: what a scene kept from agents

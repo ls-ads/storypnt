@@ -1693,8 +1693,8 @@ Everywhere
   ma  'a           mark what is under the cursor as a; go back to it
   :find TEXT       search every name, value and scene; Enter goes there
   :                a command: :state :states :compare :draft :drafts
-                   :branches :kind :define :knows :content :stale
-                   :checks :authorship :files :export :run :talk
+                   :branches :history :kind :define :knows :content
+                   :stale :checks :authorship :files :export :run :talk
   Ctrl-c           stop a run at work, or a model answering in a talk
   Ctrl-l           read the story again and redraw the screen
   ?                this list

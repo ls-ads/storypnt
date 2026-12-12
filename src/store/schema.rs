@@ -164,7 +164,10 @@ CREATE TABLE move (
     actor     TEXT NOT NULL,
     message   TEXT NOT NULL,
     left_at   INTEGER NOT NULL,
-    reached   INTEGER NOT NULL
+    reached   INTEGER NOT NULL,
+    -- The newest change there was when the move was made: what places it
+    -- among the changes, which a time to the second cannot.
+    newest    INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 
 -- The edits one change is made of, in the order they were made.

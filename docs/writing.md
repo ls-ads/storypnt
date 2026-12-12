@@ -184,6 +184,8 @@ model's run through the whole book makes one when it finishes.
   across every branch, a change at a time: "back in time: …". At the ends
   they say "that is the oldest state" and "that is the newest state".
 - `:branches` shows the end of every branch; `Enter` goes to one.
+- `:history` lists every change and every move, newest first, so a
+  revert an agent made is there to see, with who made it and why.
 
 Undo takes back any change: a value, a deletion, whose object comes back
 with everything it held, a save of prose, or going back to a state or a

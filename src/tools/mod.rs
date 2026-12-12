@@ -26,6 +26,7 @@ mod glance;
 mod order;
 mod proposals;
 mod runs;
+mod timeline;
 mod versions;
 
 use std::collections::HashMap;
@@ -46,6 +47,7 @@ pub use export::{Exported, Files, Piece, export_place, ready_to_write, write_exp
 pub use glance::Glance;
 pub use order::Order;
 pub use proposals::{Applied, Asked, EditLine, Proposal, Proposed, SavedProse, Standing, Target, asked_from_json};
+pub use timeline::{Entry, Timeline, Way, actor_class};
 pub use versions::{
     Difference, PROGRAM_TOOLS, SceneLine, StateVersion, Unwritten, Written, count_words, told_to_agents,
 };

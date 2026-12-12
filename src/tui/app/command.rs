@@ -62,6 +62,7 @@ impl App {
                 }
             }
             "states" => self.list_state_versions(),
+            "history" => self.show_history(),
             "compare" => self.compare(rest),
             "draft" => {
                 let made = self.story.make_draft(rest);
@@ -249,6 +250,21 @@ impl App {
         if let Some(target) = target {
             self.edit_definition_of(target);
         }
+    }
+
+    /// `:history`: every change and move through the history, newest
+    /// first, in the words the `history` tool and command use. (CLI-011)
+    fn show_history(&mut self) {
+        let timeline = match self.story.timeline() {
+            Ok(timeline) => timeline,
+            Err(error) => return self.message = Some((error, true)),
+        };
+        if timeline.entries.is_empty() {
+            self.say("nothing has been changed yet");
+            return;
+        }
+        let lines = timeline.entries.iter().map(|entry| timeline.line(entry)).collect();
+        self.overlay = Some(Overlay::from_lines("history, newest first", lines));
     }
 
     fn list_state_versions(&mut self) {

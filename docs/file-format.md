@@ -102,7 +102,7 @@ every change the moment it is made.
 | 5 | No table changed. A character has the built-in `alive` field, yes or no, which an impact changes like any other. A character with no value in it is alive. Text that `storypnt dump` wrote in format 4 still loads, and gains the field. |
 | 6 | `change` keeps who decided a change, in `decided`, apart from who asked for it, and every revert, undo and redo is a row of `move`. |
 | 7 | `proposal` keeps the agent, the model and the profile that asked, apart, in `actor`, `model` and `profile`. |
-| 8 | A step of a run can be sent in a vendor's batch, and `run_step` keeps the batch's id in `batch`. A proposal keeps the scene a model read to offer it, in `scene`. |
+| 8 | A step of a run can be sent in a vendor's batch, and `run_step` keeps the batch's id in `batch`. A proposal keeps the scene a model read to offer it, in `scene`. A move keeps the newest change there was, in `newest`. |
 
 ## How a story is kept
 
@@ -370,6 +370,7 @@ where a revert is recorded.
 | `message` | TEXT | Why, in the mover's words; empty if none were given. |
 | `left_at` | INTEGER | The `seq` of the change the story stood at before; 0 for none. |
 | `reached` | INTEGER | The `seq` of the change it stands at after; 0 for none. |
+| `newest` | INTEGER | The `seq` of the newest change there was when the move was made, which places it among the changes in `history`. A move from before format 8 has the later of `left_at` and `reached`. |
 
 An agent's `story_version` is the number of rows in `change` and `move`
 together, so every change and every move raises it.

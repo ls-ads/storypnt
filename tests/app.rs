@@ -500,6 +500,29 @@ fn an_author_fills_a_story_quits_reopens_and_undoes() {
     assert_eq!(session.status(), "nothing to undo");
 }
 
+/// `:history` lists the changes and moves, newest first, in the words
+/// the `history` command uses: an undo is there with the change it took
+/// back. (CLI-011)
+#[test]
+fn history_lists_an_undo_above_the_change_it_took_back() {
+    let mut session = Session::sized(160, 30);
+    session.keys("ja");
+    session.keys("Mira Castellan\n");
+    session.keys("u");
+    session.keys(":history\n");
+    assert!(session.shows("history, newest first"));
+    let undo = session.line("move 1");
+    assert!(
+        undo.contains("tui · back from change 1 to change 0, 1 change"),
+        "{undo}"
+    );
+    let added = session.line("change 1 · ");
+    assert!(
+        added.contains("add character Mira Castellan (not in the story now)"),
+        "{added}"
+    );
+}
+
 // ---- moving (NAV-002) ----
 
 #[test]

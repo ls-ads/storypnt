@@ -44,6 +44,7 @@ storypnt save-prose STORY SCENE TEXT [--expect-version N] [--message MESSAGE]
 storypnt proposal list STORY [--cursor CURSOR] [--limit N]
 storypnt proposal apply STORY PROPOSALS... [--expect-version N] [--message MESSAGE]
 storypnt proposal reject STORY PROPOSAL
+storypnt history STORY [--cursor CURSOR] [--limit N]
 storypnt revert STORY [--expect-version N] [--message MESSAGE] [--to N]
 storypnt task list
 storypnt task show TASK
@@ -441,6 +442,7 @@ for `_`.
 | `storypnt proposal list` STORY | The proposals waiting in Review, with who asked and each change. |
 | `storypnt proposal apply` STORY PROPOSALS... | Apply waiting proposals, all from one proposer, as one change. |
 | `storypnt proposal reject` STORY PROPOSAL | Turn a waiting proposal down. |
+| `storypnt history` STORY | Every change and every move through the history, newest first: who made each, when, and for a move such as a revert which way it went, over how many changes, and why. |
 | `storypnt revert` STORY | Take back the last change, as `u` does; `--to` N takes back every change after numbered state N. Each revert is recorded in the history, with `--message` saying why, and can itself be taken back: redo brings the changes back. |
 | `storypnt task list` | The tasks a model does for a story. |
 | `storypnt task show` TASK | A task's instructions and the JSON Schema of its answer. |
@@ -638,6 +640,7 @@ Type a colon in the terminal view, then the command, then Enter.
 | `:draft` [LABEL] | Keep the whole book as it stands as a numbered draft. |
 | `:drafts` | List the drafts, and go back to one. |
 | `:branches` | Where each branch of the history ends. Enter goes there. |
+| `:history` | Every change and move through the history, newest first, as `storypnt history` lists them. |
 | `:kind` [NAME] | Add a kind of thing of your own. |
 | `:define` [KIND] | Edit the definition of what the cursor is on, or of a kind, in your editor. |
 | `:beats` NAME | Add a beat template's events at the end of the telling, in the arc whose sheet is open. |

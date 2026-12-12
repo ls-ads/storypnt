@@ -7,6 +7,11 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `history` lists every change and every move through the history,
+  newest first, as a tool, a command and the viewer's `:history`: who
+  made each and when, and for a move such as a revert, which way it went,
+  over how many changes, and why. An agent without the content power is
+  told numbers, times and which kind of actor, and no labels or messages.
 - An agent is not told the name of a scene that goes only to your own
   model, or of the events it tells, by any answer: it reads
   `[kept from agents]`. `list` does not find such a scene by its words,

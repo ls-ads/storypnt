@@ -275,6 +275,7 @@ A colon opens a line at the bottom for a command. `Enter` runs it, and
 | `:draft` [LABEL] | Keep the whole book as it stands as a numbered draft. |
 | `:drafts` | List the drafts. `Enter` goes back to one, and `c` compares the one under the cursor with now. |
 | `:branches` | Where each branch of the history ends. `Enter` goes there. |
+| `:history` | Every change and every move through the history, newest first: who made each and when, and for a move such as a revert or an undo, which way it went and why. The `history` command and tool list the same. |
 | `:kind` [NAME] | Add a kind of thing of your own. Without a name, it asks for one: the name for one of it, such as ship. |
 | `:define` [KIND] | Edit a kind's definition in your editor, the kind found by its name, its plural or its key. Without one, in World: the kind under the cursor in the list, or the field under the cursor on the sheet. |
 | `:beats` NAME | Add the events of a beat template (`three-act`, `five-act`, `mystery`, `romance`) at the end of the telling, as placeholders to rename and move. With an arc's sheet open in World, they belong to that arc. `u` takes them all back. |

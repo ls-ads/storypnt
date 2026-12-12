@@ -528,6 +528,10 @@ is read from standard input.
 The proposals waiting in Review, oldest first, with who asked and each
 change.
 .TP
+.BI "storypnt history" " story"
+Every change and every move through the history, such as a revert,
+newest first, with who made each, when, and why.
+.TP
 .BI "storypnt proposal apply" " story proposals..."
 Apply waiting proposals, all from one proposer, as one change, as
 .B a
@@ -880,6 +884,9 @@ and go back to one.
 .TP
 .B :branches
 Where each branch of the history ends; Enter goes there.
+.TP
+.B :history
+Every change and move through the history, newest first.
 .TP
 .BR :kind " [\fIname\fP]"
 Add a kind of thing of your own.

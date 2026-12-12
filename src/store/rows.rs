@@ -187,6 +187,9 @@ pub struct Move {
     /// The change the story stood at before, and after; 0 for none.
     pub left: i64,
     pub reached: i64,
+    /// The newest change there was when it was made: every change up to
+    /// it came before the move, every later one after.
+    pub newest: i64,
 }
 
 fn read_object(row: &Row<'_>) -> rusqlite::Result<ObjectRow> {
@@ -560,7 +563,8 @@ impl Store {
     /// Record a move through the history. (CLI-011)
     pub fn insert_move(&self, actor: &str, message: &str, left: i64, reached: i64) -> Result<i64, String> {
         self.first(
-            "INSERT INTO move (at, actor, message, left_at, reached) VALUES (?1, ?2, ?3, ?4, ?5) RETURNING seq",
+            "INSERT INTO move (at, actor, message, left_at, reached, newest)
+             VALUES (?1, ?2, ?3, ?4, ?5, (SELECT COALESCE(MAX(seq), 0) FROM change)) RETURNING seq",
             params![now(), actor, message, left, reached],
             |row| row.get::<_, i64>(0),
         )?
@@ -570,7 +574,7 @@ impl Store {
     /// Every move through the history, oldest first.
     pub fn moves(&self) -> Result<Vec<Move>, String> {
         self.list(
-            "SELECT seq, at, actor, message, left_at, reached FROM move ORDER BY seq",
+            "SELECT seq, at, actor, message, left_at, reached, newest FROM move ORDER BY seq",
             [],
             |row| {
                 Ok(Move {
@@ -580,6 +584,7 @@ impl Store {
                     message: row.get(3)?,
                     left: row.get(4)?,
                     reached: row.get(5)?,
+                    newest: row.get(6)?,
                 })
             },
         )
@@ -596,6 +601,15 @@ impl Store {
             |row| row.get::<_, i64>(0),
         )
         .map(Option::unwrap_or_default)
+    }
+
+    /// Every change, on every branch, oldest first.
+    pub fn changes(&self) -> Result<Vec<Change>, String> {
+        self.list(
+            &format!("SELECT {CHANGE_COLUMNS} FROM change ORDER BY seq"),
+            [],
+            read_change,
+        )
     }
 
     pub fn change(&self, seq: i64) -> Result<Option<Change>, String> {

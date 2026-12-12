@@ -74,6 +74,7 @@ Usage:
   storypnt proposal list STORY [--cursor CURSOR] [--limit N]
   storypnt proposal apply STORY PROPOSALS... [--expect-version N] [--message MESSAGE]
   storypnt proposal reject STORY PROPOSAL
+  storypnt history STORY [--cursor CURSOR] [--limit N]
   storypnt revert STORY [--expect-version N] [--message MESSAGE] [--to N]
   storypnt task list
   storypnt task show TASK
