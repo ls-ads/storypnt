@@ -73,6 +73,8 @@ in full, and says plainly what storypnt cannot promise.
 
 ## All the pages
 
+- [storypnt at a glance](overview.md): everything storypnt does today,
+  view by view, with its keys, and where it is going.
 - [Installing storypnt](install.md): downloads for Linux, macOS and
   Windows, checking them, and building from source.
 - [Getting started](getting-started.md): a first story, from an empty
