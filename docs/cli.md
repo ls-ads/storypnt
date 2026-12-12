@@ -415,7 +415,7 @@ keeps it nowhere. [models.md](models.md) says more.
 | `storypnt config` | Where `providers.ini` is, and the models in it. |
 | `storypnt config set` NAME [FLAGS] | Add a model, or change one. At a terminal it asks for what the flags leave out. |
 | `storypnt config list` | List the models. |
-| `storypnt config show` NAME | Print one model's section. |
+| `storypnt config show` NAME | Print one model's section, and a comment line saying what its `api` stands for: `compatible` is the Chat Completions format at the endpoint named, not OpenAI's own API. |
 | `storypnt config set` STORY `--allow` POWERS | Set the powers this machine lets an agent hold for a story: `content`, `direct` and `spend` with commas between, or `none`. Granting asks you to type the story's name at a terminal; taking away asks nothing. |
 | `storypnt config show` STORY | Print the powers allowed for a story, taking a name ending `.storypnt` as a story's. |
 | `storypnt config check` [NAME] | Check `providers.ini`. With a name, ask the vendor about the model, or start an agent program to see that it is signed in: neither sends any story, and neither costs anything. |

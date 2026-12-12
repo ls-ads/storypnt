@@ -98,6 +98,10 @@ pub fn run(
             for line in config::section_lines(section) {
                 writeln!(out, "{line}").map_err(written)?;
             }
+            // What its `api` means, as a comment the file would accept.
+            if let Some(means) = api_means(section) {
+                writeln!(out, "; api: {means}").map_err(written)?;
+            }
             Ok(())
         }
         ["remove" | "rm", name] | ["remove" | "rm", name, "--yes" | "-y"] | ["remove" | "rm", "--yes" | "-y", name] => {
@@ -167,7 +171,7 @@ pub fn run_json(args: &[String]) -> Result<serde_json::Value, String> {
                 .iter()
                 .filter_map(|key| section.get(key).map(|value| (key.to_string(), json!(value))))
                 .collect();
-            Ok(json!({ "name": name, "settings": settings }))
+            Ok(json!({ "name": name, "settings": settings, "api_means": api_means(section) }))
         }
         _ => {
             let mut said = Vec::new();
@@ -176,6 +180,14 @@ pub fn run_json(args: &[String]) -> Result<serde_json::Value, String> {
             Ok(json!({ "said": said.lines().filter(|line| !line.is_empty()).collect::<Vec<_>>() }))
         }
     }
+}
+
+/// What a model's `api` stands for, if it names one storypnt knows.
+fn api_means(section: &config::Section) -> Option<&'static str> {
+    section
+        .get("api")
+        .and_then(crate::provider::Wire::from_name)
+        .map(crate::provider::Wire::means)
 }
 
 /// Whether a name given to `config show` is a story's: models are not

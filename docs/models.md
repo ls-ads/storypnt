@@ -168,7 +168,7 @@ Some things are refused, whatever else the section says:
 | `storypnt config` | Prints where `providers.ini` is, then lists the models. |
 | `storypnt config set NAME [FLAGS]` | Adds a model, or changes one. `config add` is refused, naming `set`. |
 | `storypnt config list` | Lists the models: each one's name, the vendor's name for it, the vendor, and its price with where the price comes from. `ls` is the same. |
-| `storypnt config show NAME` | Prints one model's section. |
+| `storypnt config show NAME` | Prints one model's section, with a line saying what its `api` stands for. |
 | `storypnt config check` | Checks `providers.ini`, and counts the models. |
 | `storypnt config check NAME` | Asks the vendor, with the model's key, whether the model answers, how much it reads and writes, whether it can use tools where the vendor says, and what it costs. It sends nothing of any story. |
 | `storypnt config edit` | Edits a copy of `providers.ini`, which replaces it once it checks out. |

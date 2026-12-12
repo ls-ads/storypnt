@@ -97,6 +97,21 @@ impl Wire {
         }
     }
 
+    /// What the word stands for, in a line for `config show`: the one
+    /// most often misread is `compatible`, which is not OpenAI's own API.
+    pub fn means(self) -> &'static str {
+        match self {
+            Wire::Anthropic => "Anthropic's Messages API",
+            Wire::OpenAi => "OpenAI's own Responses API, at api.openai.com",
+            Wire::Compatible => {
+                "the Chat Completions format that many servers copy (OpenRouter, Ollama, vLLM, LM Studio and more), \
+                 at the endpoint named; storypnt reads its prices and limits from the profile, as such a server rarely says them"
+            }
+            Wire::Gemini => "Google's Gemini API",
+            Wire::Agent => "a vendor's agent program, run on this machine, which reaches the model itself",
+        }
+    }
+
     /// The word read back, with the spellings a person is likely to type.
     pub fn from_name(name: &str) -> Option<Wire> {
         match name.trim().to_lowercase().as_str() {

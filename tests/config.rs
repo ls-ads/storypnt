@@ -62,7 +62,10 @@ fn a_model_is_added_listed_shown_and_removed() {
         "opus  claude-opus-5-5 (Anthropic)  $4 in, $20 out a million tokens, at list prices of 2026-12-04, an estimate\n"
     );
     let shown = ok(&config(home.path(), &["show", "opus"]));
-    assert_eq!(shown, "[opus]\napi = anthropic\nmodel = claude-opus-5-5\n\n");
+    assert_eq!(
+        shown,
+        "[opus]\napi = anthropic\nmodel = claude-opus-5-5\n\n; api: Anthropic's Messages API\n"
+    );
 
     let again = error(&config(
         home.path(),
@@ -617,6 +620,30 @@ fn config_answers_as_json() {
     let shown: serde_json::Value =
         serde_json::from_slice(&config(home.path(), &["--json", "show", "opus"]).stdout).unwrap();
     assert_eq!(shown["settings"]["model"], "claude-opus-5-5");
+
+    // `compatible` is said to be the Chat Completions format at the
+    // endpoint named, not OpenAI's own API.
+    ok(&config(
+        home.path(),
+        &[
+            "set",
+            "local",
+            "--api",
+            "compatible",
+            "--model",
+            "qwen3",
+            "--endpoint",
+            "http://localhost:11434/v1",
+        ],
+    ));
+    let local = ok(&config(home.path(), &["show", "local"]));
+    assert!(local.contains("; api: the Chat Completions format"), "{local}");
+    let local: serde_json::Value =
+        serde_json::from_slice(&config(home.path(), &["--json", "show", "local"]).stdout).unwrap();
+    assert!(
+        local["api_means"].as_str().unwrap().contains("at the endpoint named"),
+        "{local}"
+    );
     let checked: serde_json::Value = serde_json::from_slice(&config(home.path(), &["check", "--json"]).stdout).unwrap();
     assert!(
         checked["said"][0]
