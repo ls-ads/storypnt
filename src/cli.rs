@@ -57,11 +57,11 @@ Usage:
   storypnt review reject STORY PROPOSAL
   storypnt task list
   storypnt task show TASK
-  storypnt world-from-premise STORY --model MODEL
-  storypnt scene draft STORY SCENE --model MODEL
-  storypnt extract STORY SCENE --model MODEL
-  storypnt scene check STORY SCENE --model MODEL
-  storypnt find-inconsistencies STORY --model MODEL
+  storypnt world-from-premise STORY [--model MODEL]
+  storypnt scene draft STORY SCENE [--model MODEL]
+  storypnt extract STORY SCENE [--model MODEL]
+  storypnt scene check STORY SCENE [--model MODEL]
+  storypnt find-inconsistencies STORY [--model MODEL]
   storypnt task submit STORY TASK REVISION --model MODEL RESULT [--scene SCENE]
   storypnt --json COMMAND ...
                           the answer an agent is given, for the commands above

@@ -129,8 +129,14 @@ pub fn usage_line(command: &str) -> Option<String> {
         true => format!("storypnt {command}"),
         false => format!("storypnt {command} STORY"),
     };
+    let task = toolbox::is_task(tool["name"].as_str().unwrap_or_default());
     for name in &required {
         line.push(' ');
+        // A task's model may be left to the default one here.
+        if task && name == "model" {
+            line.push_str("[--model MODEL]");
+            continue;
+        }
         if FLAGGED.contains(&name.as_str()) {
             line.push_str(&format!("--{name} "));
         }
@@ -248,7 +254,12 @@ pub fn parse(command: &str, args: &[OsString]) -> Option<Call> {
             return None;
         }
     }
-    if required.iter().any(|name| !given.contains_key(name)) {
+    // On the command line a task's model may be left to the default one,
+    // as `storypnt run`'s is. (AGENT-020)
+    if required
+        .iter()
+        .any(|name| !given.contains_key(name) && !(task && name == "model"))
+    {
         return None;
     }
     Some(Call {
@@ -311,8 +322,22 @@ pub fn run(call: &Call, input: &mut dyn std::io::Read, out: &mut dyn std::io::Wr
             _ => Json::String(text),
         };
     }
+    if let Some(task) = crate::harness::tasks::Task::named(&call.tool)
+        && args["model"].is_null()
+    {
+        let models = crate::config::load()?;
+        let chosen = crate::config::chosen(&models, task.job())
+            .ok_or("no model is set up: storypnt config add NAME, or give --model caller")?;
+        args["model"] = Json::String(chosen.model.name.clone());
+    }
     if toolbox::is_task(&call.tool) && args["model"] != "caller" && !call.yes {
-        confirm(call, input)?;
+        confirm(
+            &Call {
+                args: args.clone(),
+                ..call.clone()
+            },
+            input,
+        )?;
     }
     let answer = match toolbox::without_story(&call.tool, &args) {
         Some(answer) => answer?,

@@ -283,6 +283,14 @@ fn on_the_command_line_a_task_sent_to_a_model_waits_for_a_yes() {
     assert!(!unasked.status.success());
     assert!(text(&unasked.stderr).contains("add --yes"), "{}", text(&unasked.stderr));
     assert!(standin.requests().iter().all(|seen| seen.method != "POST"));
+    // Left out, the model is the default one, as run's is.
+    let defaulted = storypnt(&book, &["scene", "draft", path, scene]).output().unwrap();
+    assert!(text(&defaulted.stderr).contains("local"), "{}", text(&defaulted.stderr));
+    assert!(
+        text(&defaulted.stderr).contains("add --yes"),
+        "{}",
+        text(&defaulted.stderr)
+    );
 
     let done = storypnt(
         &book,

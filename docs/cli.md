@@ -37,11 +37,11 @@ storypnt review apply STORY PROPOSALS...
 storypnt review reject STORY PROPOSAL
 storypnt task list
 storypnt task show TASK
-storypnt world-from-premise STORY --model MODEL
-storypnt scene draft STORY SCENE --model MODEL
-storypnt extract STORY SCENE --model MODEL
-storypnt scene check STORY SCENE --model MODEL
-storypnt find-inconsistencies STORY --model MODEL
+storypnt world-from-premise STORY [--model MODEL]
+storypnt scene draft STORY SCENE [--model MODEL]
+storypnt extract STORY SCENE [--model MODEL]
+storypnt scene check STORY SCENE [--model MODEL]
+storypnt find-inconsistencies STORY [--model MODEL]
 storypnt task submit STORY TASK REVISION --model MODEL RESULT [--scene SCENE]
 storypnt --json TOOL STORY [ARGUMENTS]
 storypnt config [COMMAND] [ARGUMENTS]
@@ -350,7 +350,8 @@ for `_`.
 The task commands are the work `storypnt run` gives a model, one task at
 a time. With `--model` NAME, a model you set up with `storypnt config`,
 storypnt shows what it would send, to which model and at what cost, and
-waits for your yes, as `run` does; `--yes` starts it without asking. With
+waits for your yes, as `run` does; `--yes` starts it without asking.
+Without `--model`, it goes to the model `run` would choose. With
 `--model caller`, storypnt calls no model: it prints what to send your
 own, with a revision, and `task submit` takes the answer back, only while
 the story still holds what it was made from. Either way the work is kept

@@ -85,6 +85,17 @@ impl Task {
         }
     }
 
+    /// The job whose model does it when none is named, as `providers.ini`
+    /// says. (MODEL-006)
+    pub fn job(self) -> crate::config::Job {
+        use crate::config::Job;
+        match self {
+            Task::Extract => Job::Extract,
+            Task::CheckScene | Task::FindInconsistencies => Job::Check,
+            Task::WorldFromPremise | Task::DraftScene => Job::Draft,
+        }
+    }
+
     /// Whether the task is about one scene; the others are about the story.
     pub fn of_a_scene(self) -> bool {
         !matches!(self, Task::WorldFromPremise | Task::FindInconsistencies)
