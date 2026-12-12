@@ -14,8 +14,8 @@ pub fn home_dir() -> Option<PathBuf> {
 }
 
 /// `STORYPNT_HOME`, when set: one folder for all of storypnt's own files,
-/// on every system. It moves files, never trust: an agent's allowance is
-/// read only from the per-user folder the system reports, in `os_folder`.
+/// on every system. It moves files, never trust: an agent's allowance comes
+/// only from the per-user folder the system reports, in `os_folder`.
 /// (CLI-018; convention 8.9, 10.1)
 fn storypnt_home() -> Option<PathBuf> {
     std::env::var_os("STORYPNT_HOME")
