@@ -37,8 +37,12 @@ fn repo() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
+/// A page as written, with line ends as `\n` whatever the checkout made
+/// them: a Windows checkout may end lines with `\r\n`.
 fn read(path: &Path) -> String {
-    fs::read_to_string(path).unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()))
+    fs::read_to_string(path)
+        .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()))
+        .replace("\r\n", "\n")
 }
 
 /// A path as the messages show it: from the repository, with `/`.

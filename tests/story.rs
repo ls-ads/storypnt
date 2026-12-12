@@ -101,6 +101,49 @@ fn a_new_story_has_every_built_in_kind_and_only_itself_and_the_topics_in_them() 
     }
 }
 
+/// A technique in a new story can be any of the nine sorts storypnt knows
+/// from the start, and its sheet says what it works on, the events where it
+/// begins and ends, and how strongly it is felt. (KNOW-003)
+#[test]
+fn a_technique_offers_every_built_in_sort_and_holds_its_subject_span_and_dials() {
+    let folder = Folder::new();
+    let mut story = Story::create(&folder.file("s.storypnt")).unwrap();
+    let technique = kind(&mut story, "technique").id;
+    let event = kind(&mut story, "event").id;
+    let world = story.world().unwrap();
+    let fields = world.fields(&technique);
+    let shape = |key: &str| {
+        let found = fields.iter().find(|field| field.key == key);
+        found
+            .unwrap_or_else(|| panic!("a technique has no {key}"))
+            .shape
+            .clone()
+    };
+
+    let Shape::Choice(choices) = shape("sort") else {
+        panic!("a technique's sort is not a choice");
+    };
+    let sorts: Vec<&str> = choices.iter().map(|choice| choice.label.as_str()).collect();
+    for sort in [
+        "dramatic irony",
+        "mystery",
+        "foreshadowing",
+        "red herring",
+        "flashback",
+        "unreliable narrator",
+        "cliffhanger",
+        "ticking clock",
+        "motif",
+    ] {
+        assert!(sorts.contains(&sort), "{sort} is missing from {sorts:?}");
+    }
+
+    assert!(matches!(shape("about"), Shape::Refs(_)));
+    assert_eq!(shape("starts"), Shape::Ref(Some(event.clone())));
+    assert_eq!(shape("ends"), Shape::Ref(Some(event)));
+    assert!(fields.iter().any(|field| matches!(field.shape, Shape::Dial(_))));
+}
+
 #[test]
 fn new_never_replaces_a_file_that_is_there() {
     let folder = Folder::new();

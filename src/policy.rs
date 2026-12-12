@@ -941,6 +941,38 @@ impl Agent {
         }
     }
 
+    /// The models whose settings say what is kept from an agent: those set
+    /// up where storypnt looks, and those in the person's own folder as the
+    /// operating system gives it, which no launch setting can move, as
+    /// `allow.ini` is read. Where storypnt was sent elsewhere and neither
+    /// place has the file, a story with content levels set cannot be told
+    /// from one whose rules were hidden: it is treated as unreadable, and
+    /// every scene is kept from the agent. (SAFE-007, 13.12)
+    pub fn routing_models(&mut self) -> Result<Vec<crate::config::Configured>, String> {
+        let mut models = self.models()?;
+        if self.powers.person {
+            return Ok(models);
+        }
+        let Ok(allow) = self.trust.file() else {
+            return Ok(models);
+        };
+        let own = allow.with_file_name(crate::config::FILE);
+        let here = self.set_up_at.clone().or_else(crate::config::path);
+        if here.as_deref() == Some(own.as_path()) {
+            return Ok(models);
+        }
+        let mut owns = crate::config::load_from(&own)?;
+        let nowhere = !own.exists() && here.as_ref().is_none_or(|here| !here.exists());
+        if nowhere && crate::harness::any_content_level(&mut self.story)? {
+            return Err(format!(
+                "providers.ini is in neither {} nor the folder storypnt was told to use",
+                own.display()
+            ));
+        }
+        models.append(&mut owns);
+        Ok(models)
+    }
+
     /// Read the models from `path` in place of where storypnt looks.
     pub fn set_up_from(&mut self, path: &std::path::Path) {
         self.set_up_at = Some(path.to_path_buf());
@@ -950,6 +982,23 @@ impl Agent {
     /// to the author's models: from `models`, or from why they could not
     /// be read. Nothing is kept from the person. (13.12)
     pub fn route(&mut self, models: Result<&[crate::config::Configured], String>) -> Result<(), String> {
+        // A change an agent makes, directly or by applying a proposal, may
+        // not take a scene from the author's model: where a scene goes is
+        // the author's to decide. With the set-up unread, nothing says
+        // which scenes are the author's, so no change is made. (13.12)
+        if !self.powers.person {
+            let guard: crate::tools::Guard = match &models {
+                Ok(models) => {
+                    let models = models.to_vec();
+                    std::sync::Arc::new(move |before, after| crate::harness::unrouted_by(before, after, &models))
+                }
+                Err(why) => {
+                    let why = format!("{why}, so no change is made until it can be read");
+                    std::sync::Arc::new(move |_, _| Some(why.clone()))
+                }
+            };
+            self.story.guard_changes(guard);
+        }
         self.routed = match (self.powers.person, models) {
             (true, _) => Routed::default(),
             (false, Ok(models)) => Routed {

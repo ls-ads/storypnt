@@ -632,6 +632,78 @@ fn review_speech_in_straight_single_quotes_is_counted_as_speech() {
     assert_eq!(straight.paragraphs, curly.paragraphs);
 }
 
+/// The texts of the sentence and paragraph findings.
+fn lengths(book: &mut Book) -> Vec<String> {
+    let mut lengths = found(book, Check::Sentences);
+    lengths.extend(found(book, Check::Paragraphs));
+    lengths
+}
+
+/// A draft is measured against the sentence and paragraph targets nearest
+/// it: prose that keeps to the story's targets is found off once its
+/// chapter asks for others, the finding naming the chapter; a scene's own
+/// targets then come before the chapter's, and are named as the scene's.
+/// (TEXT-010)
+#[test]
+fn a_draft_is_measured_against_its_chapters_targets_and_then_its_scenes() {
+    // Twelve sentences of ten words, three to a paragraph.
+    let sentence = "The tide came in slowly over the grey stones today.";
+    let paragraph = [sentence; 3].join(" ");
+    let prose = [paragraph.as_str(); 4].join("\n\n");
+    let mut book = Book::new();
+    let story = book.story.world().unwrap().story().unwrap().id.clone();
+    let targets = [
+        ("sentence", "10"),
+        ("sentence_spread", "3"),
+        ("paragraph", "3"),
+        ("paragraph_spread", "1"),
+    ];
+    book.set_all(&story, &targets);
+    let chapter = book.add("chapter", "Two");
+    book.event("The tide turns", &[("chapter", "Two")]);
+    let scene = book.scene("The flats", &[("tells", "The tide turns")], Some(&prose));
+    assert_eq!(lengths(&mut book), Vec::<String>::new(), "it keeps to the story's");
+
+    book.set_all(
+        &chapter,
+        &[
+            ("sentence", "20"),
+            ("sentence_spread", "3"),
+            ("paragraph", "6"),
+            ("paragraph_spread", "1"),
+        ],
+    );
+    assert_eq!(
+        lengths(&mut book),
+        [
+            "Narration's sentences run to 10 words typically, against about 20 set on the chapter \"Two\", most within 3 of that: 0% of 12 are within 3.",
+            "Narration's paragraphs run to 3 sentences typically, against about 6 set on the chapter \"Two\", most within 1 of that: 0% of 4 are within 1.",
+        ]
+    );
+
+    book.set_all(
+        &scene,
+        &[
+            ("sentence", "5"),
+            ("sentence_spread", "1"),
+            ("paragraph", "1"),
+            ("paragraph_spread", "1"),
+        ],
+    );
+    assert_eq!(
+        lengths(&mut book),
+        [
+            "Narration's sentences run to 10 words typically, against about 5 set on this scene, most within 1 of that: 0% of 12 are within 1.",
+            "Narration's paragraphs run to 3 sentences typically, against about 1 set on this scene, most within 1 of that: 0% of 4 are within 1.",
+        ]
+    );
+
+    // Set back to what the prose keeps, the scene's own targets hold and
+    // the chapter's are passed over.
+    book.set_all(&scene, &targets);
+    assert_eq!(lengths(&mut book), Vec::<String>::new());
+}
+
 /// A word target as large as a number goes, as the Draft view is tested
 /// with, does not break checking a scene: it is a finding, far short.
 #[test]

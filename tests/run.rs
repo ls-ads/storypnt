@@ -188,6 +188,30 @@ fn a_book_is_drafted_scene_by_scene_and_kept_with_who_wrote_it() {
     assert_eq!((runs[0].state.as_str(), runs[0].tokens_in), ("done", 3_600));
 }
 
+/// The draft a priced run through the book makes keeps what its scenes
+/// cost to write: the sum of each scene version's cost, which is what the
+/// run spent. (TEXT-008)
+#[test]
+fn a_draft_made_by_a_priced_run_keeps_what_its_scenes_cost() {
+    let standin = Standin::start(vec![written("the quay"), written("the bell")]);
+    let priced = "price_in = 3\nprice_out = 15\n";
+    let bench = Bench::new(&["The storm", "The bell"], &standin, priced);
+    ok(&bench.draft(&["--yes"]));
+    let mut story = bench.open();
+    let mut scenes = 0;
+    for event in &bench.events {
+        let (version, _) = story.prose(event).unwrap().unwrap();
+        assert!(version.cost > 0, "{version:?}");
+        scenes += version.cost;
+    }
+    // At $3 and $15 a million, 1,200 tokens in and 300 out for each.
+    assert_eq!(scenes, 2 * (1_200 * 3 + 300 * 15));
+    let drafts = story.drafts().unwrap();
+    assert_eq!(drafts.len(), 1);
+    assert_eq!(drafts[0].cost, scenes);
+    assert_eq!(story.runs().unwrap()[0].cost, scenes);
+}
+
 #[test]
 fn nothing_is_sent_without_a_yes() {
     let standin = Standin::start(vec![written("the quay")]);
@@ -866,6 +890,98 @@ fn a_models_change_to_a_locked_object_is_left_out() {
     assert_eq!(world.called("Ada"), vec![ada]);
     assert_eq!(world.called("The bell tower").len(), 1);
     assert_eq!(world.text(&world.called("Ada")[0], "notes"), None);
+}
+
+/// A model reading the prose cannot have an event move a field of a
+/// character the author keeps static: that one change is left out, with a
+/// note saying why, and what else it found is offered. (CHECK-007)
+#[test]
+fn a_models_impact_on_a_static_character_is_dropped_while_its_other_finds_stay() {
+    let standin = Standin::start(vec![
+        written("the quay"),
+        read_as(
+            r##"{"changes": [
+                {"add": "impact", "name": ""},
+                {"set": "#1", "field": "event", "value": "The storm"},
+                {"set": "#1", "field": "on", "value": "Ada"},
+                {"set": "#1", "field": "field", "value": "warmth"},
+                {"add": "place", "name": "The bell tower"}
+            ]}"##,
+        ),
+    ]);
+    let bench = Bench::new(&["The storm"], &standin, "");
+    {
+        let mut story = bench.open();
+        let world = story.world().unwrap();
+        let character = world.kind_by_key("character").unwrap().id.clone();
+        let ada = story.add_object(&character, "Ada").unwrap();
+        assert!(!story.world().unwrap().is_dynamic(&ada), "Ada starts static");
+        story.close().unwrap();
+    }
+    let shown = ok(&bench.run(&["--yes", "--no-check"]));
+    assert!(shown.contains("; 1 left out"), "{shown}");
+    let mut story = bench.open();
+    let steps = story.run_steps(1).unwrap();
+    assert!(
+        steps[1].note.contains("\n- left out: Ada is a static character"),
+        "{}",
+        steps[1].note
+    );
+    let waiting: Vec<_> = story
+        .proposals()
+        .unwrap()
+        .into_iter()
+        .map(|proposal| proposal.id)
+        .collect();
+    assert_eq!(waiting.len(), 1);
+    let applied = story.apply_proposals(&waiting).unwrap();
+    assert!(applied.refused.is_empty(), "{:?}", applied.refused);
+    let world = story.world().unwrap();
+    assert_eq!(world.called("The bell tower").len(), 1);
+    // Whatever impact was taken, none moves a field of Ada's.
+    let fields: Vec<_> = world
+        .objects_of_key("impact")
+        .iter()
+        .filter_map(|impact| world.impact_field(&impact.id))
+        .map(|field| field.key.clone())
+        .collect();
+    assert!(fields.is_empty(), "{fields:?}");
+}
+
+/// A check reading that finds more violence than the scene allows is
+/// worked out against the scene's limit by storypnt, not by the model:
+/// the run's note and `storypnt check` both say the level is over, what
+/// the limit is and where it is set. Being a model's judgement, it leaves
+/// the exit status of `check` alone. (CHECK-008)
+#[test]
+fn a_reading_above_the_scenes_violence_limit_is_reported_with_where_the_limit_is_set() {
+    let standin = Standin::start(vec![
+        written("the quay"),
+        read_as(r#"{"violence": 4, "sex": 0, "against": []}"#),
+    ]);
+    let bench = Bench::new(&["The storm"], &standin, "");
+    set_level(&bench, 0, "violence", 1);
+    let shown = ok(&bench.run(&["--yes", "--no-extract"]));
+    let over = "- violence above the limit: the prose shows 4, and the limit is 1 (off the page), from the event \"The storm\"";
+    assert!(
+        shown.contains("shows violence 4, sex 0: violence above the scene's limit; nothing against the records"),
+        "{shown}"
+    );
+    assert!(shown.contains(over), "{shown}");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_storypnt"))
+        .arg("check")
+        .arg(&bench.story)
+        .output()
+        .expect("storypnt should start");
+    let report = text(&output.stdout);
+    let (rules, read) = report
+        .split_once("Read by a model, apart from the checks:")
+        .unwrap_or_else(|| panic!("no model's reading: {report}"));
+    assert!(rules.contains("Nothing found."), "{report}");
+    assert!(!rules.contains("violence"), "{report}");
+    assert!(read.contains(over), "{report}");
+    assert!(output.status.success(), "{report}");
 }
 
 /// How each step of run 1 stands.

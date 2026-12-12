@@ -119,7 +119,7 @@ fn asked(agent: &mut Agent, args: &Json) -> Result<Asked, String> {
 /// agent is not shown if it cannot be used. (SAFE-017)
 fn planned(agent: &mut Agent, args: &Json) -> Result<(Plan, Vec<crate::config::Configured>), String> {
     let asked = asked(agent, args)?;
-    let mut models = agent.models().map_err(|why| set_up(agent, why))?;
+    let mut models = agent.routing_models().map_err(|why| set_up(agent, why))?;
     harness::ask_vendors(&mut models);
     let mut plan = agent.plan_asked(&asked, &models)?;
     if !agent.powers().person && !plan.problems.is_empty() {

@@ -244,6 +244,45 @@ fn a_locked_object_is_left_alone_when_proposed_and_when_applied() {
     assert_eq!(warmth(&mut story, &mira), Some(8));
 }
 
+/// An agent's impact on a field of a character no event may move is
+/// turned away, and the reason says she is static; once the author makes
+/// her dynamic, the same impact is taken. One proposed while she was
+/// dynamic is refused when applied after she is made static again, and
+/// waits. (CHECK-007)
+#[test]
+fn an_agents_impact_on_a_static_character_is_refused_as_static() {
+    let folder = Folder::new();
+    let (mut story, mut agent, mira) = story_and_agent(&folder);
+    let impact_on_warmth = [
+        add("event", "The storm"),
+        add("impact", ""),
+        set_new(1, "event", "The storm"),
+        set_new(1, "on", "Mira Castellan"),
+        set_new(1, "field", "warmth"),
+        set_new(1, "to", "+2"),
+    ];
+    let waiting = story.waiting().unwrap();
+    let refused = agent.propose(&impact_on_warmth).unwrap_err();
+    assert!(refused.contains("Mira Castellan is a static character"), "{refused}");
+    assert_eq!(story.waiting().unwrap(), waiting, "nothing waits after a refusal");
+
+    let over_time = field(&mut story, "character", "over_time");
+    story.set_text(&mira, &over_time, Side::Both, "dynamic").unwrap();
+    let proposed = agent.propose(&impact_on_warmth).unwrap().id;
+
+    story.set_text(&mira, &over_time, Side::Both, "static").unwrap();
+    let applied = story.apply_proposals(std::slice::from_ref(&proposed)).unwrap();
+    assert!(applied.applied.is_empty());
+    assert!(
+        applied.refused[0].1.contains("Mira Castellan is a static character"),
+        "{:?}",
+        applied.refused
+    );
+    assert_eq!(story.proposals().unwrap()[0].standing, Standing::Waiting);
+    let impacts = story.world().unwrap().objects_of_key("impact").len();
+    assert_eq!(impacts, 0, "no impact was made");
+}
+
 fn field(story: &mut Story, kind: &str, key: &str) -> Id {
     let world = story.world().unwrap();
     let kind = world.kind_by_key(kind).unwrap();

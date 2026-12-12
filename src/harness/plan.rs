@@ -501,6 +501,68 @@ pub fn routed_all(story: &mut Story, models: &[Configured]) -> Result<Vec<(usize
     Ok(routed)
 }
 
+/// Each scene of `world` that must go to one of the author's models, by
+/// the scene and events it tells, with the model: what `routed_all` finds,
+/// worked out from the world alone, so the world before a change can be
+/// held against the world after it. (SAFE-007, 13.12)
+pub fn routed_in(world: &World, models: &[Configured]) -> Vec<(Vec<Id>, String)> {
+    let book = Book::new(world);
+    let mut routed = Vec::new();
+    for (at, slot) in book.scenes().iter().enumerate() {
+        let named = slot.scene.as_ref().and_then(|scene| world.text(scene, "model"));
+        let model = match named.map(str::trim).filter(|named| !named.is_empty()) {
+            Some(named) => named.to_string(),
+            None => match models.iter().find_map(|configured| {
+                let (key, band) = configured.above.as_ref()?;
+                book.content_limit(at, key)
+                    .is_some_and(|limit| limit.level > *band)
+                    .then_some(configured.model.name.clone())
+            }) {
+                Some(model) => model,
+                None => continue,
+            },
+        };
+        let mut ids: Vec<Id> = slot.scene.iter().cloned().collect();
+        ids.extend(slot.events.iter().cloned());
+        routed.push((ids, model));
+    }
+    routed
+}
+
+/// Why a change from `before` to `after` takes a scene away from the
+/// author's model it went to, if it does: each scene or event routed
+/// before must still be, to the same model. Routing more is allowed.
+pub fn unrouted_by(before: &World, after: &World, models: &[Configured]) -> Option<String> {
+    let now = routed_in(after, models);
+    routed_in(before, models).into_iter().find_map(|(ids, model)| {
+        ids.iter()
+            .find(|id| after.object(id).is_none() || !now.iter().any(|(still, to)| *to == model && still.contains(id)))
+            .map(|_| {
+                format!("that would take a scene away from the author's model {model}, which only the author can do")
+            })
+    })
+}
+
+/// Whether any scene of the book has a content level set, by itself or
+/// through what it tells: the sign that a profile may be set up to take
+/// such scenes, though providers.ini cannot be found to say so.
+pub fn any_content_level(story: &mut Story) -> Result<bool, String> {
+    let world = story.world()?;
+    let keys: Vec<String> = world
+        .kinds()
+        .iter()
+        .flat_map(|kind| world.fields(&kind.id))
+        .filter(|field| !field.ceiling)
+        .filter_map(|field| field.content.clone())
+        .collect();
+    let book = Book::new(&world);
+    let scenes = story.scene_lines()?.len();
+    Ok((0..scenes).any(|at| {
+        keys.iter()
+            .any(|key| book.content_limit(at, key).is_some_and(|limit| limit.level > 0))
+    }))
+}
+
 /// Plan a run over `scope`, drafting with the model named `model`, or the
 /// one `providers.ini` gives for drafting.
 pub fn plan(story: &mut Story, scope: Scope, models: &[Configured], model: Option<&str>) -> Result<Plan, String> {

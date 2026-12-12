@@ -375,7 +375,7 @@ pub fn run(agent: &mut Agent, name: &str, args: &Json) -> Option<Result<Answer, 
     // Which scenes go only to the author's models, worked out once for
     // the call: everything it answers keeps them from the agent. (13.12)
     if !agent.powers().person {
-        let models = agent.models().map_err(|_| tasks::SET_UP.to_string());
+        let models = agent.routing_models().map_err(|_| tasks::SET_UP.to_string());
         if let Err(error) = agent.route(models.as_deref().map_err(String::clone)) {
             return Some(Err(error));
         }

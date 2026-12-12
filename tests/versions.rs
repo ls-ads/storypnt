@@ -4,6 +4,8 @@
 
 mod common;
 
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use common::Folder;
 use storypnt::model::{Id, Side};
 use storypnt::tools::{AUTHOR, Story, count_words};
@@ -87,6 +89,58 @@ fn going_back_to_a_state_is_one_change_that_undo_takes_back() {
     assert_eq!(want_of(&mut story, &mira), "to find her brother");
     assert!(story.world().unwrap().contains(&stair));
     assert!(story.go_to_state(7).is_err());
+}
+
+/// Going back to an older state leaves the newer versions in the list, and
+/// any of them can be gone to in turn with its values whole. (WORLD-010)
+#[test]
+fn going_back_to_an_older_state_keeps_the_newer_ones_to_return_to() {
+    let folder = Folder::new();
+    let (mut story, mira, want) = story_with_mira(&folder);
+    story.set_text(&mira, &want, Side::Both, "to go home").unwrap();
+    assert_eq!(story.make_state_version("first").unwrap(), Some(1));
+    story.set_text(&mira, &want, Side::Both, "to find her brother").unwrap();
+    let place = story.world().unwrap().kind_by_key("place").unwrap().id.clone();
+    let stair = story.add_object(&place, "The Salt Stair").unwrap();
+    assert_eq!(story.make_state_version("second").unwrap(), Some(2));
+
+    story.go_to_state(1).unwrap();
+    assert_eq!(want_of(&mut story, &mira), "to go home");
+    let numbers: Vec<i64> = story.state_versions().unwrap().iter().map(|v| v.number).collect();
+    assert_eq!(numbers, [1, 2]);
+
+    story.go_to_state(2).unwrap();
+    assert_eq!(want_of(&mut story, &mira), "to find her brother");
+    assert!(story.world().unwrap().contains(&stair));
+}
+
+/// A version of a scene's prose carries the time it was kept, and the list
+/// of the scene's versions gives the same time. (TEXT-003)
+#[test]
+fn a_prose_version_records_when_it_was_kept() {
+    let seconds = || {
+        let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        since.as_secs() as i64
+    };
+    let folder = Folder::new();
+    let (mut story, _, _) = story_with_mira(&folder);
+    let event = story.add_event_near(None, true, "Mira finds the letter").unwrap();
+
+    let before = seconds();
+    let kept = story
+        .save_prose(&event, "The letter was in the drawer.", AUTHOR, "")
+        .unwrap()
+        .unwrap();
+    let after = seconds();
+    assert!(
+        before <= kept.made && kept.made <= after,
+        "{before} {} {after}",
+        kept.made
+    );
+
+    let listed = story.scene_versions(&kept.scene).unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].made, kept.made);
 }
 
 #[test]

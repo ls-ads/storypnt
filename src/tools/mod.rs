@@ -75,7 +75,14 @@ pub struct Story {
     /// what it holds is kept like any other, so that nothing made tells
     /// them what it held. (SAFE-013)
     blind: bool,
+    /// Set for an agent: why a change, the world before and after it, may
+    /// not stand. Asked inside the change's transaction, so a change it
+    /// refuses is never saved. (SAFE-007)
+    guard: Option<Guard>,
 }
+
+/// Why a change from the first world to the second may not stand, if so.
+pub type Guard = Arc<dyn Fn(&World, &World) -> Option<String> + Send + Sync>;
 
 /// Who made a change, when the author made it. Never a person's or a
 /// machine's name: the file must carry nothing that says whose computer it
@@ -149,7 +156,13 @@ impl Story {
             message: None,
             decider: None,
             blind: false,
+            guard: None,
         }
+    }
+
+    /// Hold every change made here from now on to `guard`.
+    pub fn guard_changes(&mut self, guard: Guard) {
+        self.guard = Some(guard);
     }
 
     /// Record changes made from here on as made by `who` (an agent's name).
@@ -302,8 +315,10 @@ impl Story {
         // applied it, whoever asked for it. (SAFE-002)
         let decided = self.decider.clone().unwrap_or_else(|| self.who.clone());
         let blind = self.blind;
+        let guard = self.guard.clone();
         let (value, committed, read) = self.store.transaction(|store| {
             let (world, read) = world_under_lock(store, cached)?;
+            let before = world.clone();
             let mut recorder = Recorder::blind(store, blind);
             let (mut value, label) = work(&mut recorder, world)?;
             let label = match &message {
@@ -312,6 +327,12 @@ impl Story {
             };
             let committed = recorder.commit((who, &decided), &label)?;
             then(store, committed.as_ref().map(|committed| committed.seq), &mut value)?;
+            if let Some(guard) = &guard
+                && committed.is_some()
+                && let Some(why) = guard(&before, &read_world(store)?)
+            {
+                return Err(why);
+            }
             Ok((value, committed, read))
         })?;
         if let Some(read) = read {

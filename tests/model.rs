@@ -9,7 +9,7 @@ use common::Folder;
 use storypnt::content;
 use storypnt::model::{Id, Shape, Side, Value};
 use storypnt::plot;
-use storypnt::tools::{DefinitionTarget, Story};
+use storypnt::tools::{DefinitionTarget, Order, Story};
 
 struct Book {
     story: Story,
@@ -279,6 +279,96 @@ fn a_static_relationship_takes_no_change_from_an_event() {
         .set_value(&impact, &on, Side::Both, Some(Value::Text(trust.0.clone())))
         .unwrap_err();
     assert!(error.contains("static"), "{error}");
+}
+
+/// Moving the event that carries an impact takes the change with it: put
+/// before another event, the change is already there at that one; put
+/// back, it is not. (PLOT-011)
+#[test]
+fn moving_an_event_moves_the_change_it_makes() {
+    let mut book = Book::new();
+    let mira = book.add("character", "Mira Castellan");
+    book.set(&mira, "over_time", "dynamic");
+    book.set(&mira, "warmth", "5");
+    let stair = book.story.add_event_near(None, true, "The stair gives way").unwrap();
+    let lie = book.story.add_event_near(None, true, "Oswin lies").unwrap();
+    book.impact(&lie, &mira, "warmth", "+2");
+    assert_eq!(book.after(&mira, "warmth", Side::Both, &stair), Some(Value::Number(5)));
+
+    assert!(
+        book.story
+            .move_events(std::slice::from_ref(&lie), -1, Order::Telling)
+            .unwrap()
+    );
+    assert_eq!(book.after(&mira, "warmth", Side::Both, &stair), Some(Value::Number(7)));
+
+    assert!(
+        book.story
+            .move_events(std::slice::from_ref(&lie), 1, Order::Telling)
+            .unwrap()
+    );
+    assert_eq!(book.after(&mira, "warmth", Side::Both, &stair), Some(Value::Number(5)));
+}
+
+/// What counts is when an event happens, not where the book tells it: an
+/// event told second but set earlier in the story's world has already
+/// changed a dynamic character by the event told first. (WORLD-011, PLOT-011)
+#[test]
+fn a_change_holds_from_when_its_event_happens_not_from_where_it_is_told() {
+    let mut book = Book::new();
+    let mira = book.add("character", "Mira Castellan");
+    book.set(&mira, "over_time", "dynamic");
+    book.set(&mira, "warmth", "5");
+    let stair = book.story.add_event_near(None, true, "The stair gives way").unwrap();
+    let lie = book.story.add_event_near(None, true, "Oswin lies").unwrap();
+    book.impact(&lie, &mira, "warmth", "+2");
+    assert_eq!(book.after(&mira, "warmth", Side::Both, &stair), Some(Value::Number(5)));
+
+    // Set the lie earlier in story time only, by its time field.
+    book.set(&stair, "time", "20");
+    book.set(&lie, "time", "10");
+    let told = plot::telling(&book.story.world().unwrap());
+    assert_eq!(told, [stair.clone(), lie.clone()]);
+    assert_eq!(book.after(&mira, "warmth", Side::Both, &stair), Some(Value::Number(7)));
+
+    // Set back later, it no longer reaches the stair.
+    book.set(&lie, "time", "30");
+    assert_eq!(book.after(&mira, "warmth", Side::Both, &stair), Some(Value::Number(5)));
+
+    // Moved earlier in the story-time order, as the plot does it, the same.
+    assert!(
+        book.story
+            .move_events(std::slice::from_ref(&lie), -1, Order::Time)
+            .unwrap()
+    );
+    let told = plot::telling(&book.story.world().unwrap());
+    assert_eq!(told, [stair.clone(), lie.clone()]);
+    assert_eq!(book.after(&mira, "warmth", Side::Both, &stair), Some(Value::Number(7)));
+}
+
+/// On a dynamic relationship, one field held static keeps its value in
+/// both directions while an event still moves its other fields. (WORLD-014)
+#[test]
+fn a_field_held_static_on_a_relationship_stays_while_the_others_move() {
+    let mut book = Book::new();
+    let mira = book.add("character", "Mira Castellan");
+    let oswin = book.add("character", "Oswin Hale");
+    let pair = book.story.add_relationship(&mira, &oswin).unwrap();
+    book.set(&pair, "over_time", "dynamic");
+    book.set_side(&pair, "trust", Side::AB, "8");
+    book.set_side(&pair, "trust", Side::BA, "8");
+    book.set(&pair, "tension", "4");
+    let lie = book.story.add_event_near(None, true, "Oswin lies").unwrap();
+    book.impact(&lie, &pair, "trust", "-3");
+    book.impact(&lie, &pair, "tension", "+2");
+    assert_eq!(book.after(&pair, "trust", Side::AB, &lie), Some(Value::Number(5)));
+    assert_eq!(book.after(&pair, "trust", Side::BA, &lie), Some(Value::Number(5)));
+
+    let trust = book.field(&pair, "trust");
+    assert!(book.story.toggle_hold(&pair, &trust).unwrap());
+    assert_eq!(book.after(&pair, "trust", Side::AB, &lie), Some(Value::Number(8)));
+    assert_eq!(book.after(&pair, "trust", Side::BA, &lie), Some(Value::Number(8)));
+    assert_eq!(book.after(&pair, "tension", Side::Both, &lie), Some(Value::Number(6)));
 }
 
 #[test]

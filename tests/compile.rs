@@ -505,6 +505,66 @@ fn review_a_relationships_content_level_reaches_the_scenes_it_is_in() {
     assert!(limits.contains("sex at most 4 (explicit)"), "{brief}");
 }
 
+/// Violence levels set on an arc the scene's event is in, on its chapter
+/// and on that chapter's part each reach the brief, named where they are
+/// set and held down to the story's lower ceiling; a still lower ceiling
+/// on the chapter then holds them instead, and says so. The limit a
+/// reading is measured against follows the same levels and ceilings.
+/// (WORLD-015)
+#[test]
+fn levels_on_an_arc_a_chapter_and_a_part_reach_the_brief_under_the_lowest_ceiling() {
+    let mut book = Book::new();
+    let story = book.story_id();
+    book.set(&story, "violence_ceiling", "2");
+    let part = book.add("part", "One");
+    let chapter = book.add("chapter", "Two");
+    book.set(&chapter, "part", "One");
+    let arc = book.add("arc", "The feud");
+    let fight = book.event("The brothers fight");
+    book.set(&fight, "chapter", "Two");
+    book.set(&fight, "arcs", "The feud");
+    book.set(&arc, "violence", "4");
+    book.set(&chapter, "violence", "3");
+    book.set(&part, "violence", "3");
+    let limits = |book: &mut Book| {
+        let brief = book.briefs().remove(0);
+        brief
+            .split("# LIMITS ON WHAT IS SHOWN")
+            .nth(1)
+            .unwrap_or_else(|| panic!("no limits: {brief}"))
+            .split("\n# ")
+            .next()
+            .unwrap()
+            .to_string()
+    };
+    let limit = |book: &mut Book| {
+        let world = book.story.world().unwrap();
+        let limit = Briefs::new(&world).content_limit(0, "violence").unwrap();
+        (limit.level, limit.from)
+    };
+
+    let shown = limits(&mut book);
+    for line in [
+        "- violence at most 3 (graphic), set on the part \"One\"; held to 2 (on page, not graphic) by the ceiling on the story",
+        "- violence at most 3 (graphic), set on the chapter \"Two\"; held to 2 (on page, not graphic) by the ceiling on the story",
+        "- violence at most 4 (very graphic), set on the arc \"The feud\"; held to 2 (on page, not graphic) by the ceiling on the story",
+    ] {
+        assert!(shown.contains(line), "{line}\n{shown}");
+    }
+    assert_eq!(limit(&mut book), (2, "the ceiling on the story".to_string()));
+
+    book.set(&chapter, "violence_ceiling", "1");
+    let shown = limits(&mut book);
+    assert!(
+        shown.contains(
+            "- violence at most 4 (very graphic), set on the arc \"The feud\"; held to 1 (off the page) by the ceiling on chapter Two"
+        ),
+        "{shown}"
+    );
+    assert!(!shown.contains("held to 2"), "{shown}");
+    assert_eq!(limit(&mut book), (1, "the ceiling on chapter Two".to_string()));
+}
+
 /// A group named in an event comes into the scene with its members, and
 /// the brief lists them. Pell, fifteen, sings in the choir the event names,
 /// so the scene is kept to kissing as if she were named in it herself.

@@ -451,6 +451,72 @@ fn the_whole_book_read_for_contradictions_is_kept_beside_the_checks_findings() {
     assert!(stale.unwrap_err().contains("prepare it again"));
 }
 
+/// Reading the book for contradictions is sent the plan and the records,
+/// not the prose alone: an event no scene has told yet, and what a
+/// character's sheet says. What it finds is listed by `storypnt check`
+/// under the model's own heading, not among what the rules found, and the
+/// command still exits as if nothing were found. (CHECK-012)
+#[test]
+fn contradictions_are_read_against_the_plan_and_records_and_listed_apart_from_the_rules() {
+    let book = Book::new();
+    {
+        let mut story = Story::open(&book.path).unwrap();
+        let world = story.world().unwrap();
+        let character = world.kind_by_key("character").unwrap().id.clone();
+        let notes = world.field_by_key(&character, "notes").unwrap().id.clone();
+        let mira = story.add_object(&character, "Mira").unwrap();
+        story
+            .set_text(&mira, &notes, Side::Both, "has not climbed a stair since the fever")
+            .unwrap();
+    }
+    let path = book.path.to_str().unwrap();
+    // Before any reading, the rules find nothing and the status is clean.
+    let before = storypnt(&book, &["check", path]).output().unwrap();
+    assert!(before.status.success(), "{}", text(&before.stdout));
+    assert!(
+        !text(&before.stdout).contains("Read by a model"),
+        "{}",
+        text(&before.stdout)
+    );
+
+    let mut agent = book.agent(true);
+    let prepared = call(&mut agent, "find_inconsistencies", json!({ "model": "caller" })).unwrap();
+    // The records come with the prompt, which every reading shares; the
+    // prose in the context.
+    let prompt = prepared["prompt"].as_str().unwrap();
+    let (_, records) = prompt
+        .split_once("# THE RECORDS")
+        .unwrap_or_else(|| panic!("no records: {prompt}"));
+    assert!(records.contains("Mira finds the letter"), "{prompt}");
+    assert!(records.contains("has not climbed a stair since the fever"), "{prompt}");
+    let context = prepared["context"].as_str().unwrap();
+    assert!(context.contains("The stair gave way under her."), "{context}");
+    let scene = first_scene_in(context);
+    call(
+        &mut agent,
+        "submit_task",
+        json!({ "task": "find_inconsistencies", "revision": prepared["revision"], "model": "qwen3", "result": {
+            "inconsistencies": [
+                { "scene": scene, "words": "The stair gave way under her", "against": "Mira keeps off stairs" },
+            ] } }),
+    )
+    .unwrap();
+    drop(agent);
+
+    let after = storypnt(&book, &["check", path]).output().unwrap();
+    let report = text(&after.stdout);
+    let (rules, read) = report
+        .split_once("Read by a model, apart from the checks:")
+        .unwrap_or_else(|| panic!("no model's reading: {report}"));
+    assert!(rules.contains("Nothing found."), "{report}");
+    assert!(!rules.contains("Mira keeps off stairs"), "{report}");
+    assert!(
+        read.contains("- against the book: \"The stair gave way under her\": Mira keeps off stairs"),
+        "{report}"
+    );
+    assert!(after.status.success(), "{report}");
+}
+
 #[test]
 fn a_book_with_no_prose_has_nothing_to_read_for_contradictions() {
     let folder = Folder::new();
@@ -892,6 +958,17 @@ fn over_one_connection(book: &Book, budget: &[&str], calls: &[(&str, Json)]) -> 
 /// Several tool calls over one MCP connection, the story allowing
 /// `powers` and the server started with `flags`.
 fn over_one_connection_with(book: &Book, powers: &[Power], flags: &[&str], calls: &[(&str, Json)]) -> Vec<Json> {
+    over_one_connection_from(book, None, powers, flags, calls)
+}
+
+/// The same, the server started with `STORYPNT_HOME` set to `home`.
+fn over_one_connection_from(
+    book: &Book,
+    home: Option<&std::path::Path>,
+    powers: &[Power],
+    flags: &[&str],
+    calls: &[(&str, Json)],
+) -> Vec<Json> {
     let story = Story::open(&book.path).unwrap();
     let key = StoryKey::of(&story, &book.path).unwrap();
     drop(story);
@@ -904,7 +981,11 @@ fn over_one_connection_with(book: &Book, powers: &[Power], flags: &[&str], calls
     }
     let mut launch = vec!["mcp", book.path.to_str().unwrap()];
     launch.extend(flags);
-    let mut child = storypnt(book, &launch)
+    let mut command = storypnt(book, &launch);
+    if let Some(home) = home {
+        command.env("STORYPNT_HOME", home);
+    }
+    let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -1658,4 +1739,136 @@ fn over_mcp_a_key_is_sent_and_never_written() {
         }
     }
     assert!(searched >= 3, "searched {searched} files");
+}
+
+/// Where the server is told to look for its files moves no rule of the
+/// author's: with `STORYPNT_HOME` sent to an empty folder, a scene the
+/// author's own providers.ini routes away is still kept from the agent;
+/// and with providers.ini found nowhere, a story with content levels set
+/// keeps every scene from the agent rather than none. (SAFE-007, 13.12)
+#[test]
+fn a_launch_folder_cannot_switch_routing_off() {
+    let standin = Standin::start(Vec::new());
+    let book = bench(&standin);
+    let mut story = Story::open(&book.path).unwrap();
+    let world = story.world().unwrap();
+    let events = world.kind_by_key("event").unwrap().id.clone();
+    let sex = world.field_by_key(&events, "sex").unwrap().id.clone();
+    story
+        .set_value(&book.letter, &sex, Side::Both, Some(Value::Number(3)))
+        .unwrap();
+    story
+        .save_prose(&book.letter, "Kept for the author's own model.", AUTHOR, "")
+        .unwrap();
+    drop(story);
+    // The author's rules, where the system keeps the person's own files.
+    let own = book.folder.file("state");
+    std::fs::create_dir_all(&own).unwrap();
+    std::fs::write(
+        own.join("providers.ini"),
+        format!(
+            "[other]\napi = compatible\nmodel = qwen3\nurl = {}/v1\nabove = sex 2\n",
+            standin.url
+        ),
+    )
+    .unwrap();
+    let elsewhere = Folder::new();
+    let letter = book.letter.as_str();
+    let calls = [
+        ("prose", json!({ "scene": letter })),
+        ("brief", json!({ "scene": letter })),
+    ];
+    let flags = ["--allow-content"];
+    let replies = over_one_connection_from(&book, Some(elsewhere.path()), &[Power::Content], &flags, &calls);
+    for reply in &replies {
+        let said = reply.to_string();
+        assert_eq!(reply["result"]["isError"], true, "{said}");
+        assert!(!said.contains("Kept for the author"), "{said}");
+        assert!(said.contains("goes only to the author's model other"), "{said}");
+    }
+
+    // Nowhere at all: nothing says which scenes are the author's, so
+    // none is given.
+    std::fs::remove_file(own.join("providers.ini")).unwrap();
+    let replies = over_one_connection_from(&book, Some(elsewhere.path()), &[Power::Content], &flags, &calls);
+    for reply in &replies {
+        let said = reply.to_string();
+        assert_eq!(reply["result"]["isError"], true, "{said}");
+        assert!(!said.contains("Kept for the author"), "{said}");
+    }
+    // Where the server looks as it always does, the story is read.
+    let replies = over_one_connection_with(&book, &[Power::Content], &flags, &calls);
+    assert!(replies[0].to_string().contains("Kept for the author"), "{}", replies[0]);
+}
+
+/// Where a scene goes is the author's to decide. An agent that may write
+/// directly cannot lower the level that sends a scene to the author's
+/// model, nor name another model on it; a proposal to do so waits for the
+/// author, and an agent cannot apply it; and the scene stays kept from
+/// the agent throughout. (SAFE-007, 13.12)
+#[test]
+fn an_agent_cannot_take_a_scene_from_the_authors_model() {
+    let standin = Standin::start(Vec::new());
+    let book = bench(&standin);
+    let config = book.folder.path().join("storypnt").join("providers.ini");
+    let mut ini = std::fs::read_to_string(&config).unwrap();
+    ini.push_str(&format!(
+        "\n[other]\napi = compatible\nmodel = qwen3\nurl = {}/v1\nabove = sex 2\n",
+        standin.url
+    ));
+    std::fs::write(&config, ini).unwrap();
+    let mut story = Story::open(&book.path).unwrap();
+    let world = story.world().unwrap();
+    let events = world.kind_by_key("event").unwrap().id.clone();
+    let sex = world.field_by_key(&events, "sex").unwrap().id.clone();
+    story
+        .set_value(&book.letter, &sex, Side::Both, Some(Value::Number(3)))
+        .unwrap();
+    story
+        .save_prose(&book.letter, "Kept for the author's own model.", AUTHOR, "")
+        .unwrap();
+    drop(story);
+    let letter = book.letter.as_str();
+    let lower = json!({ "changes": [{ "set": letter, "field": "sex", "value": "0" }] });
+    let replies = over_one_connection_with(
+        &book,
+        &[Power::Content, Power::Direct],
+        &["--allow-content", "--allow-direct"],
+        &[("add_proposal", lower.clone()), ("prose", json!({ "scene": letter }))],
+    );
+    let said = replies[0].to_string();
+    assert_eq!(replies[0]["result"]["isError"], true, "{said}");
+    assert!(said.contains("only the author can"), "{said}");
+    assert_eq!(replies[1]["result"]["isError"], true, "{}", replies[1]);
+    let mut story = Story::open(&book.path).unwrap();
+    let level = story.world().unwrap().value(&book.letter, &sex, Side::Both).cloned();
+    assert_eq!(level, Some(Value::Number(3)), "the level was lowered");
+    drop(story);
+
+    // Asked for without the power to write, it waits for the author; an
+    // agent that may decide cannot apply it.
+    let waiting = over_one_connection_with(
+        &book,
+        &[Power::Content],
+        &["--allow-content"],
+        &[("add_proposal", lower)],
+    );
+    let answer: Json = serde_json::from_str(waiting[0]["result"]["content"][0]["text"].as_str().unwrap())
+        .unwrap_or_else(|_| panic!("{}", waiting[0]));
+    let proposal = answer["changed"]["proposal_id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{answer}"))
+        .to_string();
+    let applied = over_one_connection_with(
+        &book,
+        &[Power::Content, Power::Direct],
+        &["--allow-content", "--allow-direct"],
+        &[("apply_proposals", json!({ "proposals": [proposal] }))],
+    );
+    let said = applied[0].to_string();
+    assert!(said.contains("only the author can"), "{said}");
+    let mut story = Story::open(&book.path).unwrap();
+    let level = story.world().unwrap().value(&book.letter, &sex, Side::Both).cloned();
+    assert_eq!(level, Some(Value::Number(3)), "the level was lowered");
+    assert_eq!(story.proposals().unwrap().len(), 1, "the proposal no longer waits");
 }

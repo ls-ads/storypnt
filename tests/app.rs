@@ -409,6 +409,39 @@ fn a_new_story_opens_on_its_own_sheet_and_lists_every_kind() {
     );
 }
 
+/// The list on the left has a heading for each kind the story knows, the
+/// built-in ones and one the author made, folded or not. The kinds are
+/// read from the story itself, so a kind left out of the list fails here.
+/// (WORLD-005)
+#[test]
+fn the_world_list_has_a_heading_for_every_kind_the_story_holds() {
+    let mut plurals = Vec::new();
+    let folder = Folder::new();
+    let path = folder.file("tides.storypnt");
+    let mut story = Story::create(&path).unwrap();
+    story.add_kind("vessel").unwrap();
+    for kind in story.world().unwrap().kinds() {
+        plurals.push(kind.plural.clone());
+    }
+    assert!(plurals.len() > 20, "{plurals:?}");
+    // Tall enough that every heading is on screen at once.
+    let mut session = Session::start(story, "tides", path, (80, 60), folder);
+    let list: Vec<String> = session
+        .panes()
+        .iter()
+        .map(|line| line.chars().take(26).collect())
+        .collect();
+    for plural in &plurals {
+        let open = format!("▾ {plural} ");
+        let shut = format!("▸ {plural} ");
+        assert!(
+            list.iter().any(|line| line.contains(&open) || line.contains(&shut)),
+            "no heading for {plural}:\n{}",
+            list.join("\n")
+        );
+    }
+}
+
 // ---- the first session, start to finish ----
 
 #[test]
@@ -1992,6 +2025,132 @@ fn the_plot_shows_arcs_world_events_techniques_causes_time_and_dials() {
     assert_eq!(dials.len(), 1, "{:?}", session.panes());
 }
 
+/// A technique is tuned on its own sheet like any object: its end moved
+/// to an earlier event takes its label off the events past the new end in
+/// the plot, a dial turned there is kept, and undo puts both back.
+/// (KNOW-004)
+#[test]
+fn a_technique_tuned_on_its_sheet_changes_the_events_the_plot_shows_it_on() {
+    let mut session = Session::made(|story| {
+        let mut events = Vec::new();
+        let mut last = None;
+        for summary in ["The stair gives way", "Mira finds the key", "The storm breaks"] {
+            let event = story.add_event_near(last.as_ref(), true, summary).unwrap();
+            events.push(event.clone());
+            last = Some(event);
+        }
+        let technique_kind = kind(story, "technique");
+        let irony = story.add_object(&technique_kind, "The letter's secret").unwrap();
+        let sort = field(story, "technique", "sort");
+        story.set_text(&irony, &sort, Side::Both, "dramatic irony").unwrap();
+        for (key, event) in [("starts", &events[0]), ("ends", &events[2])] {
+            let field = field(story, "technique", key);
+            story
+                .set_value(&irony, &field, Side::Both, Some(Value::Text(event.0.clone())))
+                .unwrap();
+        }
+    });
+    session.keys("2gt");
+    assert!(session.line("The storm breaks").contains("irony"));
+    assert!(session.line("Mira finds the key").contains("irony"));
+
+    // On its sheet: the end moved back one event, and the intensity up 3.
+    session.keys("1gt/letter's\n\t/ends\ne");
+    assert!(session.shows("┌ ends"));
+    session.keys("k\n");
+    assert!(session.line("ends ").contains("Mira finds the key"));
+    session.keys("/intensity\n3l");
+    assert!(session.line("intensity").contains("3  light"));
+
+    session.keys("2gt");
+    assert!(!session.line("The storm breaks").contains("irony"));
+    assert!(session.line("Mira finds the key").contains("irony"));
+
+    // Undo takes back the dial, then the end.
+    session.keys("u");
+    session.keys("1gt");
+    assert!(session.line("intensity").contains("—"));
+    session.keys("u");
+    assert!(session.line("ends ").contains("The storm breaks"));
+    session.keys("2gt");
+    assert!(session.line("The storm breaks").contains("irony"));
+}
+
+/// From the plot, an event is given an impact on a relationship, a group
+/// and a place, each with an amount above or below nothing and a few words
+/// on what changes, and the impacts pane lists all three as set. (PLOT-004)
+#[test]
+fn the_plot_makes_impacts_on_relationships_groups_and_places_too() {
+    let mut session = Session::made(|story| {
+        let character = kind(story, "character");
+        let mira = story.add_object(&character, "Mira Castellan").unwrap();
+        let oswin = story.add_object(&character, "Oswin Hale").unwrap();
+        story
+            .add_joined("relationship", &[("a", &mira), ("b", &oswin)])
+            .unwrap();
+        let group = kind(story, "group");
+        story.add_object(&group, "The Bellringers").unwrap();
+        let place = kind(story, "place");
+        story.add_object(&place, "The Salt Stair").unwrap();
+        story.add_event_near(None, true, "The storm breaks").unwrap();
+    });
+    session.keys("2gtgg");
+    assert!(session.shows("impacts  none yet"));
+    // The picker lists characters, then relationships, groups and places:
+    // Mira, Oswin, the two of them, the Bellringers, the Salt Stair.
+    for (down, amount, words) in [
+        ("jj", "2h", "they stop speaking"),
+        ("jjj", "3l", "the bell is theirs again"),
+        ("jjjj", "4h", "the steps crumble"),
+    ] {
+        session.keys("ia");
+        assert!(session.shows("┌ an impact on"));
+        session.keys(down);
+        session.keys("\n");
+        session.keys(amount);
+        session.keys("e");
+        session.keys(words);
+        session.keys("\n\x1b");
+    }
+    assert!(session.shows("Mira Castellan ⇄ Oswin Hale  −2  they stop speaking"));
+    assert!(session.shows("The Bellringers  +3  the bell is theirs again"));
+    assert!(session.shows("The Salt Stair  −4  the steps crumble"));
+}
+
+/// An event of the world, not of the cast, takes an impact from the plot
+/// as any other does: the impacts pane lists it, and the fortune line of
+/// the one it touches rises from that event on. (PLOT-007)
+#[test]
+fn a_world_event_carries_an_impact_that_moves_a_fortune_line() {
+    let mut session = Session::made(|story| {
+        let character = kind(story, "character");
+        let mira = story.add_object(&character, "Mira Castellan").unwrap();
+        let amount = field(story, "impact", "amount");
+        let scope = field(story, "event", "scope");
+        let stair = story.add_event_near(None, true, "The stair gives way").unwrap();
+        let storm = story.add_event_near(Some(&stair), true, "The storm breaks").unwrap();
+        story.add_event_near(Some(&storm), true, "Mira finds the key").unwrap();
+        story.set_text(&storm, &scope, Side::Both, "world").unwrap();
+        let fall = story
+            .add_joined("impact", &[("event", &stair), ("target", &mira)])
+            .unwrap();
+        story.set_text(&fall, &amount, Side::Both, "-2").unwrap();
+    });
+    session.keys("2gtgg");
+    // Mira stands at −2 throughout, so her line is level.
+    let before = session.line("fortune");
+    assert!(!before.contains("Mira ▁██"), "{before}");
+
+    session.keys("j");
+    assert!(session.line("The storm breaks").contains("world"));
+    session.keys("ia\n4l");
+    session.keys("eswept off the quay\n\x1b");
+    assert!(session.shows("Mira Castellan  +4  swept off the quay"));
+    // −2, then +2 from the storm on.
+    let after = session.line("fortune");
+    assert!(after.contains("Mira ▁██"), "{after}");
+}
+
 #[test]
 fn chapters_fold_in_the_plot_and_move_as_a_whole() {
     let mut session = Session::made(|story| {
@@ -3147,6 +3306,66 @@ fn at_sign_shows_values_as_they_stand_after_an_event() {
     assert!(session.line("warmth").contains("░░░░░░░░░░   —"));
 }
 
+/// `@` works on an item and on a relationship as on a character: after
+/// the event that hands over the key, the key is held, and after the
+/// event that moves trust, trust has moved; each line names its event, and
+/// before those events neither value is set. (WORLD-009)
+#[test]
+fn at_sign_shows_who_holds_an_item_and_a_relationships_trust_after_an_event() {
+    let mut session = Session::made(|story| {
+        let (character, item) = (kind(story, "character"), kind(story, "item"));
+        let (moved, change) = (field(story, "impact", "field"), field(story, "impact", "change"));
+        let (holder, trust, over_time) = (
+            field(story, "item", "holder"),
+            field(story, "relationship", "trust"),
+            field(story, "relationship", "over_time"),
+        );
+        let mira = story.add_object(&character, "Mira Castellan").unwrap();
+        let oswin = story.add_object(&character, "Oswin Hale").unwrap();
+        let key = story.add_object(&item, "The brass key").unwrap();
+        let pair = story
+            .add_joined("relationship", &[("a", &mira), ("b", &oswin)])
+            .unwrap();
+        story.set_text(&pair, &over_time, Side::Both, "dynamic").unwrap();
+        let stair = story.add_event_near(None, true, "The stair gives way").unwrap();
+        let found = story.add_event_near(Some(&stair), true, "Mira finds the key").unwrap();
+        let storm = story.add_event_near(Some(&found), true, "The storm breaks").unwrap();
+        for (event, target, field, to) in [(&found, &key, &holder, "Mira Castellan"), (&storm, &pair, &trust, "+3")] {
+            let impact = story
+                .add_joined("impact", &[("event", event), ("target", target)])
+                .unwrap();
+            story
+                .set_value(&impact, &moved, Side::Both, Some(Value::Text(field.0.clone())))
+                .unwrap();
+            story.set_text(&impact, &change, Side::Both, to).unwrap();
+        }
+    });
+    // The key: no one holds it at first, nor after the first event.
+    session.keys("/brass\n");
+    assert!(session.line("held by").contains("—"));
+    session.keys("@j\n");
+    assert!(session.shows("The brass key · after The stair gives way"));
+    assert!(session.line("held by").contains("—"));
+    // @@ goes back to the opening, so the next pick counts from the top.
+    session.keys("@@@jj\n");
+    assert!(session.shows("The brass key · after Mira finds the key"));
+    let held = session.line("held by");
+    assert!(held.contains("Mira Castellan  ← Mira finds the key"), "{held}");
+
+    // The relationship: trust each way, unset at first, 3 after the storm.
+    session.keys("@@gg/⇄\n");
+    assert!(session.line("trust").contains("Mira → Oswin  ░░░░░░░░░░   —"));
+    assert!(session.lines_with("3  wary").is_empty());
+    session.keys("@jjj\n");
+    assert!(session.shows("Mira Castellan ⇄ Oswin Hale · after"));
+    let after = session.lines_with("███░░░░░░░   3  wary  ←");
+    assert_eq!(after.len(), 2, "{}", session.screen().join("\n"));
+    // The line is cut at 80 columns; the bottom line names the event.
+    session.keys("\t/trust\n");
+    let said = session.status();
+    assert!(said.contains("last changed by The storm breaks"), "{said}");
+}
+
 // ---- search, copying and the : line (NAV-003, NAV-006) ----
 
 #[test]
@@ -3421,6 +3640,63 @@ fn knows_shows_where_a_character_and_the_reader_know_different_things() {
     assert!(session.shows("Mira Castellan knows, the reader does not: The stair is rotten"));
 }
 
+/// `:knows` works from a scene too, in Draft and on the scene's sheet in
+/// World, and speaks of the event the scene tells. Only those in that
+/// event are listed: Oswin knows something, but he is not there. (KNOW-002)
+#[test]
+fn knows_from_a_scene_lists_only_those_in_the_event_it_tells() {
+    let mut session = Session::made(|story| {
+        let character = kind(story, "character");
+        let fact = kind(story, "fact");
+        let scene = kind(story, "scene");
+        let (who, tells, reader) = (
+            field(story, "event", "who"),
+            field(story, "scene", "tells"),
+            field(story, "knowledge", "reader"),
+        );
+        let mira = story.add_object(&character, "Mira Castellan").unwrap();
+        let oswin = story.add_object(&character, "Oswin Hale").unwrap();
+        let event = story.add_event_near(None, true, "The stair gives way").unwrap();
+        story.set_text(&event, &who, Side::Both, "Mira Castellan").unwrap();
+        let night = story.add_object(&scene, "Night on the stair").unwrap();
+        story
+            .set_text(&night, &tells, Side::Both, "The stair gives way")
+            .unwrap();
+        let rotten = story.add_object(&fact, "The stair is rotten").unwrap();
+        let ledger = story.add_object(&fact, "The ledger is burnt").unwrap();
+        let forged = story.add_object(&fact, "The seal is false").unwrap();
+        story
+            .add_joined("knowledge", &[("fact", &rotten), ("holder", &mira)])
+            .unwrap();
+        story
+            .add_joined("knowledge", &[("fact", &ledger), ("holder", &oswin)])
+            .unwrap();
+        let told = story.add_joined("knowledge", &[("fact", &forged)]).unwrap();
+        story.set_text(&told, &reader, Side::Both, "yes").unwrap();
+    });
+    let check = |session: &mut Session| {
+        let said = session.boxed("who knows what at The stair gives way").join("\n");
+        for line in [
+            "Mira Castellan knows: The stair is rotten",
+            "the reader knows, Mira Castellan does not: The seal is false",
+            "Mira Castellan knows, the reader does not: The stair is rotten",
+        ] {
+            assert!(said.contains(line), "{said}");
+        }
+        assert!(!said.contains("Oswin") && !said.contains("ledger"), "{said}");
+    };
+    // In Draft, on the scene.
+    session.keys("3gt/Night\n");
+    assert!(session.shows("┌ 1 Night on the stair"));
+    session.keys(":knows\n");
+    check(&mut session);
+    // In World, on the scene's sheet.
+    session.keys("\x1b1gt/Night on\n");
+    assert!(session.shows("Night on the stair · scene"));
+    session.keys(":knows\n");
+    check(&mut session);
+}
+
 // ---- another program at work on the same file (FILE-005) ----
 
 #[test]
@@ -3567,6 +3843,44 @@ fn content_notes_list_each_topic_with_the_most_it_is_shown_and_go_to_its_chapter
     session.keys("j\n");
     assert_eq!(session.app.view(), View::Draft);
     assert!(session.shows("┌ 1  The Letter"));
+}
+
+/// A content note may be tagged on a scene rather than an event: `:content`
+/// then lists its topic with how the scene shows it and the chapter the
+/// scene is in. (WORLD-016)
+#[test]
+fn a_content_note_on_a_scene_is_listed_with_the_chapter_of_that_scene() {
+    let mut session = Session::made(|story| {
+        let ids = outline(story);
+        let scene = kind(story, "scene");
+        let (tells, shown) = (field(story, "scene", "tells"), field(story, "content_note", "shown"));
+        let quay = story.add_object(&ids.chapter_kind, "The Quay").unwrap();
+        let storm = story.add_object(&ids.chapter_kind, "The Storm").unwrap();
+        let waits = story.add_event_near(None, true, "Oswin waits").unwrap();
+        in_chapter(story, &ids, &waits, &quay);
+        let drinks = story.add_event_near(Some(&waits), true, "Oswin drinks").unwrap();
+        in_chapter(story, &ids, &drinks, &storm);
+        let tavern = story.add_object(&scene, "In the tavern").unwrap();
+        story.set_text(&tavern, &tells, Side::Both, "Oswin drinks").unwrap();
+        let world = story.world().unwrap();
+        let addiction = world
+            .objects_of(&kind(story, "topic"))
+            .find(|topic| world.name(&topic.id) == "addiction")
+            .unwrap()
+            .id
+            .clone();
+        let note = story
+            .add_joined("content_note", &[("topic", &addiction), ("on", &tavern)])
+            .unwrap();
+        story.set_text(&note, &shown, Side::Both, "on the page").unwrap();
+    });
+    session.keys(":content\n");
+    assert!(
+        session.shows("addiction · on the page · chapters 2"),
+        "{}",
+        session.screen().join("\n")
+    );
+    assert!(!session.shows("chapters 1"));
 }
 
 // ---- what the M1 review found ----
