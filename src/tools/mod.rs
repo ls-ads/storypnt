@@ -27,6 +27,7 @@ mod order;
 mod proposals;
 mod runs;
 mod timeline;
+pub mod typeset;
 mod versions;
 
 use std::collections::HashMap;

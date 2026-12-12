@@ -7,6 +7,12 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `export --format pdf` writes the book for print, set by typst, which
+  you install: at 5 × 8, 5.25 × 8, 5.5 × 8.5, 6 × 9 in, A5 or B-format,
+  named as `pdf:6x9`, in Libertinus Serif, embedded. Without typst,
+  storypnt says so and makes nothing; `--format typst` writes the Typst
+  source to set elsewhere. The PDF is not PDF/X, which typst cannot make.
+
 - `history` lists every change and every move through the history,
   newest first, as a tool, a command and the viewer's `:history`: who
   made each and when, and for a move such as a revert, which way it went,

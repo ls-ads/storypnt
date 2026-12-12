@@ -8,12 +8,12 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use super::Story;
+use super::{Story, typeset};
 use crate::compile;
 use crate::export::cover::Image;
 use crate::export::docx;
 use crate::export::epub::{self, Store};
-use crate::export::{self, Format, Manuscript};
+use crate::export::{self, Format, Manuscript, typst};
 use crate::model::Id;
 use crate::plot;
 use crate::world::World;
@@ -51,7 +51,8 @@ pub struct Exported {
 pub enum Files {
     One(String),
     Folder(Vec<(String, String)>),
-    /// A zip archive: an EPUB or a DOCX.
+    /// A file that is not text: an EPUB or a DOCX, which are zip
+    /// archives, or a PDF.
     Zip(Vec<u8>),
 }
 
@@ -85,6 +86,10 @@ impl Story {
             Some(story) if format.is_ebook() => cover_beside(story)?,
             _ => None,
         };
+        // So is a PDF with no typst to make it.
+        if let Format::Pdf(_) = format {
+            typeset::ready()?;
+        }
         let (draft, new_draft) = self.draft_for_export(&format!("exported as {}", format.name()))?;
         let row = self
             .drafts()?
@@ -147,6 +152,14 @@ impl Story {
                 let made = docx::docx(&book)?;
                 said.extend(made.said);
                 Files::Zip(made.bytes)
+            }
+            Format::Typst(trim) => {
+                said.push("typst compile --ignore-system-fonts makes the PDF from it".to_string());
+                Files::One(typst::source(&book, trim))
+            }
+            Format::Pdf(trim) => {
+                said.extend(typeset::told(trim.said()));
+                Files::Zip(typeset::pdf(&typst::source(&book, trim), book.made)?)
             }
         };
         Ok(Exported {
@@ -355,6 +368,11 @@ fn head_of(path: &Path) -> Result<Vec<u8>, String> {
     std::fs::File::open(path)
         .and_then(|file| std::io::Read::read_to_end(&mut std::io::Read::take(file, 4096), &mut head))
         .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+    // A PDF's mark may be anywhere in it, so a PDF is read whole: a book's
+    // is a few megabytes at most.
+    if head.starts_with(b"%PDF-") {
+        return std::fs::read(path).map_err(|error| format!("cannot read {}: {error}", path.display()));
+    }
     Ok(head)
 }
 

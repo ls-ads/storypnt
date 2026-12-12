@@ -36,12 +36,14 @@ the book, not its title: `mybook-draft-3-chapter-2.docx`.
 | `epub` | An EPUB 3 ebook for any reader or store. | `mybook-draft-3.epub` |
 | `kindle` or `kdp` | The EPUB that Kindle Direct Publishing takes. | `mybook-draft-3-kindle.epub` |
 | `docx` or `word` | A manuscript in standard manuscript format. | `mybook-draft-3.docx` |
+| `pdf` or `pdf:6x9` | A PDF for print, at a trim size, set by typst. | `mybook-draft-3.pdf` |
+| `typst` or `typst:6x9` | The Typst source of that PDF, to set elsewhere. | `mybook-draft-3.typ` |
 
 A format's name is read in any case. With no format named, it follows the
 ending of the file you name (`.md`, `.markdown`, `.txt`, `.text`, `.html`,
-`.htm`, `.epub` or `.docx`), or else it is Markdown. A name storypnt does
-not know is refused: "there is no format called pdf: say markdown,
-chapters, text, html, epub, kindle or docx".
+`.htm`, `.epub`, `.docx`, `.pdf` or `.typ`), or else it is Markdown. A
+name storypnt does not know is refused: "there is no format called rtf:
+say markdown, chapters, text, html, epub, kindle, docx, pdf or typst".
 
 From the shell, `--format bible` writes the story bible instead of the
 book: one Markdown file of the world, every object under its kind with
@@ -323,6 +325,58 @@ the language and the draft. storypnt tells you when the sheet has no
 contact block, or names no author for the running head. The words storypnt
 adds itself, "by", "words" and END, are English for now. Like an ebook, a
 manuscript is checked before it is written, and none that fails is.
+
+## Print
+
+`:export pdf` writes the book as a PDF to send to a printer: Kindle Direct
+Publishing's paperbacks, IngramSpark, or one near you. storypnt does not
+set type itself. It writes the book as Typst source, and
+[typst](https://typst.app), which you install, sets it. Without typst,
+storypnt says so in one sentence and writes nothing; `:export typst`
+writes the source instead, to set on another machine or to change by hand
+first, with `typst compile --ignore-system-fonts`.
+
+The trim size follows the format's name after a colon, `:export pdf:6x9`:
+
+| Name | Trim | Type |
+|---|---|---|
+| `5x8` | 5 × 8 in | 10.5 pt |
+| `5.25x8` | 5.25 × 8 in | 10.5 pt |
+| `5.5x8.5` | 5.5 × 8.5 in, the usual for a novel, and the size with no name | 11 pt |
+| `6x9` | 6 × 9 in | 11.5 pt |
+| `a5` | A5, 148 × 210 mm | 11 pt |
+| `b` | B-format, 129 × 198 mm, the British paperback | 10.5 pt |
+
+- The type is Libertinus Serif, a book face typst carries inside itself.
+  storypnt tells typst to use no font from your system, so the same draft
+  gives the same pages on every machine, and the font is embedded in the
+  PDF, as printers ask.
+- The margin on the inside is 0.875 in, which Kindle Direct Publishing
+  asks of its thickest books, so the gutter is wide enough however long
+  the book; the other margins are 0.5 in, with room above and below for
+  the running head and the page number. There is no bleed and there are
+  no crop marks.
+- A title page comes first, then the rights, how AI was used and the
+  draft, from the publishing sheet, then the dedication. Each chapter
+  starts on a new page, its name set well down from the top, with no
+  running head. Running
+  heads carry the author on the left and the title on the right.
+- The number of pages is even, as a printer binds them.
+
+The PDF is a plain PDF, which Kindle Direct Publishing takes. It is not
+PDF/X, the kind IngramSpark recommends, since typst cannot make PDF/X; a
+printer that requires it needs the PDF converted first, which storypnt
+does not do. The cover is not part of it: a printed cover's size depends
+on the page count and the paper, and the printer's own template is the
+place to make it.
+
+What storypnt hands typst is one file in a folder of its own, made for
+the run where only you may enter, and removed when it is done, however it
+ends. typst is told that folder is all it may read; the source imports no
+package, so typst fetches nothing; and the book's words are written into
+it as text that typst sets and never runs, whatever they say. typst gets
+the environment every program storypnt starts gets, and three minutes to
+set the book; a run that takes longer is stopped, and no PDF is written.
 
 ## Markdown for Pandoc
 

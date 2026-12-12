@@ -52,7 +52,7 @@ pub fn manifest() -> Vec<Json> {
             "name": "export",
             "description": "Write the book beside the story and give its path; needs the direct power.",
             "inputSchema": { "type": "object", "properties": {
-                "format": { "type": "string", "enum": ["markdown", "chapters", "text", "html", "epub", "kindle", "docx"], "description": "Default markdown." },
+                "format": { "type": "string", "enum": crate::export::format_names(), "description": "Default markdown. pdf needs typst installed; pdf:6x9 names the trim." },
                 "chapter": { "type": "string", "description": "An id, for it alone." },
                 "part": { "type": "string", "description": "An id, for it alone." },
             } },
@@ -183,8 +183,7 @@ fn run(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
 
 fn export(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
     let format = optional(args, "format")?.unwrap_or("markdown");
-    let format = crate::export::Format::named(format)
-        .ok_or_else(|| format!("there is no format called {format}: say {}", crate::export::FORMATS))?;
+    let format = crate::export::Format::named(format).ok_or_else(|| crate::export::unknown_format(format))?;
     let piece = match (optional(args, "chapter")?, optional(args, "part")?) {
         (Some(_), Some(_)) => return Err("export takes a chapter or a part, not both".to_string()),
         (Some(id), None) => Some(crate::policy::Piece::Chapter(of_kind(agent, id, "chapter")?)),

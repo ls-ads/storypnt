@@ -198,10 +198,15 @@ it made itself in the same format.
 | `epub` | An EPUB 3 ebook, for any reader or store. |
 | `kindle` | The same ebook, as Kindle Direct Publishing takes it. |
 | `docx` | A manuscript in standard manuscript format, to send to agents and editors, with the contact block from the publishing sheet on its first page. |
+| `pdf` | A PDF for print, set by [typst](https://typst.app), which must be installed. `pdf:6x9` names the trim size: `5x8`, `5.25x8`, `5.5x8.5` (the usual), `6x9`, `a5` or `b`. It is a plain PDF, not PDF/X. |
+| `typst` | The Typst source of that PDF, to set elsewhere; `typst:6x9` names the trim the same way. |
 | `bible` | Not the book but the world: a Markdown story bible, every object with what its fields hold and the events in the book's order, as `tides-bible.md`. It makes no draft, and takes no `--chapter` or `--part`. It is the one format the `export` tool does not give: it is your world written out whole in your own words, which an agent with `--allow-content` already reads through `list`, `show` and `events`, and one without it may not have at all. |
 
-An `--out` ending in `.md`, `.txt`, `.html`, `.epub` or `.docx` names its
-format. `chapters` and `kindle` are chosen only with `--format`.
+An `--out` ending in `.md`, `.txt`, `.html`, `.epub`, `.docx`, `.pdf` or
+`.typ` names its format, a book for print at the usual trim. `chapters`,
+`kindle` and other trims are chosen only with `--format`. Without typst,
+`pdf` says so in one line and makes no draft. [books.md](books.md#print)
+says more about the book for print.
 
 An ebook's cover is the JPEG or PNG beside the story named for it:
 `tides-cover.jpg` or `tides-cover.png` beside `tides.storypnt`. Without

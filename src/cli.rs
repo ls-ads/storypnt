@@ -30,7 +30,8 @@ Usage:
   storypnt export STORY [-f|--format FORMAT] [-o|--out PLACE]
         [--chapter NAME | --part NAME]
                           write the book as markdown, chapters, text, html,
-                          epub, kindle or docx; or bible, the world as notes
+                          epub, kindle, docx, pdf or typst; or bible, the
+                          world as notes
   storypnt import STORY MANUSCRIPT
                           bring a Markdown, Word or text manuscript in as
                           chapters and scenes
@@ -133,7 +134,10 @@ reader or store, and kindle the same book as Kindle Direct Publishing
 takes it; an ebook's cover is the JPEG or PNG beside the story named for
 it, as tides-cover.jpg beside tides.storypnt. docx is a manuscript to
 send to agents and editors, in standard manuscript format, with the
-contact block from the publishing sheet on its first page. --chapter or
+contact block from the publishing sheet on its first page. pdf is the
+book for print, set by typst, which must be installed; pdf:6x9 names the
+trim size, one of 5x8, 5.25x8, 5.5x8.5 (the usual), 6x9, a5 or b; typst
+writes the Typst source of that PDF instead, to set elsewhere. --chapter or
 --part writes that one alone, from the same draft, in a file named for
 its place in the book: tides-draft-3-chapter-2.md. bible is no book: it
 writes the world as Markdown notes to read, every object with what its
@@ -614,10 +618,13 @@ fn parse_export(args: &[OsString]) -> Command {
         && crate::export::Format::named(name).is_none()
         && name != BIBLE
     {
-        return Command::Misused(format!(
-            "there is no format called {name}: say {}, or bible",
-            crate::export::FORMATS
-        ));
+        let said = crate::export::unknown_format(name);
+        // bible is a format here alone: the command line's.
+        let said = match said.starts_with("there is no format") {
+            true => format!("{said}, or bible"),
+            false => said,
+        };
+        return Command::Misused(said);
     }
     match story {
         Some(story) => Command::Export {

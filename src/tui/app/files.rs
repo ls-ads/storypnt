@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::{App, Request};
-use crate::export::{FORMATS, Format};
+use crate::export::Format;
 use crate::policy::StoryKey;
 use crate::tools::Story;
 use crate::tools::{export_place, ready_to_write, write_export};
@@ -156,8 +156,8 @@ impl App {
             Some(format) => (Some(format), after.trim()),
             // One word with no ending and no folder is a format misnamed,
             // not a file to make.
-            None if !rest.is_empty() && !rest.contains(['.', '/', '\\', ' ']) => {
-                return self.message = Some((format!("there is no format called {rest}: say {FORMATS}"), true));
+            None if !rest.is_empty() && (!rest.contains(['.', '/', '\\', ' ']) || is_trim_misnamed(first)) => {
+                return self.message = Some((crate::export::unknown_format(rest), true));
             }
             None => (None, rest),
         };
@@ -292,4 +292,11 @@ fn same_folder(a: &Path, b: &Path) -> bool {
         (Ok(a), Ok(b)) => a == b,
         _ => a == b,
     }
+}
+
+/// Whether `word` names a book for print at a trim there is not, as
+/// `pdf:7x10`: told so, not taken for a file's name.
+fn is_trim_misnamed(word: &str) -> bool {
+    word.split_once(':')
+        .is_some_and(|(format, _)| matches!(format.to_ascii_lowercase().as_str(), "pdf" | "typst" | "typ"))
 }

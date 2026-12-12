@@ -554,11 +554,11 @@ fn export_writes_the_book_beside_the_story_named_for_its_draft() {
     );
 
     // A value that cannot be read is an error of usage: it exits with 2.
-    let unknown = storypnt_in(folder.path(), &["export", "tides.storypnt", "--format", "pdf"]);
+    let unknown = storypnt_in(folder.path(), &["export", "tides.storypnt", "--format", "rtf"]);
     assert_eq!(unknown.status.code(), Some(2));
     assert_eq!(
         text(&unknown.stderr),
-        "storypnt: there is no format called pdf: say markdown, chapters, text, html, epub, kindle or docx, or bible\n"
+        "storypnt: there is no format called rtf: say markdown, chapters, text, html, epub, kindle, docx, pdf or typst, or bible\n"
     );
     let bare = storypnt(&["export"]);
     assert_eq!(bare.status.code(), Some(2), "export needs a story: a usage error");

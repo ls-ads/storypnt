@@ -1,7 +1,8 @@
 //! Books out: the manuscript as one Markdown file, a Markdown file for each
 //! chapter, plain text, a single HTML file (OUT-001), an EPUB ebook
-//! (OUT-002), for Kindle or for any other store (OUT-009), or a manuscript
-//! to submit, in DOCX (OUT-003).
+//! (OUT-002), for Kindle or for any other store (OUT-009), a manuscript
+//! to submit, in DOCX (OUT-003), or a PDF for print, set by the author's
+//! own typst from the Typst source storypnt writes (OUT-004, D-018).
 //!
 //! Pure, as `compile` is: it is given the story and each scene's text, and
 //! gives back the text of the files. `tools` makes the draft that every
@@ -31,13 +32,45 @@ pub mod details;
 pub mod docx;
 pub mod epub;
 pub mod typography;
+pub mod typst;
 pub mod xml;
 
 use details::{BookNote, Details};
 use typography::Marks;
+pub use typst::Trim;
 
 /// The formats, by the names the author gives them.
-pub const FORMATS: &str = "markdown, chapters, text, html, epub, kindle or docx";
+pub const FORMATS: &str = "markdown, chapters, text, html, epub, kindle, docx, pdf or typst";
+
+/// The trim sizes a book for print is set at, named after its format as
+/// `pdf:6x9`.
+pub const TRIMS: &str = "5x8, 5.25x8, 5.5x8.5 (the usual), 6x9, a5 or b";
+
+/// What the author is told of a format `name` that is none: a trim
+/// misnamed is told the trims, any other name the formats.
+pub fn unknown_format(name: &str) -> String {
+    match name.split_once(':') {
+        Some((format, trim)) if matches!(format.to_ascii_lowercase().as_str(), "pdf" | "typst" | "typ") => {
+            format!("there is no trim size called {trim}: say {TRIMS}")
+        }
+        _ => format!("there is no format called {name}: say {FORMATS}"),
+    }
+}
+
+/// Every name a format is given by, as a tool's schema lists them: each
+/// format once, and a book for print at each trim size.
+pub fn format_names() -> Vec<String> {
+    let mut names: Vec<String> = [
+        "markdown", "chapters", "text", "html", "epub", "kindle", "docx", "pdf", "typst",
+    ]
+    .iter()
+    .map(|name| name.to_string())
+    .collect();
+    for format in ["pdf", "typst"] {
+        names.extend(Trim::ALL.iter().map(|trim| format!("{format}:{}", trim.key())));
+    }
+    names
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
@@ -56,11 +89,28 @@ pub enum Format {
     /// A manuscript in Word's DOCX format, laid out as agents and editors
     /// ask for one.
     Docx,
+    /// A PDF for print at a trim size, set by the author's own typst.
+    Pdf(Trim),
+    /// The Typst source of that PDF, for an author without typst, or who
+    /// would set it themselves.
+    Typst(Trim),
 }
 
 impl Format {
     pub fn named(name: &str) -> Option<Format> {
-        match name.to_ascii_lowercase().as_str() {
+        let name = name.to_ascii_lowercase();
+        // A book for print names its trim after a colon: `pdf:6x9`.
+        if let Some((format, trim)) = name.split_once(':') {
+            let trim = Trim::named(trim)?;
+            return match format {
+                "pdf" => Some(Format::Pdf(trim)),
+                "typst" | "typ" => Some(Format::Typst(trim)),
+                _ => None,
+            };
+        }
+        match name.as_str() {
+            "pdf" => Some(Format::Pdf(Trim::USUAL)),
+            "typst" | "typ" => Some(Format::Typst(Trim::USUAL)),
             "markdown" | "md" => Some(Format::Markdown),
             "chapters" => Some(Format::Chapters),
             "text" | "txt" => Some(Format::Text),
@@ -81,20 +131,24 @@ impl Format {
             "html" | "htm" => Some(Format::Html),
             "epub" => Some(Format::Epub),
             "docx" => Some(Format::Docx),
+            "pdf" => Some(Format::Pdf(Trim::USUAL)),
+            "typ" => Some(Format::Typst(Trim::USUAL)),
             _ => None,
         }
     }
 
     /// How the format is spoken of.
-    pub fn name(self) -> &'static str {
+    pub fn name(self) -> String {
         match self {
-            Format::Markdown => "Markdown",
-            Format::Chapters => "Markdown by chapter",
-            Format::Text => "plain text",
-            Format::Html => "HTML",
-            Format::Epub => "EPUB",
-            Format::Kindle => "EPUB for Kindle",
-            Format::Docx => "a DOCX manuscript",
+            Format::Markdown => "Markdown".to_string(),
+            Format::Chapters => "Markdown by chapter".to_string(),
+            Format::Text => "plain text".to_string(),
+            Format::Html => "HTML".to_string(),
+            Format::Epub => "EPUB".to_string(),
+            Format::Kindle => "EPUB for Kindle".to_string(),
+            Format::Docx => "a DOCX manuscript".to_string(),
+            Format::Pdf(trim) => format!("a PDF for print at {}", trim.said()),
+            Format::Typst(trim) => format!("Typst source for print at {}", trim.said()),
         }
     }
 
@@ -103,6 +157,10 @@ impl Format {
     pub fn read_back_as(self) -> Format {
         match self {
             Format::Kindle => Format::Epub,
+            // The trim is not read back: a book at one size may be written
+            // over by the same book at another.
+            Format::Pdf(_) => Format::Pdf(Trim::USUAL),
+            Format::Typst(_) => Format::Typst(Trim::USUAL),
             format => format,
         }
     }
@@ -116,6 +174,8 @@ impl Format {
             Format::Html => Some("html"),
             Format::Epub | Format::Kindle => Some("epub"),
             Format::Docx => Some("docx"),
+            Format::Pdf(_) => Some("pdf"),
+            Format::Typst(_) => Some("typ"),
         }
     }
 
@@ -124,6 +184,10 @@ impl Format {
         matches!(self, Format::Epub | Format::Kindle)
     }
 }
+
+/// What a PDF typst made from storypnt's source holds: its keywords, as
+/// typst writes them.
+pub const PDF_MARK: &[u8] = b"storypnt";
 
 /// The line in an HTML book's head that names storypnt as its maker.
 const GENERATOR: &str = "<meta name=\"generator\" content=\"storypnt\">";
@@ -138,6 +202,9 @@ pub fn written_as(head: &str) -> Option<Format> {
     let head = head.strip_prefix('\u{feff}').unwrap_or(head);
     let mut lines = head.lines().map(|line| line.trim_end_matches('\r'));
     let first = lines.next()?;
+    if first == typst::MARK {
+        return Some(Format::Typst(Trim::USUAL));
+    }
     if first == "---" {
         let marked = lines
             .take_while(|line| *line != "---")
@@ -157,10 +224,15 @@ pub fn written_as(head: &str) -> Option<Format> {
 /// a DOCX begins with its list of content types, and storypnt names itself
 /// as the application in the properties that follow.
 pub fn packed_as(head: &[u8]) -> Option<Format> {
+    let holds = |mark: &[u8]| head.windows(mark.len()).any(|window| window == mark);
+    // A PDF storypnt had typst make carries the keyword `storypnt`, which
+    // may be anywhere in it: the whole file is looked through.
+    if head.starts_with(b"%PDF-") {
+        return holds(PDF_MARK).then_some(Format::Pdf(Trim::USUAL));
+    }
     if !head.starts_with(b"PK\x03\x04") {
         return None;
     }
-    let holds = |mark: &[u8]| head.windows(mark.len()).any(|window| window == mark);
     // The first file's name, and what it holds if stored, follow its
     // 30-byte header.
     let first = |name: &[u8]| head.get(30..30 + name.len()) == Some(name);
@@ -859,10 +931,24 @@ mod tests {
     }
 
     #[test]
+    fn every_name_a_schema_lists_is_a_format() {
+        for name in format_names() {
+            assert!(Format::named(&name).is_some(), "{name}");
+        }
+        assert_eq!(Format::named("pdf:6x9"), Some(Format::Pdf(Trim::SixByNine)));
+        assert_eq!(Format::named("typst:a5"), Some(Format::Typst(Trim::A5)));
+        assert_eq!(Format::named("pdf:7x10"), None);
+        assert_eq!(Format::named("epub:6x9"), None);
+    }
+
+    #[test]
     fn a_format_is_known_by_its_name_or_its_files_ending() {
         assert_eq!(Format::named("Markdown"), Some(Format::Markdown));
         assert_eq!(Format::named("txt"), Some(Format::Text));
-        assert_eq!(Format::named("pdf"), None);
+        assert_eq!(Format::named("rtf"), None);
+        assert_eq!(Format::named("PDF"), Some(Format::Pdf(Trim::USUAL)));
+        assert_eq!(Format::of_file(Path::new("book.pdf")), Some(Format::Pdf(Trim::USUAL)));
+        assert_eq!(Format::of_file(Path::new("book.typ")), Some(Format::Typst(Trim::USUAL)));
         assert_eq!(Format::named("EPUB"), Some(Format::Epub));
         assert_eq!(Format::named("kdp"), Some(Format::Kindle));
         assert_eq!(Format::named("Word"), Some(Format::Docx));

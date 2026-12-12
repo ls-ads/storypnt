@@ -330,13 +330,7 @@ impl Program {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        // It inherits only what PASSED names: every other variable is taken
-        // out. (Nothing is ever added: SAFE-019.)
-        for (name, value) in std::env::vars_os() {
-            if !passes(&name, &value) {
-                command.env_remove(&name);
-            }
-        }
+        reduce_environment(&mut command);
         // A group of its own, so that stopping reaches whatever it starts.
         #[cfg(unix)]
         std::os::unix::process::CommandExt::process_group(&mut command, 0);
@@ -814,6 +808,18 @@ impl Turn {
                 }
             })
             .collect()
+    }
+}
+
+/// Leave `command` only the variables PASSED names: every other variable
+/// it would inherit is taken out, and nothing is ever added. Every program
+/// storypnt starts for a task gets this: an agent's program, and typst.
+/// (SAFE-017, SAFE-019)
+pub(crate) fn reduce_environment(command: &mut std::process::Command) {
+    for (name, value) in std::env::vars_os() {
+        if !passes(&name, &value) {
+            command.env_remove(&name);
+        }
     }
 }
 

@@ -38,6 +38,7 @@
 
 pub mod address;
 mod agent;
+pub(crate) use agent::reduce_environment;
 mod anthropic;
 pub mod batch;
 mod chat;

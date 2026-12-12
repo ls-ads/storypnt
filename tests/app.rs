@@ -1589,12 +1589,18 @@ fn export_writes_the_book_beside_the_story_and_says_which_draft() {
         )
     );
     // A word that is not a format is not taken for a file's name.
-    session.keys(":export pdf\n");
+    session.keys(":export rtf\n");
     assert_eq!(
         session.status(),
-        "there is no format called pdf: say markdown, chapters, text, html, epub, kindle or docx"
+        "there is no format called rtf: say markdown, chapters, text, html, epub, kindle, docx, pdf or typst"
     );
-    assert!(!session.folder.file("pdf").exists());
+    assert!(!session.folder.file("rtf").exists());
+    // Nor is a trim size misnamed.
+    session.keys(":export pdf:7x10\n");
+    assert_eq!(
+        session.status(),
+        "there is no trim size called 7x10: say 5x8, 5.25x8, 5.5x8.5 (the usual), 6x9, a5 or b"
+    );
 }
 
 #[test]

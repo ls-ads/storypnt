@@ -66,6 +66,22 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       - name: Install Rust
         run: rustup update stable && rustup default stable && rustup component add rustfmt clippy
+      # A PDF for print is set by typst (OUT-004, D-018): tests/typeset.rs
+      # runs it on the books storypnt writes. The release is fetched and
+      # checked against the SHA-256 GitHub recorded for it, pinned here.
+      - name: Install typst
+        if: runner.os == 'Linux'
+        env:
+          TYPST: 0.15.1
+          TYPST_SHA256: a6d077d0a95eed5a2eba715b2dae06be954f624ccbf85758a03f389ded33118c
+        run: |
+          archive="$RUNNER_TEMP/typst.tar.xz"
+          curl -fsSL -o "$archive" "https://github.com/typst/typst/releases/download/v$TYPST/typst-x86_64-unknown-linux-musl.tar.xz"
+          echo "$TYPST_SHA256  $archive" | sha256sum --check
+          tar -xJf "$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/typst-x86_64-unknown-linux-musl" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/typst-x86_64-unknown-linux-musl/typst" --version
+          echo "STORYPNT_TYPST_TEST=1" >> "$GITHUB_ENV"
       - name: Format
         run: cargo fmt --check
       - name: Lint

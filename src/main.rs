@@ -3,7 +3,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use storypnt::cli::{self, Command};
-use storypnt::export::{FORMATS, Format};
+use storypnt::export::Format;
 use storypnt::status_cli::Told;
 use storypnt::tools::{self, Piece, Story};
 use storypnt::tui;
@@ -231,9 +231,7 @@ fn export_story(path: &Path, format: Option<&str>, out: Option<&Path>, piece: Op
         return export_bible(path, out, piece);
     }
     let format = match (format, out) {
-        (Some(name), _) => {
-            Format::named(name).ok_or_else(|| format!("there is no format called {name}: say {FORMATS}"))?
-        }
+        (Some(name), _) => Format::named(name).ok_or_else(|| storypnt::export::unknown_format(name))?,
         (None, Some(out)) => Format::of_file(out).unwrap_or(Format::Markdown),
         (None, None) => Format::Markdown,
     };
