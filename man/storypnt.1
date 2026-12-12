@@ -985,6 +985,17 @@ means no colour.
 .B WT_SESSION
 Set by Windows Terminal, which shows every colour.
 .TP
+.B STORYPNT_HOME
+One folder for storypnt's own files on every system:
+.I providers.ini
+and
+.I colors.ini
+in it, and what this machine remembers about stories in
+.I state
+inside it.
+It moves files, never trust: an agent's allowance is read only from the
+per-user folder your system reports.
+.TP
 .BR XDG_CONFIG_HOME ", " XDG_STATE_HOME
 Where the config and state folders are, on Linux and macOS.
 .TP

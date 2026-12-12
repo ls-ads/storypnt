@@ -13,9 +13,23 @@ pub fn home_dir() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// `%APPDATA%\storypnt` on Windows, `$XDG_CONFIG_HOME/storypnt` or
-/// `~/.config/storypnt` elsewhere: where `providers.ini` is.
+/// `STORYPNT_HOME`, when set: one folder for all of storypnt's own files,
+/// on every system. It moves files, never trust: an agent's allowance is
+/// read only from the per-user folder the system reports, in `os_folder`.
+/// (CLI-018; convention 8.9, 10.1)
+fn storypnt_home() -> Option<PathBuf> {
+    std::env::var_os("STORYPNT_HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
+
+/// `STORYPNT_HOME`, or `%APPDATA%\storypnt` on Windows,
+/// `$XDG_CONFIG_HOME/storypnt` or `~/.config/storypnt` elsewhere: where
+/// `providers.ini` is.
 pub fn config_dir() -> Option<PathBuf> {
+    if let Some(home) = storypnt_home() {
+        return Some(home);
+    }
     let base = if cfg!(windows) {
         std::env::var_os("APPDATA")
             .filter(|value| !value.is_empty())
@@ -29,9 +43,13 @@ pub fn config_dir() -> Option<PathBuf> {
     base.map(|dir| dir.join("storypnt"))
 }
 
-/// `%LOCALAPPDATA%\storypnt` on Windows, `$XDG_STATE_HOME/storypnt` or
-/// `~/.local/state/storypnt` elsewhere.
+/// `state` inside `STORYPNT_HOME`, or `%LOCALAPPDATA%\storypnt` on
+/// Windows, `$XDG_STATE_HOME/storypnt` or `~/.local/state/storypnt`
+/// elsewhere.
 pub fn state_dir() -> Option<PathBuf> {
+    if let Some(home) = storypnt_home() {
+        return Some(home.join("state"));
+    }
     let base = if cfg!(windows) {
         std::env::var_os("LOCALAPPDATA")
             .filter(|value| !value.is_empty())

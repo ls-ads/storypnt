@@ -495,3 +495,29 @@ fn config_add_is_refused_naming_config_set() {
     assert!(refused.contains("is now `config set`"), "{refused}");
     assert!(!providers(home.path()).exists());
 }
+
+/// `STORYPNT_HOME` holds storypnt's own files on every system, in place
+/// of the usual config folder; it moves no trust. (CLI-018)
+#[test]
+fn storypnt_home_moves_providers_ini() {
+    let usual = Folder::new();
+    let moved = Folder::new();
+    let output = Command::new(env!("CARGO_BIN_EXE_storypnt"))
+        .args([
+            "config",
+            "set",
+            "opus",
+            "--api",
+            "anthropic",
+            "--model",
+            "claude-opus-5-5",
+        ])
+        .env("APPDATA", usual.path())
+        .env("XDG_CONFIG_HOME", usual.path())
+        .env("STORYPNT_HOME", moved.path())
+        .output()
+        .expect("storypnt should start");
+    ok(&output);
+    assert!(moved.path().join("providers.ini").exists());
+    assert!(!providers(usual.path()).exists());
+}

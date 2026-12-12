@@ -448,6 +448,8 @@ This project follows [Semantic Versioning](https://semver.org/).
   `--offset` (`offset`) to start a read at a paragraph, or a chapter's
   scene. A task in caller mode is refused for a scene that only one of the
   author's models may take, and that scene is refused in a batch.
+- `STORYPNT_HOME` puts `providers.ini` and the state folder in one place
+  on any system. The allowance still comes only from your own folder.
 - `storypnt view`, `status` and `settings` join the commands every datapnt
   tool shares. `status` sums up scenes, Review and runs from the file;
   `settings` lists or sets title, genre, tense and the like. `install`
