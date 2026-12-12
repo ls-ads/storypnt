@@ -962,6 +962,37 @@ fn a_budget_is_for_the_whole_connection_not_each_run() {
     );
 }
 
+/// What a task sent to one of the author's own profiles offers is kept
+/// with the three apart, as the caller's is: the agent that asked, the
+/// model as it reported itself, and the profile. (AGENT-020)
+#[test]
+fn a_task_on_the_authors_profile_keeps_who_asked_the_model_and_the_profile_apart() {
+    let standin = Standin::start(vec![answer(
+        &[r#"{"changes": [{"add": "place", "name": "The quay"}]}"#],
+        "stop",
+    )]);
+    let book = bench(&standin);
+    let offered = over_mcp_spending(
+        &book,
+        &["--budget-tokens", "100000"],
+        "extract",
+        json!({ "scene": book.stair.as_str(), "model": "local" }),
+    );
+    assert_eq!(offered["result"]["isError"], false, "{offered}");
+    let mut story = Story::open(&book.path).unwrap();
+    let proposals = story.proposals().unwrap();
+    let by = &proposals.last().unwrap_or_else(|| panic!("{offered}")).by;
+    assert_eq!(
+        (by.actor.as_str(), by.model.as_str(), by.profile.as_str()),
+        ("mcp:tester", "llama3.3", "local"),
+        "{by:?}"
+    );
+    // And the scene it read, which keeps it from agents should that scene
+    // go only to the author's model. (13.12)
+    let world = story.world().unwrap();
+    assert!(world.is_kind(&Id::new(&by.scene), "scene"), "{by:?}");
+}
+
 /// A run that fails after its ask went out still spent what it sent, and
 /// that is gone from the connection's budget. (SAFE-015)
 #[test]
@@ -1218,6 +1249,33 @@ fn status_plan_run_and_export_are_tools_giving_what_the_commands_give() {
     let path = book.path.to_str().unwrap();
     let scene = book.stair.as_str().to_string();
     let asked = json!({ "what": "scene", "object": scene, "model": "local", "no_extract": true, "no_check": true });
+    // What the commands print with --json, each as the story then stands.
+    let command = |args: &[&str]| -> Json {
+        let output = storypnt(&book, args).output().unwrap();
+        let mut json: Json = serde_json::from_slice(&output.stdout)
+            .unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&output.stderr)));
+        for field in ["text", "data_note"] {
+            json.as_object_mut().unwrap().remove(field);
+        }
+        json
+    };
+    let without_text = |mut json: Json| {
+        for field in ["text", "data_note"] {
+            json.as_object_mut().unwrap().remove(field);
+        }
+        json
+    };
+    let planned = command(&[
+        "plan",
+        path,
+        "scene",
+        &scene,
+        "--model",
+        "local",
+        "--no-extract",
+        "--no-check",
+        "--json",
+    ]);
     let replies = over_one_connection_with(
         &book,
         &[Power::Content, Power::Spend],
@@ -1233,20 +1291,13 @@ fn status_plan_run_and_export_are_tools_giving_what_the_commands_give() {
     );
     let before = told(&replies[0]).unwrap();
     assert!(before.get("runs").is_none(), "{before}");
-    // The same as the command's --json, once the run is done, but for the
-    // tool's own text.
-    let mut command: Json =
-        serde_json::from_slice(&storypnt(&book, &["status", path, "--json"]).output().unwrap().stdout).unwrap();
-    for field in ["text", "data_note"] {
-        command.as_object_mut().unwrap().remove(field);
-    }
-    let mut tool = told(&replies[3]).unwrap();
-    for field in ["text", "data_note"] {
-        tool.as_object_mut().unwrap().remove(field);
-    }
-    assert_eq!(tool, command);
+    // The same as the command's --json, but for the tool's own text: status
+    // once the run is done, plan as it was made before it.
+    let status = command(&["status", path, "--json"]);
+    assert_eq!(without_text(told(&replies[3]).unwrap()), status);
 
     let plan = told(&replies[1]).unwrap();
+    assert_eq!(without_text(plan.clone()), planned);
     assert_eq!(plan["steps"].as_array().unwrap().len(), 1, "{plan}");
     assert_eq!(plan["steps"][0]["action"], "draft", "{plan}");
     assert_eq!(plan["model"], "local", "{plan}");
@@ -1254,6 +1305,25 @@ fn status_plan_run_and_export_are_tools_giving_what_the_commands_give() {
     let ran = told(&replies[2]).unwrap();
     assert_eq!(ran["state"], "done", "{ran}");
     assert!(ran["tokens"].as_u64().unwrap() > 0, "{ran}");
+    // The command's run of the other scene answers in the same shape.
+    let letter = book.letter.as_str().to_string();
+    let command_ran = command(&[
+        "run",
+        path,
+        "scene",
+        &letter,
+        "--model",
+        "local",
+        "--no-extract",
+        "--no-check",
+        "--budget-tokens",
+        "100000",
+        "--yes",
+        "--json",
+    ]);
+    let keys = |json: &Json| json.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+    assert_eq!(keys(&without_text(ran.clone())), keys(&command_ran), "{command_ran}");
+    assert_eq!(command_ran["state"], "done", "{command_ran}");
     let after = told(&replies[3]).unwrap();
     assert_eq!(after["runs"]["done"], 1, "{after}");
 
@@ -1271,6 +1341,11 @@ fn status_plan_run_and_export_are_tools_giving_what_the_commands_give() {
         &[("export", json!({ "format": "text" }))],
     );
     let exported = told(&replies[0]).unwrap();
+    // The command exports the same draft again, so it is not new then.
+    let mut again = command(&["export", path, "--format", "text", "--json"]);
+    assert_eq!(again["new_draft"], false, "{again}");
+    again["new_draft"] = exported["new_draft"].clone();
+    assert_eq!(without_text(exported.clone()), again);
     let written = PathBuf::from(exported["path"].as_str().unwrap());
     assert!(written.is_file(), "{exported}");
     assert_eq!(written.parent(), book.path.parent(), "{exported}");

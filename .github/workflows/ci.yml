@@ -36,9 +36,10 @@ jobs:
         run: cargo test --locked
       # tests/perf.rs holds the limits a person feels, the write made on the
       # view's own thread among them (PERF-002); they mean something only
-      # in a release build. One system is enough to keep them honest.
+      # in a release build. macOS too: there each write waits for the disk
+      # itself (fullfsync), the slowest a write gets.
       - name: Test speed
-        if: runner.os == 'Linux'
+        if: runner.os != 'Windows'
         run: cargo test --release --locked --test perf -- --ignored
       # tests/tmux.rs types at the program with real keys inside tmux, nested
       # too. It needs tmux, which these two runners may not have.

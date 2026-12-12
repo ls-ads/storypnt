@@ -7,6 +7,10 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `storypnt plan --json` and `storypnt run --json` leave out fields that
+  hold nothing, as the `plan` and `run` tools always have, so both faces
+  give the same object. A run's chapter, part or scene may be named by
+  its id on the command line as well as by its name.
 - A long context prepared for an agent's own model pages by `cursor` and
   `next_cursor`, as every long answer does, in place of `context_part`.
   A task's answer is held to minimum lengths, and each change it asks for

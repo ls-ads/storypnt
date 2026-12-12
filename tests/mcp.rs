@@ -314,8 +314,9 @@ fn the_load_at_connection_is_small() {
         ] {
             loaded += fixture.send(method, params)["result"].to_string().chars().count();
         }
-        // About three characters to a token for this text; the measured
-        // figure is held to AGENT-009's bound, not only printed.
+        // Tokens estimated as characters divided by three, which is about
+        // right for this text: no tokenizer counts them. The estimate is
+        // held to AGENT-009's bound, not only printed.
         let tokens = loaded / 3;
         eprintln!("at connection: {loaded} characters, about {tokens} tokens");
         assert!(tokens < 6_000, "{tokens} tokens at connection");

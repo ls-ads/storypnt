@@ -756,7 +756,12 @@ pub fn scope_named(world: &World, words: &[String]) -> Result<Scope, String> {
                 "scene" | "compare" => world.is_kind(id, "scene") || world.is_kind(id, "event"),
                 kind => world.is_kind(id, kind),
             };
-            let found: Vec<Id> = world.called(&name).into_iter().filter(fits).collect();
+            // By its id, as the tools name it, or by its name.
+            let by_id = Id::new(name.trim());
+            let found: Vec<Id> = match world.contains(&by_id) && fits(&by_id) {
+                true => vec![by_id],
+                false => world.called(&name).into_iter().filter(fits).collect(),
+            };
             match found.as_slice() {
                 [id] => Ok(match *kind {
                     "chapter" => Scope::Chapter(id.clone()),

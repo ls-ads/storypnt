@@ -8,6 +8,13 @@
 //! build, where they mean something:
 //!
 //!     cargo test --release --test perf -- --ignored --nocapture
+//!
+//! What is timed is storypnt's own work on this machine: opening, each key
+//! with its screen drawn into memory (no terminal is written to), a write
+//! made on the view's thread through to the disk as the story syncs it,
+//! and compiling a brief and an export. Not timed: a terminal's own
+//! drawing, or any model. CI runs it on Linux, and on macOS, where a write
+//! waits for the disk itself (fullfsync), the slowest case.
 
 mod common;
 

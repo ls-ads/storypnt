@@ -28,7 +28,7 @@ pub fn plan(request: &Run, out: &mut dyn std::io::Write) -> Result<(), String> {
     let mut story = Story::open(&request.story)?;
     let plan = plan_for(&mut story, request, &models)?;
     match request.json {
-        true => writeln!(out, "{}", harness::plan_json(&plan, true)).map_err(shown)?,
+        true => writeln!(out, "{}", crate::toolbox::tidy(harness::plan_json(&plan, true))).map_err(shown)?,
         false => show(&plan, &models, out)?,
     }
     if !plan.problems.is_empty() {
@@ -186,7 +186,9 @@ pub fn run(
     )?;
     printing.map_err(shown)?;
     match (request.json, outcome) {
-        (true, _) if !outcome_json.is_null() => writeln!(out, "{outcome_json}").map_err(shown)?,
+        (true, _) if !outcome_json.is_null() => {
+            writeln!(out, "{}", crate::toolbox::tidy(outcome_json)).map_err(shown)?
+        }
         (false, Some(outcome)) => writeln!(out, "{outcome}").map_err(shown)?,
         _ => {}
     }

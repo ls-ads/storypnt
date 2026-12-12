@@ -179,7 +179,12 @@ pub fn load() -> Result<Vec<Configured>, String> {
     let Some(path) = path() else {
         return Ok(Vec::new());
     };
-    match std::fs::read_to_string(&path) {
+    load_from(&path)
+}
+
+/// The models set up in the file at `path`. No file is no models.
+pub fn load_from(path: &std::path::Path) -> Result<Vec<Configured>, String> {
+    match std::fs::read_to_string(path) {
         Ok(text) => models(&parse(&text)).map_err(|error| format!("{}: {error}", path.display())),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
         Err(error) => Err(format!("cannot read {}: {error}", path.display())),

@@ -402,6 +402,9 @@ pub struct Agent {
     /// the call being answered: nothing of them reaches this agent.
     /// (13.12)
     routed: Routed,
+    /// Where the models are set up, when not where storypnt looks for
+    /// them: for a test, which must not read the person's own.
+    set_up_at: Option<std::path::PathBuf>,
 }
 
 /// The scenes the author's set-up sends to one of their models only, for
@@ -510,6 +513,7 @@ impl Agent {
             file_title,
             spent: (0, 0),
             routed: Routed::default(),
+            set_up_at: None,
         })
     }
 
@@ -824,6 +828,19 @@ impl Agent {
         model: &str,
     ) -> Result<crate::harness::Plan, String> {
         crate::harness::tasks::plan_task(&mut self.story, task, target, models, model)
+    }
+
+    /// The models set up for this agent's tasks and runs.
+    pub fn models(&self) -> Result<Vec<crate::config::Configured>, String> {
+        match &self.set_up_at {
+            Some(path) => crate::config::load_from(path),
+            None => crate::config::load(),
+        }
+    }
+
+    /// Read the models from `path` in place of where storypnt looks.
+    pub fn set_up_from(&mut self, path: &std::path::Path) {
+        self.set_up_at = Some(path.to_path_buf());
     }
 
     /// Work out, for the call about to be answered, which scenes go only

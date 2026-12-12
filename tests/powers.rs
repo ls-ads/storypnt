@@ -100,8 +100,21 @@ impl Book {
         Trust::at(self.folder.file("trust"))
     }
 
+    /// An agent with `powers`, whose models are set up in this folder: one
+    /// on this machine, at an address nothing answers, so a plan can be
+    /// made and nothing is sent. Never the person's own set-up.
     fn agent(&self, powers: Powers) -> Agent {
-        Agent::open(&self.path, self.trust(), powers).unwrap()
+        let set_up = self.folder.file("providers.ini");
+        if !set_up.exists() {
+            std::fs::write(
+                &set_up,
+                "[local]\napi = compatible\nmodel = llama3.3\nurl = http://127.0.0.1:9/v1\n",
+            )
+            .unwrap();
+        }
+        let mut agent = Agent::open(&self.path, self.trust(), powers).unwrap();
+        agent.set_up_from(&set_up);
+        agent
     }
 
     fn key(&self) -> StoryKey {
@@ -178,10 +191,10 @@ fn calls(book: &Book) -> Vec<(&'static str, Json, bool)> {
         ("save_prose", json!({ "scene": mira, "text": "Not a scene." }), false),
         ("list_proposals", json!({}), true),
         ("status", json!({}), true),
-        // No model is set up here, so a plan cannot be made: tests/tasks.rs
-        // plans with one, without content too.
-        ("plan", json!({ "what": "scene", "object": scene }), false),
+        ("plan", json!({ "what": "scene", "object": scene }), true),
+        ("plan", json!({}), true),
         ("plan", json!({ "what": "chapter", "object": mira }), false),
+        // Without the direct power; exported with it below.
         ("export", json!({}), false),
         ("apply_proposals", json!({ "proposals": ["nothing-here"] }), false),
         ("reject_proposal", json!({ "proposal": "nothing-here" }), false),
@@ -230,6 +243,12 @@ fn plant_where_others_write(book: &Book) {
     story.set_message(Some(&format!("undone for {MARK}o")));
     story.undo().unwrap();
     story.redo().unwrap();
+    // Kept, so that it not reaching an agent means something.
+    let moves = story.moves().unwrap();
+    assert!(
+        moves.iter().any(|recorded| recorded.message.contains(MARK)),
+        "{moves:?}"
+    );
     story.close().unwrap();
 }
 
@@ -254,6 +273,7 @@ fn refused_calls(book: &Book) -> Vec<(&'static str, Json)> {
         ),
         ("revert", json!({})),
         ("revert", json!({ "to": 1, "message": "back" })),
+        ("run", json!({ "what": "scene", "object": scene })),
         ("brief", json!({ "scene": scene })),
         ("prose", json!({ "scene": scene })),
         ("list_proposals", json!({})),
@@ -292,6 +312,17 @@ fn without_content_no_text_the_author_wrote_reaches_the_agent() {
             "{name} {args} gave the author's text: {given}"
         );
     }
+    // Exported with the direct power, the book is written beside the
+    // story, and only its place comes back.
+    book.trust().set_direct(&book.key(), true).unwrap();
+    let direct = Powers {
+        direct: true,
+        ..Powers::default()
+    };
+    let mut writer = Agent::open_granted(&book.path, book.trust(), direct).unwrap();
+    let (exported, ok) = given(&mut writer, "export", &json!({}));
+    assert!(ok, "{exported}");
+    assert!(!exported.to_lowercase().contains(&MARK.to_lowercase()), "{exported}");
 }
 
 /// Without the content power a name is not looked up, so a refusal says

@@ -384,7 +384,7 @@ fn prepared_batch(agent: &mut Agent, task: Task, scenes: &[Id]) -> Result<Json, 
 
 /// The scenes sent to one of the author's profiles as one run.
 fn recorded_batch(agent: &mut Agent, task: Task, scenes: &[Id], model: &str) -> Result<Json, String> {
-    let mut models = crate::config::load().map_err(|why| set_up(agent, why))?;
+    let mut models = agent.models().map_err(|why| set_up(agent, why))?;
     crate::harness::ask_vendors(&mut models);
     let (plan, refused) = agent.plan_batch(task, scenes, &models, model)?;
     let mut ran = None;
@@ -447,7 +447,7 @@ type Written = Vec<(Id, String)>;
 /// left out. Preparing and submitting both take the book this way, so
 /// their revisions agree. (13.12)
 fn written_for_the_caller(agent: &mut Agent) -> Result<(Written, Vec<Id>), String> {
-    let models = crate::config::load().map_err(|why| set_up(agent, why))?;
+    let models = agent.models().map_err(|why| set_up(agent, why))?;
     let mut kept = Vec::new();
     let mut left_out = Vec::new();
     for (scene, text) in agent.written()? {
@@ -462,7 +462,7 @@ fn written_for_the_caller(agent: &mut Agent) -> Result<(Written, Vec<Id>), Strin
 /// Refused for the caller's model: a scene its content level, or its own
 /// setting, sends to one of the author's models only. (13.12, SAFE-007)
 fn not_routed(agent: &mut Agent, scene: &Id) -> Result<(), String> {
-    let models = crate::config::load().map_err(|why| set_up(agent, why))?;
+    let models = agent.models().map_err(|why| set_up(agent, why))?;
     match agent.routed(scene, &models)? {
         Some(model) => Err(format!(
             "this scene goes only to the author's model {model}, set up for it, so it is given to no agent or other model"
@@ -584,7 +584,7 @@ fn on_a_profile(agent: &mut Agent, task: Task, args: &Json, model: &str) -> Resu
         true => Some(scene_of(agent, required(args, "scene")?)?),
         false => None,
     };
-    let mut models = crate::config::load().map_err(|why| set_up(agent, why))?;
+    let mut models = agent.models().map_err(|why| set_up(agent, why))?;
     crate::harness::ask_vendors(&mut models);
     let mut plan = agent.plan_task(task, scene.as_ref(), &models, model)?;
     if !plan.problems.is_empty() {

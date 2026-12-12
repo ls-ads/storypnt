@@ -304,8 +304,9 @@ impl Answer {
     }
 }
 
-/// `value` without the fields that hold nothing, at every depth.
-fn tidy(value: Json) -> Json {
+/// `value` without the fields that hold nothing, at every depth: an
+/// answer as both faces give it. (AGENT-010's successor; convention 7)
+pub fn tidy(value: Json) -> Json {
     match value {
         Json::Object(object) => Json::Object(
             object
@@ -368,7 +369,7 @@ pub fn run(agent: &mut Agent, name: &str, args: &Json) -> Option<Result<Answer, 
     // Which scenes go only to the author's models, worked out once for
     // the call: everything it answers keeps them from the agent. (13.12)
     if !agent.powers().person {
-        let models = crate::config::load().map_err(|_| tasks::SET_UP.to_string());
+        let models = agent.models().map_err(|_| tasks::SET_UP.to_string());
         if let Err(error) = agent.route(models.as_deref().map_err(String::clone)) {
             return Some(Err(error));
         }

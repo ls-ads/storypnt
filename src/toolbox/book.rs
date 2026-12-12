@@ -119,7 +119,7 @@ fn asked(agent: &mut Agent, args: &Json) -> Result<Asked, String> {
 /// agent is not shown if it cannot be used. (SAFE-017)
 fn planned(agent: &mut Agent, args: &Json) -> Result<(Plan, Vec<crate::config::Configured>), String> {
     let asked = asked(agent, args)?;
-    let mut models = crate::config::load().map_err(|why| set_up(agent, why))?;
+    let mut models = agent.models().map_err(|why| set_up(agent, why))?;
     harness::ask_vendors(&mut models);
     let mut plan = agent.plan_asked(&asked, &models)?;
     if !agent.powers().person && !plan.problems.is_empty() {
@@ -162,9 +162,10 @@ fn run(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
     }
     held_to_budget("run", &mut plan, agent)?;
     let ended = agent.run_plan(&plan, &models)?;
-    let note = match agent.powers().person {
-        true => ended.note.clone(),
-        false => crate::policy::told_to_agents(&ended.state, &ended.note),
+    // No note is none on either face, not the state said again.
+    let note = match (agent.powers().person, ended.note.is_empty()) {
+        (true, _) | (false, true) => ended.note.clone(),
+        (false, false) => crate::policy::told_to_agents(&ended.state, &ended.note),
     };
     let fields = json!({
         "run": ended.run,
