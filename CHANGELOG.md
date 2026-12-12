@@ -459,6 +459,10 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- A scene that a model's `above`, or its own `model`, sends to one of your
+  models only now reaches no agent at all: not by `brief` or `prose`, nor
+  in the book `find_inconsistencies` hands the agent's own model, which
+  names the scenes it left out.
 - `:direct on` now takes the story's name, typed (`:direct on tides`),
   just as granting a power from the command line does: alone it says what
   to type.

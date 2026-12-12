@@ -305,6 +305,12 @@ the model that wrote the scene reads it. A scene drafted by its own model,
 or by an `above` model, is always read by the model that wrote it, so prose
 meant for that model goes to no other.
 
+Nor does it go to an agent, whatever powers it holds. An agent's `brief`
+and `prose` of such a scene are refused, a chapter's prose names it and
+leaves its text out, `find_inconsistencies` for the agent's own model
+reads the book without it and says which scenes it left out by id, and an
+answer the agent submits for it is not kept. You read it as ever.
+
 ## Proxies and certificates
 
 A model elsewhere is reached through the proxy the environment names.

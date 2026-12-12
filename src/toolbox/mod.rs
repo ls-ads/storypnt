@@ -1188,6 +1188,7 @@ fn events(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
 fn brief(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
     let world = agent.world()?;
     let target = read::find(&world, required(args, "scene")?)?;
+    tasks::not_routed_to_agents(agent, &target)?;
     let brief = agent
         .brief(&target)?
         .ok_or_else(|| format!("{} is not a scene in the book", world.name(&target)))?;
@@ -1303,6 +1304,13 @@ fn prose(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
             let mut items = Vec::new();
             for line in &lines[from..to] {
                 let Some(id) = line.slot.id() else { continue };
+                // A scene sent only to the author's models is named, and
+                // its text left out. (13.12)
+                if let Err(why) = tasks::not_routed_to_agents(agent, id) {
+                    parts.push(format!("{} · id {}: {why}", world.name(id), id.as_str()));
+                    items.push(json!({ "scene_id": id.as_str(), "status": "refused", "note": why }));
+                    continue;
+                }
                 let text = agent.prose(id)?.map(|(_, text)| text);
                 parts.push(read::scene_prose(&world, line, text.as_deref()));
                 items.push(json!({
@@ -1325,6 +1333,7 @@ fn prose(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
             let target = read::find(&world, scene)?;
             let scene =
                 read::scene_of(&world, &target).ok_or_else(|| format!("{} has no prose yet", world.name(&target)))?;
+            tasks::not_routed_to_agents(agent, &scene)?;
             let versions = agent.scene_versions(&scene)?;
             let chosen = match whole(args, "version")? {
                 Some(number) => versions

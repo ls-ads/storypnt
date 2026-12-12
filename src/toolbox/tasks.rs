@@ -139,11 +139,21 @@ pub fn start(agent: &mut Agent, name: &str, args: &Json) -> Result<Answer, Strin
         (json!({ "scene_id": scene.as_str() }), prepared)
     } else {
         let story = world.story().ok_or("the story has no sheet of its own")?;
+        let mut item = json!({ "story_id": story.id.as_str() });
         let prepared = match task {
-            Task::FindInconsistencies => tasks::prepare_book(&world, &agent.written()?)?,
+            Task::FindInconsistencies => {
+                let (written, left_out) = written_for_the_caller(agent)?;
+                // Scenes that go only to the author's models are not in
+                // the context: said by id, so the caller knows the book is
+                // read without them.
+                if !left_out.is_empty() {
+                    item["left_out"] = json!(left_out.iter().map(Id::as_str).collect::<Vec<_>>());
+                }
+                tasks::prepare_book(&world, &written)?
+            }
             _ => tasks::prepare_story(&world)?,
         };
-        (json!({ "story_id": story.id.as_str() }), prepared)
+        (item, prepared)
     };
     let Prepared {
         revision,
@@ -336,13 +346,44 @@ fn recorded_batch(agent: &mut Agent, task: Task, scenes: &[Id], model: &str) -> 
     Ok(json!({ "status": "recorded", "run_id": run, "tokens": tokens, "cost": cost, "items": items }))
 }
 
+/// Refused to an agent, as for the caller's model: a scene sent to one of
+/// the author's models only is read by no agent, by brief or by prose, any
+/// more than it is prepared for one. The person reads it as ever.
+/// (13.12, SAFE-007)
+pub(super) fn not_routed_to_agents(agent: &mut Agent, scene: &Id) -> Result<(), String> {
+    match agent.powers().person {
+        true => Ok(()),
+        false => not_routed(agent, scene),
+    }
+}
+
+/// Scenes with their prose, in book order.
+type Written = Vec<(Id, String)>;
+
+/// The book's written scenes the caller's model may have: those no
+/// setting sends to one of the author's models only, and the ids of those
+/// left out. Preparing and submitting both take the book this way, so
+/// their revisions agree. (13.12)
+fn written_for_the_caller(agent: &mut Agent) -> Result<(Written, Vec<Id>), String> {
+    let models = crate::config::load().map_err(|why| set_up(agent, why))?;
+    let mut kept = Vec::new();
+    let mut left_out = Vec::new();
+    for (scene, text) in agent.written()? {
+        match agent.routed(&scene, &models)? {
+            Some(_) => left_out.push(scene),
+            None => kept.push((scene, text)),
+        }
+    }
+    Ok((kept, left_out))
+}
+
 /// Refused for the caller's model: a scene its content level, or its own
 /// setting, sends to one of the author's models only. (13.12, SAFE-007)
 fn not_routed(agent: &mut Agent, scene: &Id) -> Result<(), String> {
     let models = crate::config::load().map_err(|why| set_up(agent, why))?;
     match agent.routed(scene, &models)? {
         Some(model) => Err(format!(
-            "this scene goes only to the author's model {model}, set up for it, so it is not prepared for yours"
+            "this scene goes only to the author's model {model}, set up for it, so it is given to no agent or other model"
         )),
         None => Ok(()),
     }
@@ -514,7 +555,7 @@ pub fn submit(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
             return Err(format!("{name} is about the story, not a scene: give no scene"));
         }
         let now = match task {
-            Task::FindInconsistencies => tasks::prepare_book(&world, &agent.written()?)?.revision,
+            Task::FindInconsistencies => tasks::prepare_book(&world, &written_for_the_caller(agent)?.0)?.revision,
             _ => tasks::prepare_story(&world)?.revision,
         };
         if now != revision {

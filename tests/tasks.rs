@@ -845,18 +845,26 @@ fn with_content_an_agent_is_told_a_call_failed_but_not_the_machines_set_up() {
 /// Several tool calls over one MCP connection with the spend power, under
 /// `budget`: each reply in turn.
 fn over_one_connection(book: &Book, budget: &[&str], calls: &[(&str, Json)]) -> Vec<Json> {
+    let mut flags = vec!["--allow-spend"];
+    flags.extend(budget);
+    over_one_connection_with(book, &[Power::Spend], &flags, calls)
+}
+
+/// Several tool calls over one MCP connection, the story allowing
+/// `powers` and the server started with `flags`.
+fn over_one_connection_with(book: &Book, powers: &[Power], flags: &[&str], calls: &[(&str, Json)]) -> Vec<Json> {
     let story = Story::open(&book.path).unwrap();
     let key = StoryKey::of(&story, &book.path).unwrap();
     drop(story);
-    Trust::at(book.folder.file("state")).set(&key, &[Power::Spend]).unwrap();
+    Trust::at(book.folder.file("state")).set(&key, powers).unwrap();
     let mut requests = vec![json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
         "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "tester", "version": "1" } } })];
     for (n, (tool, arguments)) in calls.iter().enumerate() {
         requests.push(json!({ "jsonrpc": "2.0", "id": n + 2, "method": "tools/call",
             "params": { "name": tool, "arguments": arguments } }));
     }
-    let mut launch = vec!["mcp", book.path.to_str().unwrap(), "--allow-spend"];
-    launch.extend(budget);
+    let mut launch = vec!["mcp", book.path.to_str().unwrap()];
+    launch.extend(flags);
     let mut child = storypnt(book, &launch)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -913,4 +921,65 @@ fn a_budget_is_for_the_whole_connection_not_each_run() {
         second.contains("left of what --budget-tokens granted this connection (1500 spent)"),
         "{second}"
     );
+}
+
+/// A scene sent only to one of the author's models reaches no agent by any
+/// path, content granted or not: not by brief, not by prose, not in the
+/// book read whole for the caller's model; and an answer for it is not
+/// taken. (AGENT-021, SAFE-007, convention 13.12)
+#[test]
+fn a_routed_scene_reaches_no_agent_by_any_path() {
+    let standin = Standin::start(Vec::new());
+    let book = bench(&standin);
+    let config = book.folder.path().join("storypnt").join("providers.ini");
+    let mut ini = std::fs::read_to_string(&config).unwrap();
+    ini.push_str(&format!(
+        "\n[other]\napi = compatible\nmodel = qwen3\nurl = {}/v1\nabove = sex 2\n",
+        standin.url
+    ));
+    std::fs::write(&config, ini).unwrap();
+    let mut story = Story::open(&book.path).unwrap();
+    let world = story.world().unwrap();
+    let events = world.kind_by_key("event").unwrap().id.clone();
+    let sex = world.field_by_key(&events, "sex").unwrap().id.clone();
+    story
+        .set_value(&book.letter, &sex, Side::Both, Some(Value::Number(3)))
+        .unwrap();
+    story
+        .save_prose(&book.letter, "Kept for the author's own model.", AUTHOR, "")
+        .unwrap();
+    drop(story);
+    let letter = book.letter.as_str();
+    let replies = over_one_connection_with(
+        &book,
+        &[Power::Content],
+        &["--allow-content"],
+        &[
+            ("brief", json!({ "scene": letter })),
+            ("prose", json!({ "scene": letter })),
+            ("find_inconsistencies", json!({ "model": "caller" })),
+            (
+                "submit_task",
+                json!({ "task": "draft_scene", "scene": letter, "model": "caller",
+                "revision": "r", "result": { "prose": "Taken anyway." } }),
+            ),
+            ("brief", json!({ "scene": book.stair.as_str() })),
+        ],
+    );
+    for reply in &replies[..2] {
+        let said = reply.to_string();
+        assert_eq!(reply["result"]["isError"], true, "{said}");
+        assert!(said.contains("goes only to the author's model other"), "{said}");
+    }
+    let whole = replies[2].to_string();
+    assert!(!whole.contains("Kept for the author"), "{whole}");
+    let answer: Json = serde_json::from_str(replies[2]["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(answer["left_out"].as_array().map(Vec::len), Some(1), "{answer}");
+    let submitted = replies[3].to_string();
+    assert_eq!(replies[3]["result"]["isError"], true, "{submitted}");
+    assert!(
+        submitted.contains("goes only to the author's model other"),
+        "{submitted}"
+    );
+    assert_ne!(replies[4]["result"]["isError"], true, "{}", replies[4]);
 }
