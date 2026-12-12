@@ -439,6 +439,13 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- An agent's changes over MCP carry `mcp:` and the name its program
+  gives, such as `mcp:claude-code`, and `mcp:agent` until it gives one.
+  An unknown tool is refused as "there is no tool `NAME`".
+- A field kept from agents, such as the publishing sheet's contact, is
+  shown to them as `(kept from agents)` whether or not it holds anything.
+- An agent refused a task for the author's model set-up is not told the
+  set-up itself, such as a key's variable or a file's path.
 - `config add` and `config set` take a model's address as `--endpoint`,
   the word every datapnt tool uses; `--url` is refused with the new name.
   `providers.ini` still keeps it as `url`.

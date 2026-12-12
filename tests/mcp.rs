@@ -274,7 +274,7 @@ fn an_agent_is_never_shown_the_authors_contact_details() {
     story.set_text(&publishing, &author, Side::Both, "A. R. Vale").unwrap();
     let sheet = fixture.read("read", json!({ "object": publishing.as_str() }));
     assert!(sheet.contains("A. R. Vale"), "{sheet}");
-    assert!(sheet.contains("not shown to agents"), "{sheet}");
+    assert!(sheet.contains("(kept from agents)"), "{sheet}");
     assert!(!sheet.contains("Quay Street") && !sheet.contains("0199"), "{sheet}");
     let found = fixture.read("list", json!({ "query": "Quay Street" }));
     assert!(!found.contains("publishing"), "{found}");
@@ -446,7 +446,8 @@ fn an_agents_changes_carry_the_name_its_client_gives() {
         .into_iter()
         .map(|proposal| proposal.who)
         .collect();
-    assert_eq!(who, ["claude-code", "codex-cli", "agent Author"]);
+    // Marked as come over MCP, a name cannot pass for the author.
+    assert_eq!(who, ["mcp:claude-code", "mcp:codex-cli", "mcp:Author"]);
 }
 
 // ---- reading ----
@@ -771,7 +772,7 @@ fn an_agents_prose_is_kept_as_its_own_version_and_waits_behind_the_authors() {
     );
     let outline = fixture.read("outline", json!({}));
     assert!(
-        outline.contains("2. Mira finds the letter · 7 words, version 1 by claude-code"),
+        outline.contains("2. Mira finds the letter · 7 words, version 1 by mcp:claude-code"),
         "{outline}"
     );
 
@@ -1079,4 +1080,48 @@ fn a_change_with_no_value_names_the_keys_it_has() {
     assert!(said.contains("say the value"), "{said}");
     assert!(said.contains("the change has"), "{said}");
     assert!(said.contains("values"), "{said}");
+}
+
+/// The family's errors: an unknown tool is a protocol error naming it,
+/// an argument against the schema is the tool's own error, and an older
+/// protocol version storypnt does not know is answered in 2025-11-25.
+/// (AGENT-023)
+#[test]
+fn errors_and_versions_are_answered_as_the_family_answers_them() {
+    let mut fixture = Fixture::new();
+    let unknown = fixture.send("tools/call", json!({ "name": "unheard_of", "arguments": {} }));
+    assert_eq!(unknown["error"]["code"], -32602, "{unknown}");
+    assert_eq!(unknown["error"]["message"], "there is no tool `unheard_of`");
+    let wrong = fixture.send(
+        "tools/call",
+        json!({ "name": "outline", "arguments": { "limit": "many" } }),
+    );
+    assert_eq!(wrong["result"]["isError"], true, "{wrong}");
+    let old = fixture.send("initialize", json!({ "protocolVersion": "2024-01-01" }));
+    assert_eq!(old["result"]["protocolVersion"], "2025-11-25", "{old}");
+}
+
+/// The contact, which agents are kept from, shows the same mark whether
+/// it holds anything or not, and the mark gives no reason. (AGENT-024)
+#[test]
+fn a_kept_field_shows_the_same_mark_empty_or_not() {
+    let mut fixture = Fixture::new();
+    let publishing = fixture.story.world().unwrap().objects_of_key("publishing")[0]
+        .id
+        .clone();
+    let empty = fixture.read("read", json!({ "object": publishing.as_str() }));
+    let contact = field(&mut fixture.story, "publishing", "contact");
+    fixture
+        .story
+        .set_text(&publishing, &contact, Side::Both, "12 Quay Street")
+        .unwrap();
+    let full = fixture.read("read", json!({ "object": publishing.as_str() }));
+    let marked = |sheet: &str| {
+        sheet
+            .lines()
+            .find(|line| line.contains("(kept from agents)"))
+            .map(str::to_string)
+    };
+    assert!(marked(&empty).is_some(), "{empty}");
+    assert_eq!(marked(&empty), marked(&full));
 }

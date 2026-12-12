@@ -68,7 +68,9 @@ pub struct Server {
 }
 
 impl Server {
-    pub fn new(agent: Agent) -> Server {
+    pub fn new(mut agent: Agent) -> Server {
+        // Until the client gives its name, its changes carry this one.
+        agent.call("mcp:agent");
         Server { agent }
     }
 
@@ -138,10 +140,11 @@ impl Server {
         }
     }
 
-    /// The agent says who it is: its changes carry that name. (AGENT-005)
+    /// The agent says who it is: its changes carry that name, marked as
+    /// come over MCP. (AGENT-005, AGENT-022)
     fn take_name(&mut self, client: &Json) {
         if let Some(name) = client.get("name").and_then(Json::as_str) {
-            self.agent.call(name);
+            self.agent.call(&format!("mcp:{name}"));
         }
     }
 
@@ -220,7 +223,7 @@ impl Server {
                     return Err((INVALID_PARAMS, "a tool's arguments are an object".to_string()));
                 }
                 let outcome = tools::run(&mut self.agent, name, &arguments)
-                    .ok_or_else(|| (INVALID_PARAMS, format!("storypnt has no tool called {name}")))?;
+                    .ok_or_else(|| (INVALID_PARAMS, format!("there is no tool `{name}`")))?;
                 Ok(tool_result(outcome.map(|answer| answer.json)))
             }
             "prompts/list" => {

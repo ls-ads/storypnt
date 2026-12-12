@@ -543,3 +543,61 @@ fn on_the_command_line_a_batch_goes_to_a_model_after_a_yes() {
     let (_, prose) = story.prose(&book.letter).unwrap().unwrap();
     assert_eq!(prose, "The letter was under the step.");
 }
+
+/// One tool call over MCP with the spend power, allowed for the story.
+fn over_mcp_with_spend(book: &Book, tool: &str, arguments: Json) -> Json {
+    let story = Story::open(&book.path).unwrap();
+    let key = StoryKey::of(&story, &book.path).unwrap();
+    drop(story);
+    Trust::at(book.folder.file("state")).set(&key, &[Power::Spend]).unwrap();
+    let requests = [
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "tester", "version": "1" } } }),
+        json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": { "name": tool, "arguments": arguments } }),
+    ];
+    let mut child = storypnt(
+        book,
+        &["mcp", book.path.to_str().unwrap(), "--allow-spend", "--budget", "1"],
+    )
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped())
+    .spawn()
+    .unwrap();
+    {
+        let mut input = child.stdin.take().unwrap();
+        for request in &requests {
+            writeln!(input, "{request}").unwrap();
+        }
+    }
+    let output = child.wait_with_output().unwrap();
+    text(&output.stdout)
+        .lines()
+        .map(|line| serde_json::from_str::<Json>(line).unwrap())
+        .find(|reply| reply["id"] == 2)
+        .unwrap()
+}
+
+/// An agent is not told the machine's set-up: not the variable a key is
+/// kept in, nor where providers.ini is. (SAFE-017)
+#[test]
+fn an_agent_is_not_told_where_the_keys_are_kept() {
+    let book = Book::new();
+    let config = book.folder.path().join("storypnt");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(
+        config.join("providers.ini"),
+        "[hosted]\napi = compatible\nmodel = m\nurl = http://127.0.0.1:9/v1\nkey_env = STORYPNT_TEST_NEVER_SET\n",
+    )
+    .unwrap();
+    let reply = over_mcp_with_spend(
+        &book,
+        "draft_scene",
+        json!({ "scene": book.letter.as_str(), "model": "hosted" }),
+    );
+    let said = reply.to_string();
+    assert_eq!(reply["result"]["isError"], true, "{said}");
+    for kept in ["STORYPNT_TEST_NEVER_SET", "providers.ini", "127.0.0.1"] {
+        assert!(!said.contains(kept), "{kept} in {said}");
+    }
+}

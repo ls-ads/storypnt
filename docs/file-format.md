@@ -178,9 +178,9 @@ and `name` says which:
 - for a model's, it is the model's id and its vendor, such as
   `claude-opus-5-5 (Anthropic)`, and `tokens_in`, `tokens_out` and `cost`
   say what the version took;
-- for an agent's, it is the name the agent gives itself, such as
-  `claude-code`, cut to 40 characters, with `agent` put in front of one
-  that reads as `author` or `you`.
+- for an agent's, it is the name the agent gives itself, after `mcp:`
+  over MCP, such as `mcp:claude-code`, cut to 40 characters, with `agent`
+  put in front of one that reads as `author` or `you`.
 
 `based_on` is the version that stood when a version was made, and
 `storypnt authorship` follows it back to count who wrote each word. Each

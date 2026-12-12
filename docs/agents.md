@@ -91,13 +91,12 @@ standard error.
 
 ## The agent's name
 
-Every change an agent makes or asks for carries its name: the name its
-program gives when it connects, such as `claude-code`. Until it gives one,
-it is `agent`. A name is kept to one line and 40 characters, without the
-characters that print as nothing.
+Every change an agent makes or asks for carries its name: `mcp:` and the
+name its program gives when it connects, such as `mcp:claude-code`. Until
+it gives one, it is `mcp:agent`. A name is kept to one line and 40
+characters, without the characters that print as nothing.
 
-An agent cannot pass for you. A name that reads as the author, such as
-`author`, `The Author` or `you`, has `agent` put in front of it.
+An agent cannot pass for you: its name always starts with `mcp:`.
 
 ## Tools
 

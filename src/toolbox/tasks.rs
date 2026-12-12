@@ -286,13 +286,16 @@ fn prepared_batch(agent: &mut Agent, task: Task, scenes: &[Id]) -> Result<Json, 
 /// The scenes sent to one of the author's profiles as one run.
 fn recorded_batch(agent: &mut Agent, task: Task, scenes: &[Id], model: &str) -> Result<Json, String> {
     let powers = agent.powers();
-    let mut models = crate::config::load()?;
+    let mut models = crate::config::load().map_err(|why| set_up(agent, why))?;
     crate::harness::ask_vendors(&mut models);
     let (plan, refused) = agent.plan_batch(task, scenes, &models, model)?;
     let mut ran = None;
     if let Some(mut plan) = plan {
         if !plan.problems.is_empty() {
-            return Err(format!("{} cannot start: {}", task.name(), plan.problems.join("; ")));
+            return Err(set_up(
+                agent,
+                format!("{} cannot start: {}", task.name(), plan.problems.join("; ")),
+            ));
         }
         held_to_budget(task.name(), &mut plan, powers.spend)?;
         ran = Some(agent.run_task(&plan, &models)?);
@@ -322,6 +325,19 @@ fn recorded_batch(agent: &mut Agent, task: Task, scenes: &[Id], model: &str) -> 
         .as_ref()
         .map_or((None, 0, 0), |(ran, _)| (Some(ran.run), ran.tokens, ran.cost));
     Ok(json!({ "status": "recorded", "run_id": run, "tokens": tokens, "cost": cost, "items": items }))
+}
+
+/// What went wrong with the author's model set-up, for whoever asked: the
+/// person sees it whole; an agent is not told the machine's set-up (a
+/// key's variable, a path, an endpoint), only where the author can see
+/// it. (SAFE-017, convention 5.2)
+fn set_up(agent: &Agent, why: String) -> String {
+    match agent.powers().person {
+        true => why,
+        false => "the author's model set-up cannot be used for this now; storypnt plan or storypnt config check, \
+                  on the author's terminal, says why"
+            .to_string(),
+    }
 }
 
 /// Refused without the spend power, unless the person is at the command
@@ -367,11 +383,14 @@ fn on_a_profile(agent: &mut Agent, task: Task, args: &Json, model: &str) -> Resu
         true => Some(scene_of(agent, required(args, "scene")?)?),
         false => None,
     };
-    let mut models = crate::config::load()?;
+    let mut models = crate::config::load().map_err(|why| set_up(agent, why))?;
     crate::harness::ask_vendors(&mut models);
     let mut plan = agent.plan_task(task, scene.as_ref(), &models, model)?;
     if !plan.problems.is_empty() {
-        return Err(format!("{name} cannot start: {}", plan.problems.join("; ")));
+        return Err(set_up(
+            agent,
+            format!("{name} cannot start: {}", plan.problems.join("; ")),
+        ));
     }
     held_to_budget(name, &mut plan, powers.spend)?;
     let (ran, steps) = agent.run_task(&plan, &models)?;

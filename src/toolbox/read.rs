@@ -166,9 +166,9 @@ pub fn object(world: &World, id: &Id, at: Option<&Id>) -> String {
             side => format!(" ({}, {})", world.direction(id, side), side.as_str()),
         };
         let mut value = match &row.value {
-            Some(_) if kept_from_agents(&sheet.kind, &row.field) => {
-                "(the author's own: not shown to agents)".to_string()
-            }
+            // The same mark whether it holds anything or not, and no why:
+            // either would tell what is kept. (AGENT-024, convention 8.2a)
+            _ if kept_from_agents(&sheet.kind, &row.field) => "(kept from agents)".to_string(),
             Some(value) => value_words(&row.field, value, &row.shown),
             None => "—".to_string(),
         };

@@ -152,3 +152,22 @@ fn the_brief_compiler_and_the_checks_read_nothing_but_the_story() {
         }
     }
 }
+
+/// A program storypnt starts (an agent's program, a key command, the
+/// editor) inherits the person's environment and is given nothing more:
+/// so no key storypnt resolved for one vendor can reach another program.
+/// (SAFE-019, convention 5.3)
+#[test]
+fn no_child_program_is_handed_anything_in_its_environment() {
+    for (name, source) in sources() {
+        for line in code(&source) {
+            for adding in [".env(", ".envs("] {
+                assert!(
+                    !line.contains(adding),
+                    "src/{name} gives a child program something in its environment: {}",
+                    line.trim()
+                );
+            }
+        }
+    }
+}
