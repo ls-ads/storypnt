@@ -458,8 +458,8 @@ fn the_page_reader_finds_tables_and_passes_over_other_rows() {
     assert_eq!(tables, BTreeMap::from([("kind".to_string(), kind)]));
 }
 
-/// What a person meets first is there: the README shows the program and
-/// links install steps with a section for each platform, the contributing
+/// What a person meets first is there: the README links the page that
+/// shows the program, and links install steps with a section for each platform, the contributing
 /// guide, the security policy and the changelog; the security policy says
 /// how to report a problem; and the version is MAJOR.MINOR.PATCH, with the
 /// changelog keeping to semantic versioning. (ENG-007)
@@ -467,11 +467,19 @@ fn the_page_reader_finds_tables_and_passes_over_other_rows() {
 fn the_public_basics_are_in_place() {
     let readme = read(&repo().join("README.md"));
     let links: Vec<String> = links_in(&readme).into_iter().map(|link| link.target).collect();
-    let image = links
-        .iter()
-        .find(|link| link.starts_with("docs/images/") && link.ends_with(".svg"))
-        .expect("the README shows a picture of storypnt");
-    assert!(repo().join(image).is_file(), "{image}");
+    // The README keeps to the family's short layout; the picture is on
+    // the page it links for the whole tour.
+    assert!(
+        links.iter().any(|link| link == "docs/overview.md"),
+        "the README does not link the overview"
+    );
+    let overview = read(&repo().join("docs/overview.md"));
+    let image = links_in(&overview)
+        .into_iter()
+        .map(|link| link.target)
+        .find(|link| link.starts_with("images/") && link.ends_with(".svg"))
+        .expect("the overview shows a picture of storypnt");
+    assert!(repo().join("docs").join(&image).is_file(), "{image}");
     for page in ["docs/install.md", "CONTRIBUTING.md", "SECURITY.md", "CHANGELOG.md"] {
         assert!(links.iter().any(|link| link == page), "the README does not link {page}");
         assert!(read(&repo().join(page)).len() > 200, "{page} is all but empty");
