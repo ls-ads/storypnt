@@ -211,6 +211,8 @@ impl Offer {
 pub fn begin(story: &mut Story, offer: &Offer) -> Result<i64, String> {
     let run = story.start_run(&NewRun {
         model: &offer.model.model.name,
+        model_id: &offer.model.model.id,
+        actor: "",
         scope: &Scope::Talk.key(),
         limit_tokens: offer.limit_tokens as i64,
         limit_cost: offer.limit_cost as i64,

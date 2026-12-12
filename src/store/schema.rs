@@ -208,6 +208,9 @@ CREATE TABLE version (
     cost          INTEGER NOT NULL DEFAULT 0,
     text          TEXT NOT NULL,
     brief         TEXT NOT NULL,
+    model         TEXT NOT NULL DEFAULT '',
+    profile       TEXT NOT NULL DEFAULT '',
+    actor         TEXT NOT NULL DEFAULT '',
     UNIQUE (scene_id, number)
 ) STRICT;
 
@@ -297,7 +300,9 @@ CREATE TABLE run (
     tokens_out   INTEGER NOT NULL DEFAULT 0,
     cost         INTEGER NOT NULL DEFAULT 0,
     estimate     INTEGER NOT NULL DEFAULT 0,
-    note         TEXT NOT NULL DEFAULT ''
+    note         TEXT NOT NULL DEFAULT '',
+    model_id     TEXT NOT NULL DEFAULT '',
+    actor        TEXT NOT NULL DEFAULT ''
 ) STRICT;
 
 -- One step of a run: draft, revise, seam, keep, extract or check one

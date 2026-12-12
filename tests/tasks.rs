@@ -106,6 +106,14 @@ fn a_draft_prepared_for_the_caller_is_kept_from_its_answer_as_a_version_of_its_o
     // The model the caller named, and the agent, are both on the version.
     let versions = call(&mut agent, "list_versions", json!({ "scene": scene })).unwrap();
     assert!(versions.to_string().contains("qwen3, from claude-code"), "{versions}");
+    // And kept as three things apart: the model, the profile, the actor.
+    // (Convention 13.7)
+    let version = &versions["items"][0];
+    assert_eq!(
+        (&version["model"], &version["profile"], &version["actor"]),
+        (&json!("qwen3"), &json!("caller"), &json!("claude-code")),
+        "{versions}"
+    );
 
     // The scene has moved on: the same revision is stale now.
     let again = call(
@@ -354,6 +362,18 @@ fn over_mcp_a_task_on_a_profile_spends_within_the_grant_and_says_only_ids_withou
     // Without the content power: ids, counts and storypnt's own words only.
     assert_eq!(answer["note"], json!(null), "{answer}");
     assert!(!answer.to_string().contains("under the step"), "{answer}");
+
+    // The run and its version keep the model, the profile and the actor
+    // apart. (Convention 13.7)
+    let mut story = Story::open(&book.path).unwrap();
+    let run = story.runs().unwrap().remove(0);
+    assert_eq!((run.model.as_str(), run.actor.as_str()), ("local", "mcp:tester"));
+    assert!(!run.model_id.is_empty());
+    let (version, _) = story.prose(&book.letter).unwrap().unwrap();
+    assert_eq!(
+        (version.model.as_str(), version.profile.as_str(), version.actor.as_str()),
+        (run.model_id.as_str(), "local", "mcp:tester")
+    );
 }
 
 /// The scene id a prepared book gives its first written scene.

@@ -13,10 +13,13 @@ impl Story {
     /// of one step that read it, as storypnt's own model's reading is
     /// kept: `check` shows it beside the checks' findings. (AGENT-020)
     pub fn keep_reading(&mut self, model: &str, scene: &Id, version: &Id, note: &str) -> Result<(), String> {
+        let who = self.who.clone();
         self.store.transaction(|store| {
             let steps = [("check", scene.as_str(), model)];
             let run = store.insert_run(&NewRun {
                 model,
+                model_id: "",
+                actor: &who,
                 scope: "check_scene",
                 limit_tokens: 0,
                 limit_cost: 0,
@@ -56,12 +59,15 @@ impl Story {
                 kept.push((scene.clone(), version.id, note.clone()));
             }
         }
+        let who = self.who.clone();
         self.store.transaction(|store| {
             let run = match run {
                 Some(run) => run,
                 None => {
                     let made = store.insert_run(&NewRun {
                         model,
+                        model_id: "",
+                        actor: &who,
                         scope: "inconsistencies",
                         limit_tokens: 0,
                         limit_cost: 0,
@@ -93,8 +99,11 @@ impl Story {
 
     /// Keep a new run, its steps all waiting, and the run running: all of
     /// it, or nothing, should storypnt be stopped halfway.
+    /// Keep a new run, started by whoever acts on the story now.
     pub fn start_run(&mut self, new: &NewRun<'_>) -> Result<RunRow, String> {
-        self.store.transaction(|store| store.insert_run(new))
+        let who = self.who.clone();
+        let new = NewRun { actor: &who, ..*new };
+        self.store.transaction(|store| store.insert_run(&new))
     }
 
     /// Note where the story stands as a run first begins, to know later

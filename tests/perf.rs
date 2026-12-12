@@ -429,6 +429,9 @@ fn who_wrote_a_book_drafted_over_and_revised_is_quick() {
     let mut story = Story::create(&path).unwrap();
     let written = |brief: &'static str| storypnt::tools::Written {
         signature: "claude-opus-5-5 (Anthropic)",
+        model: "claude-opus-5-5",
+        profile: "opus",
+        actor: "author",
         brief,
         fingerprint: "",
         tokens_in: 1,

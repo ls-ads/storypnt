@@ -697,12 +697,17 @@ impl Story {
     /// An event on the page that no scene tells yet has a scene in the book
     /// all the same; the scene that holds its prose is made first, as it is
     /// for the author's prose, as a change in the agent's name.
+    /// `model` is the model the caller reports, for prose its own model
+    /// drafted for a task, with `caller` as its profile; empty for prose
+    /// the agent wrote. `actor` is the agent. (Convention 13.7)
     pub(crate) fn save_agent_prose(
         &mut self,
         who: &str,
+        origin: (&str, &str, &str),
         target: &Id,
         text: &str,
     ) -> Result<Option<SavedProse>, String> {
+        let (model, profile, actor) = origin;
         let text = crate::values::long_text(text);
         let world = self.world()?;
         let scene = if world.is_kind(target, "scene") {
@@ -743,6 +748,9 @@ impl Story {
                     text: &text,
                     writer: "agent",
                     name: who,
+                    model,
+                    profile,
+                    actor,
                     state_version,
                     brief: &brief,
                     fingerprint: &fingerprint,

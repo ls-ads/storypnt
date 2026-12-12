@@ -651,7 +651,8 @@ impl Agent {
     /// Keep prose for a scene as a new version, marked as this agent's.
     /// `None` if it is the current version already, word for word.
     pub fn save_prose(&mut self, target: &Id, text: &str) -> Result<Option<SavedProse>, String> {
-        self.story.save_agent_prose(&self.name, target, text)
+        self.story
+            .save_agent_prose(&self.name, ("", "", &self.name), target, text)
     }
 
     /// Who a result the agent's own model made is kept as: the model it
@@ -672,7 +673,8 @@ impl Agent {
     /// prose is kept: never current over the author's own words.
     pub fn save_submitted_prose(&mut self, model: &str, target: &Id, text: &str) -> Result<Option<SavedProse>, String> {
         let who = self.submitted_by(model);
-        self.story.save_agent_prose(&who, target, text)
+        self.story
+            .save_agent_prose(&who, (model, "caller", &self.name), target, text)
     }
 
     /// The run a task on one of the author's profiles would be. (13.4)

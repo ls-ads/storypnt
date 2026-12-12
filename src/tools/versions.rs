@@ -39,6 +39,11 @@ pub use crate::prose::count_words;
 pub struct Written<'a> {
     /// The model and its vendor: `claude-opus-5-5 (Anthropic)`.
     pub signature: &'a str,
+    /// The model its endpoint was asked for, the profile in providers.ini
+    /// that names it, and who started the run. (Convention 13.7)
+    pub model: &'a str,
+    pub profile: &'a str,
+    pub actor: &'a str,
     /// The brief it was sent, whole.
     pub brief: &'a str,
     pub fingerprint: &'a str,
@@ -258,6 +263,9 @@ impl Story {
                 text: &text,
                 writer: &row.writer,
                 name: &row.name,
+                model: &row.model,
+                profile: &row.profile,
+                actor: &row.actor,
                 state_version,
                 brief: &brief,
                 fingerprint: &fingerprint,
@@ -315,6 +323,11 @@ impl Story {
         let (tokens_in, tokens_out, cost) = written.map_or((0, 0, 0), |written| {
             (written.tokens_in, written.tokens_out, written.cost)
         });
+        // Prose a person keeps has no model and no profile: only who acted.
+        let who = self.who.clone();
+        let (model, profile, actor) = written.map_or(("", "", who.as_str()), |written| {
+            (written.model, written.profile, written.actor)
+        });
         self.change(|recorder, world| {
             let current = built_in_field(world, "scene", "current")?;
             let row = recorder.store().insert_version(&NewVersion {
@@ -322,6 +335,9 @@ impl Story {
                 text: &text,
                 writer,
                 name,
+                model,
+                profile,
+                actor,
                 state_version,
                 brief: &brief,
                 fingerprint: &fingerprint,

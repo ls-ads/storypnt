@@ -400,6 +400,9 @@ removed.
 | `cost` | INTEGER | What it cost, in millionths of a dollar. |
 | `text` | TEXT | The prose. |
 | `brief` | TEXT | The scene's brief when it was made, word for word; empty if it had none. |
+| `model` | TEXT | The model as the endpoint or the calling agent named it; empty for words a person kept. |
+| `profile` | TEXT | The profile in `providers.ini` that sent it, or `caller` for a calling agent's own model; empty otherwise. |
+| `actor` | TEXT | Who asked for it: `author`, an agent such as `mcp:claude-code`, or the command line. Empty before format 5. |
 
 `state_version`: a numbered record of every object, value and held field.
 
@@ -485,6 +488,8 @@ removed.
 | `cost` | INTEGER | What it has cost so far, in millionths of a dollar. |
 | `estimate` | INTEGER | What it was expected to cost when it started, in millionths of a dollar. |
 | `note` | TEXT | Why it ended as it did; empty while it runs. |
+| `model_id` | TEXT | The model its endpoint is asked for, beside `model`, which names the profile. |
+| `actor` | TEXT | Who started it, as for a version. |
 
 `run_step`: one job of a run.
 

@@ -222,8 +222,10 @@ pub struct Plan {
     pub scope: Scope,
     /// The scope in words.
     pub described: String,
-    /// The model the run uses where a scene does not name its own.
+    /// The model the run uses where a scene does not name its own: its
+    /// profile in providers.ini, and the model its endpoint is asked for.
     pub model: String,
+    pub model_id: String,
     pub steps: Vec<Step>,
     /// Scenes left as they are, and why; scenes that are current are only
     /// counted.
@@ -405,6 +407,10 @@ pub fn plan(story: &mut Story, scope: Scope, models: &[Configured], model: Optio
     let mut plan = Plan {
         described: scope.described(&world),
         scope,
+        model_id: planner
+            .model(&run_model)
+            .map(|model| model.id.clone())
+            .unwrap_or_default(),
         model: run_model.clone(),
         steps: Vec::new(),
         passed: Vec::new(),
@@ -490,6 +496,7 @@ pub fn plan_resume(story: &mut Story, run: &RunRow, models: &[Configured]) -> Re
     let mut plan = Plan {
         described: scope.described(&world),
         scope,
+        model_id: run.model_id.clone(),
         model: run.model.clone(),
         steps: Vec::new(),
         passed: Vec::new(),

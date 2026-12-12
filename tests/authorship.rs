@@ -16,6 +16,9 @@ const MODEL: &str = "claude-opus-5-5 (Anthropic)";
 fn written(brief: &str) -> Written<'_> {
     Written {
         signature: MODEL,
+        model: "claude-opus-5-5",
+        profile: "opus",
+        actor: "author",
         brief,
         fingerprint: "",
         tokens_in: 1_200,

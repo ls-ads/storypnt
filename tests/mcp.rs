@@ -673,6 +673,8 @@ fn an_agent_reads_what_the_checks_find() {
     let steps = [("check", stair.as_str(), "opus")];
     let new = NewRun {
         model: "opus",
+        model_id: "",
+        actor: "",
         scope: "book",
         limit_tokens: 0,
         limit_cost: 0,

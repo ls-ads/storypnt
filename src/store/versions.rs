@@ -36,6 +36,14 @@ pub struct VersionRow {
     pub tokens_out: i64,
     /// In millionths of a dollar.
     pub cost: i64,
+    /// Who made it, as three things kept apart (convention 13.7): the
+    /// model as the endpoint or the caller reported it, the profile in
+    /// providers.ini (`caller` for the caller's own model), and the actor
+    /// that asked: `author`, an agent such as `mcp:claude-code`, or
+    /// `storypnt cli`. Empty where it is not known, as before format 5.
+    pub model: String,
+    pub profile: String,
+    pub actor: String,
 }
 
 /// What a new prose version is made of.
@@ -52,6 +60,9 @@ pub struct NewVersion<'a> {
     pub tokens_in: i64,
     pub tokens_out: i64,
     pub cost: i64,
+    pub model: &'a str,
+    pub profile: &'a str,
+    pub actor: &'a str,
 }
 
 /// A numbered version of the state.
@@ -90,7 +101,7 @@ pub struct DraftRow {
 }
 
 const VERSION_COLUMNS: &str = "id, scene_id, number, writer, name, made, state_version, fingerprint, \
-                               based_on, words, tokens_in, tokens_out, cost";
+                               based_on, words, tokens_in, tokens_out, cost, model, profile, actor";
 
 fn read_version(row: &rusqlite::Row<'_>) -> rusqlite::Result<VersionRow> {
     Ok(VersionRow {
@@ -107,6 +118,9 @@ fn read_version(row: &rusqlite::Row<'_>) -> rusqlite::Result<VersionRow> {
         tokens_in: row.get(10)?,
         tokens_out: row.get(11)?,
         cost: row.get(12)?,
+        model: row.get(13)?,
+        profile: row.get(14)?,
+        actor: row.get(15)?,
     })
 }
 
@@ -118,10 +132,11 @@ impl Store {
         let row = self.first(
             &format!(
                 "INSERT INTO version (id, scene_id, number, text, writer, name, made, state_version,
-                                      brief, fingerprint, based_on, words, tokens_in, tokens_out, cost)
+                                      brief, fingerprint, based_on, words, tokens_in, tokens_out, cost,
+                                      model, profile, actor)
                  VALUES ({NEW_ID}, ?1,
                          (SELECT COALESCE(MAX(number), 0) + 1 FROM version WHERE scene_id = ?1),
-                         ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+                         ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
                  RETURNING {VERSION_COLUMNS}"
             ),
             params![
@@ -138,6 +153,9 @@ impl Store {
                 new.tokens_in,
                 new.tokens_out,
                 new.cost,
+                new.model,
+                new.profile,
+                new.actor,
             ],
             read_version,
         )?;

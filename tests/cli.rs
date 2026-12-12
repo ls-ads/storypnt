@@ -382,6 +382,9 @@ fn authorship_prints_who_wrote_the_book_or_a_scene() {
         .unwrap();
     let drafted = Written {
         signature: "claude-opus-5-5 (Anthropic)",
+        model: "claude-opus-5-5",
+        profile: "opus",
+        actor: "author",
         brief: "the brief",
         fingerprint: "",
         tokens_in: 10,

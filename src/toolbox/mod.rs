@@ -1313,6 +1313,10 @@ fn versions(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
                 "version_id": version.id.as_str(),
                 "number": version.number,
                 "writer": read::writer(version),
+                // Who made it, as three things apart, where known. (13.7)
+                "model": (!version.model.is_empty()).then_some(version.model.as_str()),
+                "profile": (!version.profile.is_empty()).then_some(version.profile.as_str()),
+                "actor": (!version.actor.is_empty()).then_some(version.actor.as_str()),
                 "words": version.words,
                 "state": (version.state_version > 0).then_some(version.state_version),
                 "current": is_current.then_some(true),

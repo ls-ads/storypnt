@@ -102,6 +102,8 @@ pub fn start(story: &mut Story, plan: &Plan) -> Result<i64, String> {
             story
                 .start_run(&NewRun {
                     model: &plan.model,
+                    model_id: &plan.model_id,
+                    actor: "",
                     scope: &scope,
                     limit_tokens,
                     limit_cost,
@@ -153,6 +155,7 @@ pub fn work(
         history: story.model_use()?,
         story,
         run,
+        actor: row.actor.clone(),
         scope: Scope::from_key(&row.scope),
         began,
         limit_hit: None,
@@ -224,6 +227,8 @@ enum Next {
 struct Worker<'m> {
     story: Story,
     run: i64,
+    /// Who started the run, kept on each version it writes. (13.7)
+    actor: String,
     scope: Option<Scope>,
     /// Where the story stood when the run first began. A version or a
     /// proposal newer than that is the run's own work, or came while it
@@ -545,6 +550,9 @@ impl Worker<'_> {
         let (brief_text, fingerprint) = (brief.text(), brief.fingerprint());
         let written = Written {
             signature: &signature,
+            model: &model.id,
+            profile: &model.name,
+            actor: &self.actor,
             brief: &brief_text,
             fingerprint: &fingerprint,
             tokens_in: usage.input as i64,

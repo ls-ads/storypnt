@@ -47,6 +47,11 @@ pub struct RunRow {
     /// What it was expected to cost when it started.
     pub estimate: i64,
     pub note: String,
+    /// `model` is the profile in providers.ini; beside it, the model as
+    /// its endpoint reports it, and the actor that started the run.
+    /// (Convention 13.7)
+    pub model_id: String,
+    pub actor: String,
 }
 
 /// One step of a run.
@@ -71,7 +76,11 @@ pub struct StepRow {
 
 /// A new run's settings.
 pub struct NewRun<'a> {
+    /// The profile in providers.ini, and the model its endpoint reports.
     pub model: &'a str,
+    pub model_id: &'a str,
+    /// Who started it. (Convention 13.7)
+    pub actor: &'a str,
     pub scope: &'a str,
     pub limit_tokens: i64,
     pub limit_cost: i64,
@@ -91,7 +100,7 @@ pub struct StepEnd<'a> {
 }
 
 const RUN_COLUMNS: &str = "seq, id, started, model, scope, state, limit_tokens, limit_cost,
-                           tokens_in, tokens_out, cost, estimate, note";
+                           tokens_in, tokens_out, cost, estimate, note, model_id, actor";
 
 const STEP_COLUMNS: &str = "run_seq, n, job, scene_id, model, state, tokens_in, tokens_out, cost, version_id, note";
 
@@ -110,6 +119,8 @@ fn read_run(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunRow> {
         cost: row.get(10)?,
         estimate: row.get(11)?,
         note: row.get(12)?,
+        model_id: row.get(13)?,
+        actor: row.get(14)?,
     })
 }
 
@@ -135,8 +146,8 @@ impl Store {
         let run = self
             .first(
                 &format!(
-                    "INSERT INTO run (id, started, model, scope, state, limit_tokens, limit_cost, estimate)
-                     VALUES ({NEW_ID}, ?1, ?2, ?3, 'running', ?4, ?5, ?6)
+                    "INSERT INTO run (id, started, model, scope, state, limit_tokens, limit_cost, estimate, model_id, actor)
+                     VALUES ({NEW_ID}, ?1, ?2, ?3, 'running', ?4, ?5, ?6, ?7, ?8)
                      RETURNING {RUN_COLUMNS}"
                 ),
                 params![
@@ -145,7 +156,9 @@ impl Store {
                     new.scope,
                     new.limit_tokens,
                     new.limit_cost,
-                    new.estimate
+                    new.estimate,
+                    new.model_id,
+                    new.actor
                 ],
                 read_run,
             )?

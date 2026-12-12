@@ -185,10 +185,35 @@ impl Store {
         self.seed_built_in(title)
     }
 
-    /// Format 4 to 5: a character has the built-in `alive` field (D-040).
-    /// Nothing is changed but what the seed adds; a character with no
-    /// value in it is alive.
+    /// Format 4 to 5: a character has the built-in `alive` field (D-040),
+    /// and a character with no value in it is alive.
+    /// Who made a version and who started a run are kept as three things
+    /// apart (convention 13.7). A story that came up from format 1 has the
+    /// columns already, as its tables were made anew.
     fn up_from_format_4(&self, title: &str) -> Result<(), String> {
+        for (table, column) in [
+            ("version", "model"),
+            ("version", "profile"),
+            ("version", "actor"),
+            ("run", "model_id"),
+            ("run", "actor"),
+        ] {
+            let has: i64 = self
+                .conn
+                .query_row(
+                    &format!("SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name = ?1"),
+                    [column],
+                    |row| row.get(0),
+                )
+                .map_err(failed)?;
+            if has == 0 {
+                self.conn
+                    .execute_batch(&format!(
+                        "ALTER TABLE {table} ADD COLUMN {column} TEXT NOT NULL DEFAULT ''"
+                    ))
+                    .map_err(failed)?;
+            }
+        }
         self.seed_built_in(title)
     }
 

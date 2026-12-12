@@ -142,6 +142,8 @@ fn a_format_2_story_is_upgraded_with_its_old_self_kept_and_nothing_lost() {
     let run = story
         .start_run(&NewRun {
             model: "local",
+            model_id: "",
+            actor: "",
             scope: "book",
             limit_tokens: 1_000,
             limit_cost: 0,
@@ -389,6 +391,8 @@ fn make_the_fixture() {
     let run = story
         .start_run(&NewRun {
             model: "local",
+            model_id: "",
+            actor: "",
             scope: "book",
             limit_tokens: 20_000,
             limit_cost: 0,
