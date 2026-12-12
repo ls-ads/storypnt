@@ -204,8 +204,9 @@ gives the answer back with `submit_task`. Every prompt needs
 
 A prepared task gives the prompt and the context once each, in fields of
 their own. A context past 40,000 characters comes in parts, each ending
-at a paragraph: the answer says `context_parts`, and `context_part` asks
-for the next, with the same `revision`. A batch prepares at most 10 scenes
+at a paragraph: the answer gives `next_cursor`, and calling again with it
+as `cursor` gives the next part, with the same `revision`. (In a batch,
+`limit` and `cursor` page the scenes instead.) A batch prepares at most 10 scenes
 at once (50 when sent to one of your models); a larger `limit` is refused,
 naming the most, and a scene too long for a batch is prepared alone. An
 answer given back must fit the task's schema all the way down, not only

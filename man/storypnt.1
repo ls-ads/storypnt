@@ -575,10 +575,9 @@ its own status. A limit past 10 for
 or 50 for a model, is refused.
 .IP
 A context past 40,000 characters comes in parts, each ending at a
-paragraph;
-.BI \-\-context\-part " n"
-gives part
-.IR n .
+paragraph; for one scene, or a task of the whole story,
+.BI \-\-cursor " cursor"
+with the cursor the part before gave goes on to the next.
 .TP
 .BI "storypnt task submit" " story task revision " "\-\-model " "model result"
 Give back what your model made for a prepared task, as JSON, or

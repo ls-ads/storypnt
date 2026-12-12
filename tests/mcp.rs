@@ -1097,8 +1097,8 @@ fn a_large_batch_on_one_line_is_read_whole() {
     assert_eq!(proposals.len(), 1);
 }
 
-/// A change with no value says which keys it did have, so a misnamed one
-/// is plain to the agent that wrote it. (AGENT-003)
+/// A change with no value says which key it has that no change takes, so a
+/// misnamed one is plain to the agent that wrote it. (AGENT-003)
 #[test]
 fn a_change_with_no_value_names_the_keys_it_has() {
     let mut fixture = Fixture::new();
@@ -1108,9 +1108,7 @@ fn a_change_with_no_value_names_the_keys_it_has() {
             { "set": "Mira Castellan", "field": "want", "values": "the lamp" },
         ] }),
     );
-    assert!(said.contains("say the value"), "{said}");
-    assert!(said.contains("the change has"), "{said}");
-    assert!(said.contains("values"), "{said}");
+    assert!(said.contains("changes[0] no field values"), "{said}");
 }
 
 /// The family's errors: an unknown tool is a protocol error naming it,

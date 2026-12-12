@@ -7,6 +7,10 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- A long context prepared for an agent's own model pages by `cursor` and
+  `next_cursor`, as every long answer does, in place of `context_part`.
+  A task's answer is held to minimum lengths, and each change it asks for
+  to one of the forms `add_proposal` takes, as are `add_proposal`'s own.
 - An agent program is no longer given `XDG_RUNTIME_DIR`, nor a proxy
   whose address carries a user and password. An agent that started a run
   is told how a step ended without what the program's own tools did.

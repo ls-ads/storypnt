@@ -194,21 +194,7 @@ pub fn manifest() -> Vec<Json> {
             "name": "add_proposal",
             "description": "Ask for changes, applied or rejected together; #N names what change N adds, and values are given as a person types them.",
             "inputSchema": { "type": "object", "required": ["changes"], "properties": with(writing.clone(), json!({
-                "changes": { "type": "array", "minItems": 1, "items": { "oneOf": [
-                    { "type": "object", "required": ["add"], "additionalProperties": false, "properties": {
-                        "add": { "type": "string", "description": "A kind." },
-                        "name": { "type": "string" },
-                    } },
-                    { "type": "object", "required": ["set", "field", "value"], "additionalProperties": false, "properties": {
-                        "set": { "type": "string", "description": "An object, or #N." },
-                        "field": { "type": "string" },
-                        "value": { "type": ["string", "number", "boolean"] },
-                        "way": { "type": "string", "enum": ["ab", "ba"] },
-                    } },
-                    { "type": "object", "required": ["delete"], "additionalProperties": false, "properties": {
-                        "delete": { "type": "string", "description": "An object, or #N." },
-                    } },
-                ] } },
+                "changes": { "type": "array", "minItems": 1, "items": crate::harness::tasks::change() },
             })) },
             "annotations": asking,
         }),
@@ -1073,6 +1059,13 @@ fn allowed(tool: &Json, args: &Json) -> Result<(), String> {
             && (items.len() as u64) < least
         {
             return Err(format!("{key} needs at least {least}"));
+        }
+        // Each item of a list, as its schema declares it.
+        if let (Some(schema), Some(items)) = (property.get("items"), value.as_array()) {
+            for (n, item) in items.iter().enumerate() {
+                crate::harness::tasks::fits_schema(schema, item, &format!("{key}[{n}]"))
+                    .map_err(|why| format!("{name} {why}"))?;
+            }
         }
     }
     for key in schema["required"]

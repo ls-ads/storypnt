@@ -105,8 +105,8 @@ impl Task {
     pub fn output_schema(self) -> Json {
         let changes = json!({
             "type": "object", "required": ["changes"], "additionalProperties": false,
-            "properties": { "changes": { "type": "array", "items": { "type": "object" },
-                "description": "Each {\"add\": kind, \"name\": name} or {\"set\": object, \"field\": field, \"value\": value}; #N names what change N adds, from #1." } },
+            "properties": { "changes": { "type": "array", "items": change(),
+                "description": "#N names what change N adds, from #1." } },
         });
         match self {
             Task::WorldFromPremise | Task::Extract => changes,
@@ -402,6 +402,32 @@ fn shaped(task: Task, result: &Json) -> Result<&Json, String> {
     Ok(result)
 }
 
+/// Whether `value` is what `schema` describes, saying where it is not:
+/// for a tool's arguments, as for a task's answer.
+pub fn fits_schema(schema: &Json, value: &Json, at: &str) -> Result<(), String> {
+    fits(schema, value, at)
+}
+
+/// One change asked of the story, in each of its forms, as `add_proposal`
+/// and a task's answer both take it. (13.6)
+pub fn change() -> Json {
+    json!({ "oneOf": [
+        { "type": "object", "required": ["add"], "additionalProperties": false, "properties": {
+            "add": { "type": "string", "minLength": 1, "description": "A kind." },
+            "name": { "type": "string" },
+        } },
+        { "type": "object", "required": ["set", "field", "value"], "additionalProperties": false, "properties": {
+            "set": { "type": "string", "minLength": 1, "description": "An object, or #N." },
+            "field": { "type": "string", "minLength": 1 },
+            "value": { "type": ["string", "number", "boolean"] },
+            "way": { "type": "string", "enum": ["ab", "ba"] },
+        } },
+        { "type": "object", "required": ["delete"], "additionalProperties": false, "properties": {
+            "delete": { "type": "string", "minLength": 1, "description": "An object, or #N." },
+        } },
+    ] })
+}
+
 /// Whether `value` is what `schema` describes, all the way down: each
 /// object's fields named, needed and of their type, each array's items,
 /// each number within its bounds, each choice one of its own. `at` is
@@ -411,6 +437,36 @@ fn fits(schema: &Json, value: &Json, at: &str) -> Result<(), String> {
         "" => format!("is given {what}"),
         _ => format!("gives {at} {what}"),
     };
+    // One of several forms: the one whose first needed field it gives
+    // says what is wrong, if any does.
+    if let Some(forms) = schema["oneOf"].as_array() {
+        if forms.iter().any(|form| fits(form, value, at).is_ok()) {
+            return Ok(());
+        }
+        let meant = forms.iter().find(|form| {
+            form["required"][0]
+                .as_str()
+                .is_some_and(|key| value.get(key).is_some_and(|given| !given.is_null()))
+        });
+        return match meant {
+            Some(form) => fits(form, value, at),
+            None => Err(here("as none of the forms it may take")),
+        };
+    }
+    // Any of a few plain types.
+    if let Some(types) = schema["type"].as_array() {
+        let plain = |kind: &Json| match kind.as_str() {
+            Some("string") => value.is_string(),
+            Some("number") => value.is_number(),
+            Some("integer") => value.is_i64() || value.is_u64(),
+            Some("boolean") => value.is_boolean(),
+            _ => false,
+        };
+        return match types.iter().any(plain) {
+            true => Ok(()),
+            false => Err(here("as none of the types it may be")),
+        };
+    }
     if let Some(choices) = schema["enum"].as_array()
         && !choices.contains(value)
     {
@@ -430,6 +486,13 @@ fn fits(schema: &Json, value: &Json, at: &str) -> Result<(), String> {
             };
             // Fields it does not name are refused where it says so; the
             // changes a model asks for are checked as any agent's are.
+            // A field given as null is not given, as with a tool's own
+            // arguments.
+            let fields: serde_json::Map<String, Json> = fields
+                .iter()
+                .filter(|(_, value)| !value.is_null())
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect();
             let closed = schema["additionalProperties"] == Json::Bool(false);
             for key in fields.keys() {
                 if closed && !named.contains_key(key) {
@@ -449,7 +512,7 @@ fn fits(schema: &Json, value: &Json, at: &str) -> Result<(), String> {
                     return Err(format!("needs {}", path(key)));
                 }
             }
-            for (key, value) in fields {
+            for (key, value) in &fields {
                 if let Some(field) = named.get(key) {
                     fits(field, value, &path(key))?;
                 }
@@ -461,7 +524,14 @@ fn fits(schema: &Json, value: &Json, at: &str) -> Result<(), String> {
                 fits(&schema["items"], item, &format!("{at}[{n}]"))?;
             }
         }
-        "string" if !value.is_string() => return Err(here("as other than a string")),
+        "string" => {
+            let text = value.as_str().ok_or_else(|| here("as other than a string"))?;
+            if let Some(least) = schema["minLength"].as_u64()
+                && (text.chars().count() as u64) < least
+            {
+                return Err(here("empty"));
+            }
+        }
         "boolean" if !value.is_boolean() => return Err(here("as other than true or false")),
         "integer" | "number" => {
             let number = match wanted {
@@ -493,6 +563,23 @@ fn fits(schema: &Json, value: &Json, at: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A task's answer is held to its schema all the way down: no empty
+    /// text where some is needed, and each change in one of its forms.
+    /// (13.6)
+    #[test]
+    fn an_answer_is_held_to_each_part_of_its_schema() {
+        assert!(shaped(Task::DraftScene, &json!({ "text": "" })).is_err());
+        assert!(shaped(Task::DraftScene, &json!({ "text": "She ran." })).is_ok());
+        let changes = |change: Json| shaped(Task::Extract, &json!({ "changes": [change] })).map(|_| ());
+        assert!(changes(json!({ "add": "place", "name": "The quay" })).is_ok());
+        assert!(changes(json!({ "set": "#1", "field": "want", "value": 3 })).is_ok());
+        assert!(changes(json!({ "set": "#1", "field": "want" })).is_err());
+        assert!(changes(json!({ "set": "", "field": "want", "value": "x" })).is_err());
+        assert!(changes(json!({ "set": "#1", "field": "want", "value": ["x"] })).is_err());
+        assert!(changes(json!({ "move": "#1" })).is_err());
+        assert!(changes(json!("add a place")).is_err());
+    }
 
     #[test]
     fn every_task_is_found_by_its_name_and_its_schema_requires_something() {

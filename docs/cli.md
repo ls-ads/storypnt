@@ -47,11 +47,11 @@ storypnt proposal reject STORY PROPOSAL
 storypnt revert STORY [--expect-version N] [--message MESSAGE] [--to N]
 storypnt task list
 storypnt task show TASK
-storypnt world-from-premise STORY [--model MODEL] [--context-part N]
-storypnt scene draft STORY [SCENE] [--model MODEL] [--context-part N] [--cursor CURSOR] [--limit N] [--pending]
-storypnt extract STORY [SCENE] [--model MODEL] [--context-part N] [--cursor CURSOR] [--limit N] [--pending]
-storypnt scene check STORY [SCENE] [--model MODEL] [--context-part N] [--cursor CURSOR] [--limit N] [--pending]
-storypnt find-inconsistencies STORY [--model MODEL] [--context-part N]
+storypnt world-from-premise STORY [--model MODEL] [--cursor CURSOR]
+storypnt scene draft STORY [SCENE] [--model MODEL] [--cursor CURSOR] [--limit N] [--pending]
+storypnt extract STORY [SCENE] [--model MODEL] [--cursor CURSOR] [--limit N] [--pending]
+storypnt scene check STORY [SCENE] [--model MODEL] [--cursor CURSOR] [--limit N] [--pending]
+storypnt find-inconsistencies STORY [--model MODEL] [--cursor CURSOR]
 storypnt task submit STORY TASK REVISION --model MODEL RESULT [--message MESSAGE] [--scene SCENE]
 storypnt --json TOOL STORY [ARGUMENTS]
 storypnt config [COMMAND] [ARGUMENTS]

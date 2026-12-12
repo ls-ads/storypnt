@@ -1162,24 +1162,24 @@ fn a_caller_gets_the_context_once_and_a_long_one_in_parts() {
     let said = first["text"].as_str().unwrap();
     let prompt = first["prompt"].as_str().unwrap();
     assert!(!said.contains(prompt) && !said.contains("THE PROSE"), "{said}");
-    assert_eq!(first["context_parts"], 2, "{first}");
+    let next = first["next_cursor"].as_str().unwrap_or_else(|| panic!("{first}"));
     let part = first["context"].as_str().unwrap();
     assert!(part.ends_with("\n\n") && part.len() <= 40_000, "{}", part.len());
     let second = call(
         &mut agent,
         "check_scene",
-        json!({ "scene": scene, "model": "caller", "context_part": 2 }),
+        json!({ "scene": scene, "model": "caller", "cursor": next }),
     )
     .unwrap();
     assert_eq!(second["revision"], first["revision"]);
-    assert_eq!(second["context_part"], 2);
+    assert!(second.get("next_cursor").is_none(), "{second}");
     let past = call(
         &mut agent,
         "check_scene",
-        json!({ "scene": scene, "model": "caller", "context_part": 3 }),
+        json!({ "scene": scene, "model": "caller", "cursor": "7" }),
     )
     .unwrap_err();
-    assert!(past.contains("context_part is from 1 to 2"), "{past}");
+    assert!(past.contains("not one storypnt gave"), "{past}");
 
     let batch = call(&mut agent, "check_scene", json!({ "model": "caller" })).unwrap();
     let long_refused =

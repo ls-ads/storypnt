@@ -5,7 +5,7 @@
 
 use serde_json::{Value as Json, json};
 
-use super::{Answer, Page, optional, read, required, whole};
+use super::{Answer, Page, optional, read, required};
 use crate::harness::tasks::{self, CALLER, Prepared, Task};
 use crate::model::Id;
 use crate::policy::Agent;
@@ -25,8 +25,7 @@ pub fn manifest() -> Vec<Json> {
     let scene_or_batch = json!({ "type": "string" });
     let pending = json!({ "type": "boolean", "description": "Only scenes needing it." });
     let limit = json!({ "type": "integer", "minimum": 1, "description": "Default 10." });
-    let part = json!({ "type": "integer", "minimum": 1 });
-    let cursor = json!({ "type": "string" });
+    let cursor = json!({ "type": "string", "description": "Where the list, or one item's context, goes on." });
     let model = json!({ "type": "string" });
     let mut tools = vec![
         json!({
@@ -45,13 +44,12 @@ pub fn manifest() -> Vec<Json> {
         }),
     ];
     for task in tasks::TASKS {
-        let mut properties = json!({ "model": model, "context_part": part });
+        let mut properties = json!({ "model": model, "cursor": cursor });
         let needed = vec!["model"];
         if task.of_a_scene() {
             properties["scene"] = scene_or_batch.clone();
             properties["pending"] = pending.clone();
             properties["limit"] = limit.clone();
-            properties["cursor"] = cursor.clone();
         }
         tools.push(json!({
             "name": task.name(),
@@ -158,27 +156,42 @@ pub fn start(agent: &mut Agent, name: &str, args: &Json) -> Result<Answer, Strin
         prompt,
         context,
     } = prepared;
-    // A long context comes a part at a time, each part asked for by
-    // number, with the same revision. (13.13)
+    // A long context comes a part at a time, each from the cursor the
+    // last part gave, with the same revision. (13.13)
     let parts = context_parts(&context);
-    let part = whole(args, "context_part")?.unwrap_or(1) as usize;
-    let Some(this) = parts.get(part.wrapping_sub(1)) else {
-        return Err(format!("context_part is from 1 to {}", parts.len()));
+    let at = match optional(args, "cursor")? {
+        None => 0,
+        Some(cursor) => cursor
+            .parse::<usize>()
+            .ok()
+            .filter(|at| *at > 0)
+            .ok_or("that cursor is not one storypnt gave")?,
     };
+    let Some(this) = parts.get(at) else {
+        return Err(format!(
+            "that starts past the end: the context comes in {} parts; start again without a cursor",
+            parts.len()
+        ));
+    };
+    let next = (at + 1 < parts.len()).then(|| (at + 1).to_string());
     let mut fields = item;
     fields["status"] = json!("prepared");
     fields["task"] = json!(task.name());
     fields["revision"] = json!(revision);
     fields["prompt"] = json!(prompt);
     fields["context"] = json!(this);
-    if parts.len() > 1 {
-        fields["context_part"] = json!(part);
-        fields["context_parts"] = json!(parts.len());
+    if let Some(next) = &next {
+        fields["next_cursor"] = json!(next);
     }
     fields["output_schema"] = task.output_schema();
-    let more = match parts.len() {
-        1 => String::new(),
-        n => format!(" The context comes in {n} parts; this is part {part}: ask for the next with context_part."),
+    let more = match &next {
+        None if at == 0 => String::new(),
+        None => format!(" This is the last of the context's {} parts.", parts.len()),
+        Some(next) => format!(
+            " The context comes in {} parts; this is part {}: for the next, call again with cursor \"{next}\".",
+            parts.len(),
+            at + 1
+        ),
     };
     let said = format!(
         "{name} prepared, revision {revision}. Send your model the prompt, then the context; give back its answer, \
