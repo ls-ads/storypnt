@@ -224,12 +224,14 @@ mod tests {
                 format!("\"{}\"", script.display())
             } else {
                 let copy = match saved {
-                    Some(_) => format!("cp '{}' \"$1\"\n", source.display()),
+                    Some(_) => format!("/bin/cp '{}' \"$1\"\n", source.display()),
                     None => String::new(),
                 };
                 let script = self.0.join("editor.sh");
                 fs::write(&script, format!("{copy}exit {status}\n")).unwrap();
-                format!("sh '{}'", script.display())
+                // By full path: a test's programs have no PATH but a
+                // sandbox of their own (`crate::host`).
+                format!("/bin/sh '{}'", script.display())
             }
         }
     }

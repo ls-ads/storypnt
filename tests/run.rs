@@ -1332,7 +1332,7 @@ fn a_key_from_a_command_or_a_named_env_file_is_never_written() {
         let settings = match how {
             "command" => {
                 std::fs::write(&held, format!("{key}\n")).unwrap();
-                let reader = if cfg!(windows) { "type" } else { "cat" };
+                let reader = if cfg!(windows) { "type" } else { "/bin/cat" };
                 format!("key_command = {reader} \"{}\"\n", held.display())
             }
             _ => {

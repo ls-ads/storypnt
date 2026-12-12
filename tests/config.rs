@@ -335,7 +335,7 @@ fn a_key_command_with_quotes_gives_the_key_it_prints() {
     std::fs::create_dir_all(&keys).unwrap();
     let file = keys.join("key.txt");
     std::fs::write(&file, "sk-quoted\n").unwrap();
-    let reader = if cfg!(windows) { "type" } else { "cat" };
+    let reader = if cfg!(windows) { "type" } else { "/bin/cat" };
     let command = format!("{reader} \"{}\"", file.display());
     let source = storypnt::provider::KeySource::Command(command);
     let key = source.borrow().unwrap().unwrap();
@@ -436,7 +436,7 @@ fn config_edit_runs_the_editor_line_through_the_shell() {
     )
     .unwrap();
     // An "editor" that adds the model to the file it is given.
-    let reader = if cfg!(windows) { "type" } else { "cat" };
+    let reader = if cfg!(windows) { "type" } else { "/bin/cat" };
     let editor = format!("{reader} \"{}\" >>", model.display());
     let output = common::storypnt()
         .args(["config", "edit"])
@@ -472,7 +472,7 @@ fn a_broken_edit_leaves_providers_ini_as_it_was() {
     let before = std::fs::read_to_string(providers(home.path())).unwrap();
     let broken = home.path().join("broken.ini");
     std::fs::write(&broken, "[pico]\napi = nonsense\n").unwrap();
-    let reader = if cfg!(windows) { "type" } else { "cat" };
+    let reader = if cfg!(windows) { "type" } else { "/bin/cat" };
     let editor = format!("{reader} \"{}\" >>", broken.display());
     let output = common::storypnt()
         .args(["config", "edit"])
