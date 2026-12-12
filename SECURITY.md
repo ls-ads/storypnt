@@ -32,6 +32,16 @@ what it cannot. In short:
 - An AI agent working through `storypnt mcp` proposes changes, which wait
   for you in Review, and cannot replace prose you wrote. Its other tools,
   such as a shell, are outside storypnt's reach.
+- A scene you route to a model of your own (a content level past what
+  your default model may take) is kept from agents: its prose, its
+  brief, what a model found or offered from reading it until you accept
+  that into the story, and the scene's name and its events' names. It
+  does not keep back the plot facts your plan already holds: a later
+  scene's brief, and any agent reading the plan, still learns who knows
+  what and how people stand after it, without the event's name. Names
+  are hidden as whole words in what an agent is told; a name shorter
+  than three characters is not hidden, and a scene named with a common
+  word hides that word wherever it stands alone.
 - The command line is you only when a terminal is on its standard input;
   run any other way it is a script, held as an agent is. This guards
   against an agent confined to `storypnt mcp`, and against accidents. It

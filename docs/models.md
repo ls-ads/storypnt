@@ -325,6 +325,14 @@ on your own model that fails there says only that it failed. If
 `providers.ini` cannot be read, no scene's text goes to an agent until
 it can, and no scene's or event's name either. You read it all as ever.
 
+What routing does not keep back is your plan: the plot facts you or an
+agent entered as the story's structure. A later scene's brief still says
+who knows what and how people stand after a routed scene, without naming
+its events. What a model read out of the routed prose stays kept back
+until you accept it into the story. Names are hidden as whole words: one
+shorter than three characters is not, and a scene named with a common
+word hides that word wherever it stands alone.
+
 ## Proxies and certificates
 
 A model elsewhere is reached through the proxy the environment names.
