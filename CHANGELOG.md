@@ -436,6 +436,10 @@ This project follows [Semantic Versioning](https://semver.org/).
   book's scenes, ten at a time, each with its own status; `--limit` and
   `--cursor` page them, and `--pending` takes only the scenes that still
   need the task. The same holds over MCP with `scene` left out.
+- Beat templates: `storypnt new STORY --template three-act` (or
+  `five-act`, `mystery`, `romance`) starts the plot from placeholder
+  events, and `:beats NAME` adds them to a story begun, in the arc whose
+  sheet is open; one `u` takes them back.
 - `storypnt lsp STORY`, a language server for the working copy's files:
   names completed, a name's sheet on hover, go to where it is named, the
   checks' findings as diagnostics on unsaved text, and actions to plan a

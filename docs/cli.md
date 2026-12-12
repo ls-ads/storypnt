@@ -11,7 +11,7 @@ the terminal view are in [keys.md](keys.md).
 ```sh
 storypnt STORY
 storypnt view STORY
-storypnt new STORY
+storypnt new STORY [--template NAME]
 storypnt status STORY
 storypnt settings show STORY
 storypnt settings set STORY KEY VALUE
@@ -135,6 +135,13 @@ ending is given `.storypnt`, so `storypnt new tides` makes
 `tides.storypnt`; a name with an ending of its own keeps it. It never
 replaces a file. It prints the file it made, and the command that opens
 it.
+
+`--template` NAME starts the plot from a beat template instead of nothing:
+its beats come in as events, each a placeholder named for the beat, with a
+note on what the beat does, to rename, move or cut. The templates are
+`three-act`, `five-act`, `mystery` and `romance`. `:beats` NAME in the
+terminal view adds them to a story already begun, and to the arc whose
+sheet is open.
 
 ## storypnt check
 
@@ -587,6 +594,7 @@ Type a colon in the terminal view, then the command, then Enter.
 | `:branches` | Where each branch of the history ends. Enter goes there. |
 | `:kind` [NAME] | Add a kind of thing of your own. |
 | `:define` [KIND] | Edit the definition of what the cursor is on, or of a kind, in your editor. |
+| `:beats` NAME | Add a beat template's events at the end of the telling, in the arc whose sheet is open. |
 | `:knows` | For the event under the cursor, what each character knows beside what the reader knows. |
 | `:content` | The book's content notes, topic by topic: the most each is shown, and in which chapters. |
 | `:stale` | Every stale scene, in the order the book tells them, with what changed. |

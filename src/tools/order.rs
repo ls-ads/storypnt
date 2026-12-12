@@ -239,6 +239,48 @@ impl Story {
         })
     }
 
+    /// Add a beat template's events at the end of the telling, each a
+    /// placeholder named for its beat with a note on what the beat does,
+    /// and in `arc` when one is given: one change, which one undo takes
+    /// back whole. Gives back the events. (FILE-008, PLOT-010)
+    pub fn add_beats(&mut self, template: &crate::beats::Template, arc: Option<&Id>) -> Result<Vec<Id>, String> {
+        self.change(|recorder, world| {
+            let kind = world.kind_by_key("event").ok_or("this story has no event kind")?;
+            if let Some(arc) = arc
+                && !world.is_kind(arc, "arc")
+            {
+                return Err(format!("{} is not an arc", world.name(arc)));
+            }
+            let notes = world.field_by_key(&kind.id, "notes").map(|field| field.id.clone());
+            let arcs = world.field_by_key(&kind.id, "arcs").map(|field| field.id.clone());
+            let mut events = Vec::new();
+            for (summary, does) in template.beats {
+                let mut given = Vec::new();
+                if let Some(notes) = &notes {
+                    given.push((notes.clone(), Side::Both, Value::Text(format!("placeholder: {does}"))));
+                }
+                if let (Some(arcs), Some(arc)) = (&arcs, arc) {
+                    given.push((arcs.clone(), Side::Both, Value::Text(arc.0.clone())));
+                }
+                events.push(create(
+                    recorder,
+                    world,
+                    kind,
+                    Some(Value::Text(summary.to_string())),
+                    given,
+                )?);
+            }
+            let groups = telling_groups(world, &HashSet::new())?;
+            let place = *groups.places().last().ok_or("there is nowhere to put an event")?;
+            groups.put(recorder, world, &events, place)?;
+            let label = match arc {
+                Some(arc) => format!("add the {} beats to {}", template.name, world.name(arc)),
+                None => format!("add the {} beats", template.name),
+            };
+            Ok((events, label))
+        })
+    }
+
     /// Move a run of events, given in the order shown, `steps` places later
     /// (earlier if negative) in that order. Gives back whether they moved.
     pub fn move_events(&mut self, run: &[Id], steps: i64, order: Order) -> Result<bool, String> {

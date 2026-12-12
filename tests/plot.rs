@@ -448,3 +448,42 @@ fn a_secret_learned_at_a_deleted_event_is_not_known_from_the_start() {
     book.story.delete_object(&reads).unwrap();
     assert!(knows_on_arrival(&mut book).is_empty(), "Ada knows it as she arrives");
 }
+
+/// A beat template's events come in at the end of the telling, each a
+/// placeholder with a note on its beat, in the arc given; one undo takes
+/// them all back. (PLOT-010, FILE-008)
+#[test]
+fn a_beat_template_adds_its_events_to_an_arc_in_one_change() {
+    use storypnt::beats;
+    let folder = common::Folder::new();
+    let mut story = storypnt::tools::Story::create(&folder.file("b.storypnt")).unwrap();
+    let world = story.world().unwrap();
+    let arc_kind = world.kind_by_key("arc").unwrap().id.clone();
+    let character = world.kind_by_key("character").unwrap().id.clone();
+    let arc = story.add_object(&arc_kind, "The theft").unwrap();
+    let mira = story.add_object(&character, "Mira").unwrap();
+    let first = story.add_event_near(None, true, "Mira wakes").unwrap();
+
+    let template = beats::named("mystery").unwrap();
+    let added = story.add_beats(template, Some(&arc)).unwrap();
+    assert_eq!(added.len(), template.beats.len());
+    let world = story.world().unwrap();
+    let told = storypnt::plot::telling(&world);
+    assert_eq!(told[0], first, "the beats come after what the story tells already");
+    assert_eq!(&told[1..], added.as_slice());
+    assert_eq!(world.name(&added[0]), "The crime");
+    assert!(world.text(&added[0], "notes").unwrap().starts_with("placeholder: "));
+    assert!(
+        added
+            .iter()
+            .all(|event| world.references(event, "arcs") == [arc.clone()])
+    );
+
+    // Not an arc: refused, and nothing added.
+    let refused = story.add_beats(template, Some(&mira)).unwrap_err();
+    assert_eq!(refused, "Mira is not an arc");
+
+    story.undo().unwrap();
+    let world = story.world().unwrap();
+    assert_eq!(storypnt::plot::telling(&world), [first]);
+}

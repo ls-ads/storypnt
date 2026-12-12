@@ -4682,3 +4682,29 @@ fn storypnt_send_shows_a_scene_plans_its_draft_and_lists_its_checks() {
     let checked = ask(&mut session, Asked::Check("The stair gives way".to_string()));
     assert!(checked.is_ok(), "{checked:?}");
 }
+
+/// `:beats NAME` adds a template's events and shows them in Plot; an
+/// unknown name lists the templates; `u` takes the beats back at once.
+/// (PLOT-010)
+#[test]
+fn beats_adds_a_templates_events_and_u_takes_them_back() {
+    let mut session = Session::new();
+    session.keys(":beats\n");
+    assert!(
+        session.status().contains("three-act, five-act, mystery, romance"),
+        "{}",
+        session.status()
+    );
+    session.keys(":beats sonnet\n");
+    assert!(session.status().starts_with("there is no beat template called sonnet"));
+    session.keys(":beats romance\n");
+    assert_eq!(session.app.view(), View::Plot);
+    assert!(
+        session.status().starts_with("added 8 romance beats"),
+        "{}",
+        session.status()
+    );
+    assert!(session.lists("The meeting"));
+    session.keys("u");
+    assert!(!session.lists("The meeting"));
+}

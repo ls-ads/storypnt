@@ -14,6 +14,8 @@ storypnt \- a story-writing harness for the terminal
 .br
 .B storypnt new
 .I story
+.RB [ \-\-template
+.IR name ]
 .br
 .B storypnt check
 .I story
@@ -164,6 +166,15 @@ Make a new, empty story file, adding the
 .I .storypnt
 ending when the name has none.
 It never replaces a file.
+With
+.B \-\-template
+.IR name ,
+the plot starts from a beat template's placeholder events:
+.BR three\-act ,
+.BR five\-act ,
+.B mystery
+or
+.BR romance .
 .TP
 .BI "storypnt check" " story"
 Check the plan and the current prose of every scene against the story,
@@ -832,6 +843,10 @@ Add a kind of thing of your own.
 .BR :define " [\fIkind\fP]"
 Edit the definition of what the cursor is on, or of a kind, in your
 editor.
+.TP
+.BI :beats " name"
+Add a beat template's events at the end of the telling, in the arc whose
+sheet is open.
 .TP
 .B :knows
 For the event under the cursor, what each character knows beside what

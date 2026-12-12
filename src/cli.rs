@@ -16,7 +16,10 @@ storypnt — a story-writing harness for the terminal
 Usage:
   storypnt STORY          open a story
   storypnt view STORY     the same, for a story named as a command is
-  storypnt new STORY      make a new, empty story file
+  storypnt new STORY [--template NAME]
+                          make a new story file, empty or with its plot
+                          started from three-act, five-act, mystery or
+                          romance beats
   storypnt status STORY   the story at a glance: scenes, Review, runs
   storypnt settings show STORY
   storypnt settings set STORY KEY VALUE
@@ -190,6 +193,9 @@ pub enum Command {
     Version,
     /// `new STORY`: start an empty story at this path.
     New(PathBuf),
+    /// `new STORY --template NAME`: a new story whose plot starts from a
+    /// beat template's placeholder events. (FILE-008)
+    NewFrom(PathBuf, String),
     /// `STORY`: open the story file at this path.
     Open(PathBuf),
     /// `mcp STORY`: serve the story to an agent on standard input and
@@ -372,6 +378,7 @@ pub fn parse(args: &[OsString]) -> Command {
             Command::Config(args) => Command::Json(Box::new(Command::Config(args))),
             // The commands that say what they did.
             command @ (Command::New(_)
+            | Command::NewFrom(..)
             | Command::Tools
             | Command::Version
             | Command::Export { .. }
@@ -405,6 +412,20 @@ pub fn parse(args: &[OsString]) -> Command {
             Command::Misused(renamed_command(&[word]).unwrap_or_default())
         }
         [word, target] if word == "new" && !is_flag(target) => Command::New(new_story_path(target)),
+        [word, rest @ ..] if word == "new" => {
+            let words: Vec<String> = rest.iter().map(|arg| arg.to_string_lossy().into_owned()).collect();
+            let (template, target) = match words.as_slice() {
+                [flag, name, target] | [target, flag, name] if flag == "--template" => (name.clone(), target),
+                [flag, target] | [target, flag] if flag.starts_with("--template=") => {
+                    (flag["--template=".len()..].to_string(), target)
+                }
+                _ => return Command::Usage,
+            };
+            match template.is_empty() || target.starts_with('-') {
+                true => Command::Usage,
+                false => Command::NewFrom(new_story_path(OsStr::new(target)), template),
+            }
+        }
         [word, story] if word == "lsp" && !is_flag(story) => Command::Lsp(PathBuf::from(story)),
         [word, rest @ ..] if word == "mcp" => {
             parse_mcp(rest).map_or(Command::Usage, |(story, powers)| Command::Mcp { story, powers })

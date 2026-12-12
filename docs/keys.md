@@ -276,6 +276,7 @@ A colon opens a line at the bottom for a command. `Enter` runs it, and
 | `:branches` | Where each branch of the history ends. `Enter` goes there. |
 | `:kind` [NAME] | Add a kind of thing of your own. Without a name, it asks for one: the name for one of it, such as ship. |
 | `:define` [KIND] | Edit a kind's definition in your editor, the kind found by its name, its plural or its key. Without one, in World: the kind under the cursor in the list, or the field under the cursor on the sheet. |
+| `:beats` NAME | Add the events of a beat template (`three-act`, `five-act`, `mystery`, `romance`) at the end of the telling, as placeholders to rename and move. With an arc's sheet open in World, they belong to that arc. `u` takes them all back. |
 | `:knows` | What each character knows beside what the reader knows, at the event under the cursor: in Plot, the event; in Draft, the scene's first event; in Run, the step's scene; in World, an event's or a scene's sheet. |
 | `:content` | The book's content notes, topic by topic: the most each is shown, and in which chapters. `Enter` goes to the chapter. |
 | `:stale` | Every stale scene, in the order the book tells them, with all that changed. |

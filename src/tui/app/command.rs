@@ -12,7 +12,7 @@ use crate::tui::text;
 use crate::world::{World, thousands};
 
 /// Every command, for the message that answers one not known.
-const COMMANDS: &str = ":find :state :states :compare :draft :drafts :branches :kind :define :knows \
+const COMMANDS: &str = ":find :state :states :compare :draft :drafts :branches :kind :define :beats :knows \
                         :content :stale :checks :authorship :files :export :run :talk :direct :world :plot :draft-view :runs :review :help :q :q!";
 
 impl App {
@@ -47,6 +47,7 @@ impl App {
                 }
             }
             "define" => self.define_here(rest),
+            "beats" => self.add_beats(rest),
             // A state is the whole story at a number; a version is one
             // scene's prose. The old words are refused. (CLI-014)
             "version" => self.say(":version is now :state"),

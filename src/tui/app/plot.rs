@@ -347,6 +347,41 @@ impl App {
     }
 
     /// `gs`: over to the Draft view, at the scene telling this event.
+    /// `:beats NAME`: a beat template's placeholder events, at the end of
+    /// the telling, in the arc whose sheet is open in World if one is.
+    /// One change: `u` takes them all back. (PLOT-010)
+    pub(super) fn add_beats(&mut self, named: &str) {
+        if named.is_empty() {
+            let said = format!(":beats NAME adds a template's events: {}", crate::beats::names());
+            return self.say(said);
+        }
+        let Some(template) = crate::beats::named(named) else {
+            return self.message = Some((crate::beats::unknown(named), true));
+        };
+        let arc = match self.view {
+            View::World => self
+                .world_view
+                .sheet
+                .sheet()
+                .map(|sheet| sheet.object.clone())
+                .filter(|object| self.world.is_kind(object, "arc")),
+            _ => None,
+        };
+        let added = self.story.add_beats(template, arc.as_ref());
+        if let Some(events) = self.changed(added) {
+            let into = arc.map_or(String::new(), |arc| format!(" to {}", self.world.name(&arc)));
+            self.show_view(View::Plot);
+            if let Some(first) = events.first() {
+                self.plot.select(first);
+            }
+            self.say(format!(
+                "added {} {} beats{into} · rename and move them as the story needs · u takes them back",
+                events.len(),
+                template.name
+            ));
+        }
+    }
+
     pub(super) fn go_to_scene(&mut self) {
         let Some(event) = self.plot.event().cloned() else {
             return;

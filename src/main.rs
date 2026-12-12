@@ -30,6 +30,7 @@ fn main() -> ExitCode {
         // object. (CLI-008)
         Command::Json(inner) => told(*inner).map(|told| println!("{}", told.json)),
         command @ (Command::New(_)
+        | Command::NewFrom(..)
         | Command::Tools
         | Command::Export { .. }
         | Command::Import { .. }
@@ -77,6 +78,7 @@ fn main() -> ExitCode {
 fn told(command: Command) -> Result<Told, String> {
     match command {
         Command::New(path) => new_story(&path),
+        Command::NewFrom(path, template) => new_story_from(&path, &template),
         Command::Tools => Ok(tools_list()),
         Command::Version => Ok(Told {
             text: format!("storypnt {}", env!("CARGO_PKG_VERSION")),
@@ -181,6 +183,28 @@ fn new_story(path: &Path) -> Result<Told, String> {
             cli::shell_word(path)
         ),
         json: json!({ "made": path.display().to_string() }),
+    })
+}
+
+/// A new story whose plot starts from a beat template. The template is
+/// looked up before the file is made, so a wrong name leaves nothing
+/// behind. (FILE-008)
+fn new_story_from(path: &Path, template: &str) -> Result<Told, String> {
+    let template = storypnt::beats::named(template).ok_or_else(|| storypnt::beats::unknown(template))?;
+    let mut story = Story::create(path)?;
+    let added = story.add_beats(template, None);
+    let closed = story.close();
+    let added = added?;
+    closed?;
+    Ok(Told {
+        text: format!(
+            "made {} with the {} beats as {} placeholder events\nopen it with: storypnt {}",
+            path.display(),
+            template.name,
+            added.len(),
+            cli::shell_word(path)
+        ),
+        json: json!({ "made": path.display().to_string(), "template": template.name, "events": added.len() }),
     })
 }
 

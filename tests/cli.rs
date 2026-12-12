@@ -988,3 +988,27 @@ fn send_with_no_view_running_says_so_and_misuse_exits_2() {
         assert_eq!(output.status.code(), Some(2), "{misuse:?}");
     }
 }
+
+/// `new --template` starts the plot from a beat template; an unknown one
+/// makes no file and names the templates there are. (FILE-008)
+#[test]
+fn new_can_start_from_a_beat_template() {
+    let folder = Folder::new();
+    let made = storypnt_in(folder.path(), &["new", "tides", "--template", "three-act"]);
+    assert!(made.status.success(), "{}", text(&made.stderr));
+    assert!(
+        text(&made.stdout).starts_with("made tides.storypnt with the three-act beats as 10 placeholder events"),
+        "{}",
+        text(&made.stdout)
+    );
+    let events = storypnt_in(folder.path(), &["--json", "events", "tides.storypnt"]);
+    let answer: serde_json::Value = serde_json::from_slice(&events.stdout).unwrap();
+    assert_eq!(answer["items"].as_array().unwrap().len(), 10, "{answer}");
+
+    let unknown = storypnt_in(folder.path(), &["new", "other", "--template=sonnet"]);
+    assert_eq!(unknown.status.code(), Some(1));
+    assert!(text(&unknown.stderr).contains("there are three-act, five-act, mystery, romance"));
+    assert!(!folder.file("other.storypnt").exists());
+    let misused = storypnt_in(folder.path(), &["new", "other", "--template"]);
+    assert_eq!(misused.status.code(), Some(2));
+}

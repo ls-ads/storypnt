@@ -64,6 +64,8 @@
 //!   can write values to. Pure.
 //! - `prose` — prose as it is kept: plain text with a small part of
 //!   Markdown, read into paragraphs, quotes, verse and scene breaks. Pure.
+//! - `beats` — beat templates: common shapes of a plot as placeholder
+//!   events for a new story or arc to begin with. Pure.
 //! - `targets` — word targets: the author's, and the shares of a parent's
 //!   for a level with none. Pure.
 //! - `values` — what each type of field can hold, and reading what a person
@@ -90,6 +92,7 @@
 
 pub mod allow_cli;
 pub mod authorship;
+pub mod beats;
 pub mod bible;
 pub mod check;
 pub mod cli;
