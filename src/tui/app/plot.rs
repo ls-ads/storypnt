@@ -21,9 +21,9 @@ The plot: events down the screen, arcs as lanes, magnitude and tension.
   v                select several, then J K or dd move them together
   dd  p  P         cut the event; put it after, before another
   h  l             lower, raise the dial lit in the heading
-  Tab  Shift-Tab   next, previous column: the arc lanes, then the dials
+  w  b  0          next, previous, first column: the arc lanes, then the dials
   Space            on a lane: the event joins that arc, or leaves it
-  i                its impacts, in the pane below
+  i  Tab          its impacts, in the pane below
   o  O             a new event after, before this one
   c                the earlier events that caused it
   t                telling order, or story time   (↶ told out of time)
@@ -64,8 +64,14 @@ impl App {
             }
             KeyCode::Char('l') | KeyCode::Right => self.turn_plot_dial(times as i64),
             KeyCode::Char('h') | KeyCode::Left => self.turn_plot_dial(-(times as i64)),
-            KeyCode::Tab => self.plot.next_column(true),
-            KeyCode::BackTab => self.plot.next_column(false),
+            // Tab moves between panes, as in every view of the family's
+            // viewers (convention 11.4); w and b step through the columns,
+            // as they step through words in vi.
+            KeyCode::Tab | KeyCode::BackTab => self.focus_impacts(),
+            KeyCode::Char('w') => self.plot.next_column(true),
+            KeyCode::Char('b') => self.plot.next_column(false),
+            // 0 is a motion, never the start of a count. (Convention 11.3)
+            KeyCode::Char('0') => self.plot.first_column(),
             KeyCode::Char(' ') => self.toggle_arc(),
             KeyCode::Char('i') => self.focus_impacts(),
             KeyCode::Char('o') => self.ask_new_event(true),
@@ -235,7 +241,7 @@ impl App {
             return;
         };
         let Column::Dial(at) = self.plot.column() else {
-            self.say("h l turn a dial: Tab to the magnitude or tension column");
+            self.say("h l turn a dial: w to the magnitude or tension column");
             return;
         };
         let key = self.plot.dial_key(at).to_string();
@@ -249,7 +255,7 @@ impl App {
             return;
         };
         let Column::Lane(lane) = self.plot.column() else {
-            self.say("Space works on a lane: Tab to an arc's column");
+            self.say("Space works on a lane: w to an arc's column");
             return;
         };
         let Some(arc) = self.plot.lane(lane).cloned() else {
@@ -313,7 +319,7 @@ impl App {
             if self.view == View::Plot {
                 self.plot.select(&event);
             }
-            self.say("added · h l magnitude · Tab tension · i impacts");
+            self.say("added · h l magnitude · w tension · i impacts");
         }
     }
 

@@ -1743,7 +1743,7 @@ fn an_event_is_added_moved_tuned_and_given_an_impact_in_the_plot() {
     session.keys("gto");
     assert_eq!(session.status(), "new event:");
     session.keys("The stair gives way\n");
-    assert_eq!(session.status(), "added · h l magnitude · Tab tension · i impacts");
+    assert_eq!(session.status(), "added · h l magnitude · w tension · i impacts");
     assert!(session.shows("plot · telling order · 1 event"));
 
     // o adds after the event under the cursor, and J K move it.
@@ -1769,15 +1769,15 @@ fn an_event_is_added_moved_tuned_and_given_an_impact_in_the_plot() {
             .contains(" 2  Mira finds the letter")
     );
 
-    // h l turn the dial lit in the heading; Tab moves to the next one.
+    // h l turn the dial lit in the heading; w moves to the next one.
     session.keys("3l");
     assert!(session.line("Mira finds the letter").contains("███░░░░░░░"));
-    session.keys("\t7l");
+    session.keys("w7l");
     assert!(session.line("Mira finds the letter").contains("▅ 7"));
     // The cell shows a number; the line at the bottom gives its words.
     assert_eq!(
         session.status(),
-        "J K move · h l tension 7, gripping · Tab column · i impacts · ? keys"
+        "J K move · h l tension 7, gripping · w column · i impacts · ? keys"
     );
 
     // i: the impacts, in the pane below.
@@ -3335,7 +3335,7 @@ fn a_capped_content_level_shows_its_cap_in_the_plot_and_names_the_ceiling() {
     assert!(session.line("The night on the quay").contains("4→2"));
     assert_eq!(
         session.status(),
-        "h l sex · 4 held to 2 by the story · Tab column · ? keys"
+        "h l sex · 4 held to 2 by the story · w column · ? keys"
     );
     // h and l change the event's own level; the ceiling still holds it.
     session.keys("h");
@@ -3363,11 +3363,11 @@ fn a_content_dial_of_the_authors_own_has_its_own_column_in_the_plot() {
         heading.iter().any(|line| line.contains("sex  viol lang pol  drug")),
         "{heading:?}"
     );
-    // Tab past the four every story has, to the author's own.
-    session.keys("\t\t\t\t");
+    // w past the four every story has, to the author's own.
+    session.keys("wwww");
     assert_eq!(
         session.status(),
-        "J K move · h l drug_use 3 · Tab column · i impacts · ? keys"
+        "J K move · h l drug_use 3 · w column · i impacts · ? keys"
     );
     session.keys("l");
     // The four it has no level for are dots; its own column holds 4.
@@ -4859,4 +4859,27 @@ fn authorship_is_worked_out_aside_and_opens_when_it_comes_back() {
 /// The name a person types to grant a power for the session's story.
 fn story_name(session: &Session) -> String {
     session.path.file_stem().unwrap().to_string_lossy().into_owned()
+}
+
+/// Tab, and Shift-Tab, go to the other pane in every view, as across the
+/// family's viewers: in the Plot, to the impacts and back. (NAV-008,
+/// convention 11.4)
+#[test]
+fn tab_moves_between_the_panes_in_the_plot_as_everywhere() {
+    let mut session = Session::made(|story| {
+        story.add_event_near(None, true, "The party on the quay").unwrap();
+    });
+    session.keys("gt\t");
+    assert_eq!(session.status(), "no impacts yet: a adds one");
+    session.keys("\t");
+    assert!(session.status().contains("w column"), "{}", session.status());
+    session.keys("i");
+    assert_eq!(session.status(), "no impacts yet: a adds one");
+    // 0 is a motion, to the first column, never the start of a count.
+    session.keys("i0");
+    let first = session.status();
+    session.keys("w");
+    assert_ne!(session.status(), first);
+    session.keys("0");
+    assert_eq!(session.status(), first);
 }

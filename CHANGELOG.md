@@ -463,6 +463,9 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- In Plot, `Tab` and `Shift-Tab` go to the impacts pane and back, as they
+  move between panes in every view. The columns are now `w` and `b`, and
+  `0` goes to the first.
 - When the disk is slow to take a change (over a quarter of a second),
   the screen's bottom line says `saving…` until it has, instead of
   seeming stuck. CI now runs the timing tests in a release build.

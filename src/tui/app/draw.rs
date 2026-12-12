@@ -316,13 +316,13 @@ impl App {
                         let key = self.plot.dial_key(at);
                         // A level a ceiling caps names that ceiling. (D-035)
                         if let Some((own, to, by)) = event.held(at) {
-                            return format!("h l {key} · {own} held to {to} by {by} · Tab column · ? keys");
+                            return format!("h l {key} · {own} held to {to} by {by} · w column · ? keys");
                         }
                         // The cells show bare numbers, so the words for the
                         // one lit are said here, and `o new` gives way to
                         // them. (WORLD-004)
                         if let Some(said) = self.dial_said(&event.id, key) {
-                            return format!("{selected}J K move · h l {key} {said} · Tab column · i impacts · ? keys");
+                            return format!("{selected}J K move · h l {key} {said} · w column · i impacts · ? keys");
                         }
                         format!("h l {key}")
                     }
@@ -331,7 +331,7 @@ impl App {
                         format!("Space on or off {}", text::fit(arc, 20))
                     }
                 };
-                format!("{selected}J K move · {column} · Tab column · i impacts · o new · ? keys")
+                format!("{selected}J K move · {column} · w column · i impacts · o new · ? keys")
             }
             Some(PlotLine::Chapter(_)) => "J K move the chapter · zc zo fold · Enter fold · ? keys".to_string(),
             None => "o add the first event · ? keys".to_string(),

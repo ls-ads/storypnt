@@ -344,7 +344,7 @@ fn a_story_of_2000_objects_and_500000_words_stays_quick() {
         Duration::from_millis(16),
     );
     // From the first column back round to the last two: tension, magnitude.
-    screen.keys("⇤⇤");
+    screen.keys("bb");
     assert!(screen.shows("h l magnitude"));
     within(
         "Plot: a magnitude step",

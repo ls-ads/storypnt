@@ -71,7 +71,7 @@ what happens, in a line. Type it and press `Enter`.
 
 Add more the same way. `o` adds an event after the one under the cursor and
 `O` before it, and `J` and `K` move it later or earlier. `h` and `l` turn
-its magnitude, and `Tab` moves on to its tension.
+its magnitude, and `w` moves on to its tension.
 
 Each event is a scene in waiting. An event whose `shown` field says "on the
 page", as a new one does, has a scene of its own in Draft, planned until it

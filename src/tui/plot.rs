@@ -130,7 +130,7 @@ pub struct PlotPane {
     pub anchor: Option<Id>,
     /// The events `dd` took out, for `p` and `P` to put back.
     pub cut: Vec<Id>,
-    /// Which column `Tab` has reached.
+    /// Which column `w` and `b` have reached.
     column: usize,
     /// Show the content dials in place of magnitude and tension (`C`).
     pub content: bool,
@@ -484,7 +484,7 @@ impl PlotPane {
             .collect()
     }
 
-    /// The columns `Tab` steps through: the lanes that fit, then the dials
+    /// The columns `w` and `b` step through: the lanes that fit, then the dials
     /// that fit.
     pub fn columns(&self) -> Vec<Column> {
         let lanes = self.lanes.len().min(self.lanes_shown);
@@ -535,6 +535,12 @@ impl PlotPane {
         } else {
             (now + count - 1) % count
         };
+    }
+
+    /// Put the column on the first of all, as `0` goes to the start of a
+    /// line in vi.
+    pub fn first_column(&mut self) {
+        self.column = 0;
     }
 
     /// Put the column on the first dial: what `C` and a fresh view start on.
@@ -767,7 +773,7 @@ impl PlotPane {
             self.top = self.cursor + 1 - self.height.max(1);
         }
 
-        // The heading line names the columns; the one `Tab` is on is lit.
+        // The heading line names the columns; the one `w` is on is lit.
         let column = self.column();
         let y = area.y;
         let mut x = area.x + layout.name_x as u16;

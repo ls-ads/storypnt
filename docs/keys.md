@@ -21,6 +21,7 @@ line, and `Esc` lets go of it.
 | `Ctrl-d` `Ctrl-u` | Half a page down, up. |
 | `Ctrl-w h` `Ctrl-w l` | The first pane, the second: the list and the sheet in World, the events and their impacts in Plot, the list and the scene in Draft, the runs and the steps in Run. Left and Right after `Ctrl-w` do the same. |
 | `Ctrl-w w` | The other pane. |
+| `Tab` `Shift-Tab` | The other pane, in every view that has two. |
 | `/` | Search this pane. The cursor goes to the first match as you type, and `Esc` takes it back to where it was. |
 | `n` `N` | The next match, the one before. The search goes round from the end to the start. |
 | `u` `Ctrl-r` | Undo and redo, back to the empty story, across sessions. |
@@ -105,9 +106,9 @@ as dials.
 | `dd` | Cut the event, or the events selected. |
 | `p` `P` | Put what was cut after, before the event under the cursor. |
 | `h` `l` | Lower, raise the dial lit in the heading. Left and Right do the same. |
-| `Tab` `Shift-Tab` | The next column, the one before: the arc lanes, then the dials. |
+| `w` `b` | The next column, the one before: the arc lanes, then the dials. `0` goes to the first. |
 | `Space` | On a lane: the event joins that arc, or leaves it. |
-| `i` | Its impacts, in the pane below. |
+| `i` `Tab` | Its impacts, in the pane below. `Shift-Tab` does the same. |
 | `o` `O` | A new event after, before this one. |
 | `c` | Tick the earlier events that caused it. |
 | `t` | Telling order, or story time. `↶` flags a flashback or a flash-forward. |
