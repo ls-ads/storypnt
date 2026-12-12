@@ -168,7 +168,7 @@ Some things are refused, whatever else the section says:
 | `storypnt config list` | Lists the models: each one's name, the vendor's name for it, the vendor, and its price with where the price comes from. `ls` is the same. |
 | `storypnt config show NAME` | Prints one model's section. |
 | `storypnt config check` | Checks `providers.ini`, and counts the models. |
-| `storypnt config check NAME` | Asks the vendor, with the model's key, whether the model answers, how much it reads and writes, and what it costs. It sends nothing of any story. |
+| `storypnt config check NAME` | Asks the vendor, with the model's key, whether the model answers, how much it reads and writes, whether it can use tools where the vendor says, and what it costs. It sends nothing of any story. |
 | `storypnt config edit` | Opens `providers.ini` in your editor, then checks it. |
 | `storypnt config remove NAME` | Removes a model. `rm` is the same. |
 | `storypnt config path` | Prints where `providers.ini` is. |
@@ -660,6 +660,9 @@ What to know about a talk:
   another begins another talk, and the open one ends.
 - An agent program is not talked with here: it works on the story through
   `storypnt mcp`, as [Agents](agents.md) describes.
+- A model whose vendor says it cannot use tools is offered no talk, since
+  the talk works through them. OpenRouter says so of each model it lists;
+  `storypnt config check NAME` shows what the vendor said.
 
 ## Subscriptions
 

@@ -399,6 +399,9 @@ pub struct About {
     pub max_output: Option<u64>,
     /// Prices, from the few vendors that say (OpenRouter).
     pub prices: Option<Prices>,
+    /// Whether the model can ask for tools, which a talk needs, from the
+    /// vendors that say (OpenRouter lists what each model supports).
+    pub tools: Option<bool>,
 }
 
 /// A request, ready to send.

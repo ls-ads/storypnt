@@ -133,7 +133,7 @@ fn what_a_model_needs_and_was_not_given_is_said_when_nobody_can_be_asked() {
 fn check_asks_the_vendor_about_the_model_and_sends_no_story() {
     let standin = Standin::start(vec![Reply::Whole(
         200,
-        r#"{"data":[{"id":"llama3.3","context_length":131072}]}"#.to_string(),
+        r#"{"data":[{"id":"llama3.3","context_length":131072,"supported_parameters":["tools"]}]}"#.to_string(),
     )]);
     let home = Folder::new();
     let url = format!("{}/v1", standin.url);
@@ -154,7 +154,7 @@ fn check_asks_the_vendor_about_the_model_and_sends_no_story() {
     assert_eq!(
         checked,
         format!(
-            "local: {} answers\n  reads up to 131,072 tokens\n  writes up to not said\n  costs free: it runs on this machine\n",
+            "local: {} answers\n  reads up to 131,072 tokens\n  writes up to not said\n  can use tools, as its vendor says, so a talk with it works\n  costs free: it runs on this machine\n",
             "llama.cpp"
         )
         .replace("llama.cpp", &vendor_for(&standin.url))

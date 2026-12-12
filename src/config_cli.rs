@@ -198,6 +198,15 @@ fn check(path: &Path, name: &str, out: &mut dyn Write) -> Result<(), String> {
     };
     writeln!(out, "  reads up to {context}").map_err(written)?;
     writeln!(out, "  writes up to {max_output}").map_err(written)?;
+    if let Some(tools) = about.tools {
+        let can = if tools { "can" } else { "cannot" };
+        writeln!(
+            out,
+            "  {can} use tools, as its vendor says, so a talk with it {}",
+            if tools { "works" } else { "is refused" }
+        )
+        .map_err(written)?;
+    }
     // The author's own price wins over the vendor's, and the vendor's
     // over storypnt's table.
     let price = match (model.prices, about.prices, model.price()) {

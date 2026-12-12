@@ -138,10 +138,15 @@ impl Format for Chat {
             }),
             _ => None,
         };
+        let tools = listed
+            .get("supported_parameters")
+            .and_then(Json::as_array)
+            .map(|supported| supported.iter().any(|name| name == "tools"));
         Ok(About {
             context: listed.get("context_length").and_then(number),
             max_output: listed.pointer("/top_provider/max_completion_tokens").and_then(number),
             prices,
+            tools,
         })
     }
 }

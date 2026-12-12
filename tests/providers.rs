@@ -490,7 +490,7 @@ fn the_vendor_is_asked_for_a_models_limits_without_any_story_text() {
         ),
         (
             Wire::Compatible,
-            r#"{"data":[{"id":"other"},{"id":"model-7","context_length":262144,"top_provider":{"max_completion_tokens":32768},"pricing":{"prompt":"0.000002","completion":"0.00001"}}]}"#,
+            r#"{"data":[{"id":"other"},{"id":"model-7","context_length":262144,"top_provider":{"max_completion_tokens":32768},"pricing":{"prompt":"0.000002","completion":"0.00001"},"supported_parameters":["max_tokens","temperature"]}]}"#,
             "/v1/models",
         ),
         (
@@ -511,6 +511,8 @@ fn the_vendor_is_asked_for_a_models_limits_without_any_story_text() {
             Wire::Gemini => assert_eq!((about.context, about.max_output), (Some(1_048_576), Some(65_536))),
             Wire::Compatible => {
                 assert_eq!((about.context, about.max_output), (Some(262_144), Some(32_768)));
+                // The list of what it supports has no tools in it.
+                assert_eq!(about.tools, Some(false));
                 let prices = about.prices.expect("OpenRouter says its prices");
                 assert_eq!((prices.input, prices.output), (2_000_000, 10_000_000));
             }

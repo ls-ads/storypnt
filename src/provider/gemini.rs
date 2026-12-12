@@ -103,6 +103,7 @@ impl Format for Gemini {
             context: reply.get("inputTokenLimit").and_then(number),
             max_output: reply.get("outputTokenLimit").and_then(number),
             prices: None,
+            tools: None,
         })
     }
 }

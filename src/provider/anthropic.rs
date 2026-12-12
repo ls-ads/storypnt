@@ -123,6 +123,7 @@ impl Format for Anthropic {
             context: reply.get("max_input_tokens").and_then(number),
             max_output: reply.get("max_tokens").and_then(number),
             prices: None,
+            tools: None,
         })
     }
 }

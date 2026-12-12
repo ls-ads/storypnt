@@ -212,6 +212,8 @@ This project follows [Semantic Versioning](https://semver.org/).
   `next_cursor` for the next page, and `changed` for what a change did.
   Arguments a tool's schema does not allow are refused, not bent to fit.
   `--json` prints that answer from the command line.
+- A talk is refused with a model whose vendor says it cannot use tools,
+  and `config check` shows what the vendor said.
 - `storypnt import STORY MANUSCRIPT` brings a Markdown, Word (`.docx`) or
   plain-text manuscript into a story: its headings make the parts and
   chapters, its breaks the scenes, and each scene's text is kept as the

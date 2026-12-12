@@ -276,6 +276,20 @@ fn a_tool_asked_for_wrongly_is_answered_with_why_and_the_talk_goes_on() {
     assert_eq!(answered["content"], "storypnt has no tool called unheard_of");
 }
 
+/// A model its vendor says cannot use tools is offered no talk; one the
+/// vendor says nothing of is offered one. (MODEL-004)
+#[test]
+fn a_model_its_vendor_says_has_no_tools_is_offered_no_talk() {
+    let standin = Standin::start(Vec::new());
+    let setting = Setting::new(&standin, "");
+    let mut model = setting.model.clone();
+    model.model.said.tools = Some(false);
+    let refused = talk::offer(&setting.story, &model, None).unwrap_err();
+    assert!(refused.contains("cannot use tools"), "{refused}");
+    model.model.said.tools = None;
+    assert!(talk::offer(&setting.story, &model, None).is_ok());
+}
+
 #[test]
 fn an_agent_program_is_offered_no_talk_and_a_talk_is_not_carried_on() {
     let standin = Standin::start(Vec::new());

@@ -142,6 +142,14 @@ pub fn offer(story: &Story, model: &Configured, limit_cost: Option<u64>) -> Resu
             model.model.name
         ));
     }
+    // A talk asks for changes through tools: a model its vendor says
+    // cannot use them would only answer in words. (MODEL-004)
+    if model.model.said.tools == Some(false) {
+        return Err(format!(
+            "{}'s vendor says it cannot use tools, and a talk works through them: choose another model",
+            model.model.name
+        ));
+    }
     let ratios = estimate::ratios(&model.model, &story.model_use()?);
     let stable = stable_chars();
     let first = estimate::usage(ratios, stable + MESSAGE_CHARS, stable, Cache::Writes, ANSWER_WORDS);
