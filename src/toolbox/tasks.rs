@@ -483,7 +483,6 @@ fn step_note(agent: &Agent, scene: Option<&Id>, state: &str, note: &str) -> Stri
     }
     match (agent.powers().person, state) {
         (true, _) => note.to_string(),
-        (false, "done") => note.to_string(),
         (false, _) => crate::policy::told_to_agents(state, note),
     }
 }

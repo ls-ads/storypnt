@@ -7,6 +7,9 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- An agent program is no longer given `XDG_RUNTIME_DIR`, nor a proxy
+  whose address carries a user and password. An agent that started a run
+  is told how a step ended without what the program's own tools did.
 - A run an agent starts with a step on a model that has no price needs
   `--budget-tokens`: a budget in dollars cannot hold that step. What a
   run spent is counted against the connection from the story's own

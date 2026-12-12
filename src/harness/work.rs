@@ -407,7 +407,7 @@ impl Worker<'_> {
         let told;
         let note = match self.tools.take() {
             Some(tools) => {
-                told = format!("{note}; {tools}");
+                told = format!("{note}{}{tools}", crate::tools::PROGRAM_TOOLS);
                 told.as_str()
             }
             None => note,
@@ -1182,7 +1182,7 @@ impl Worker<'_> {
         }
         self.cached.push(cached);
         if !answer.tools.is_empty() {
-            self.tools = Some(format!("the program's own tools: {}", answer.tools.join("; ")));
+            self.tools = Some(answer.tools.join("; "));
         }
         if limit_reached.is_some() {
             self.limit_hit = limit_reached.clone();

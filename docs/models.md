@@ -782,7 +782,10 @@ What storypnt does to keep the program to the scene:
   its own sign-in and reach the network: where programs and your files
   are (`PATH`, `HOME`, `APPDATA` and the like), the temporary folder,
   the language, any proxy and certificate settings, and
-  `CLAUDE_CONFIG_DIR` and `CODEX_HOME` if you moved a sign-in. Nothing
+  `CLAUDE_CONFIG_DIR` and `CODEX_HOME` if you moved a sign-in. A proxy
+  whose address holds a user and password (`http://user:secret@host`) is
+  left out whole, and so is `XDG_RUNTIME_DIR`, where your session's
+  sockets are: no program needs it to sign in. Nothing
   else in your environment reaches it, so neither a key under a name of
   your own nor any variable that would make it bill by the token, such as
   `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `GEMINI_API_KEY`, nor a switch
@@ -791,7 +794,9 @@ What storypnt does to keep the program to the scene:
   what it cannot see.
 - It sends the brief as to any model, after a line asking for the text
   alone, and keeps as the draft the last message the program wrote with any
-  text in it.
+  text in it. What the program's own tools did is in the step's note for
+  you; an agent that started the run is told how the step ended without
+  it, as it names your files and commands.
 
 What it cannot do:
 

@@ -765,6 +765,10 @@ pub struct Unwritten {
     pub note: String,
 }
 
+/// What joins a step's note to what an agent program's own tools did, as
+/// the run's view shows it.
+pub const PROGRAM_TOOLS: &str = "; the program's own tools: ";
+
 /// What an agent is told of how a step ended. A refusal, a cut-off and an
 /// answer not kept are about what the model wrote, and are told whole;
 /// any other reason comes from the machine (a key, a file, an address, the
@@ -772,6 +776,9 @@ pub struct Unwritten {
 /// Telling only what is known to be safe keeps any new reason out too.
 /// (SAFE-017, convention 5.2)
 pub fn told_to_agents(state: &str, note: &str) -> String {
+    // What an agent program's own tools did names its machine: its files
+    // and commands. It is the person's to read. (SAFE-017)
+    let note = note.split_once(PROGRAM_TOOLS).map_or(note, |(note, _)| note);
     let about_the_answer = note.starts_with("refused") || note.starts_with("cut off") || note.ends_with(": not kept");
     if note.is_empty() || state == "stopped" && !about_the_answer {
         state.to_string()
@@ -890,6 +897,18 @@ fn describe(
 
 #[cfg(test)]
 mod tests {
+    use super::{PROGRAM_TOOLS, told_to_agents};
+
+    /// What an agent program's own tools did is the person's alone: an
+    /// agent is told how the step ended without it. (SAFE-017)
+    #[test]
+    fn an_agent_is_not_told_what_a_programs_tools_did() {
+        let note = format!("draft 2 made{PROGRAM_TOOLS}used without asking: Read /home/jane/.ssh/id_ed25519");
+        assert_eq!(told_to_agents("done", &note), "draft 2 made");
+        let refused = format!("refused: no{PROGRAM_TOOLS}refused: Run rm -rf ~");
+        assert_eq!(told_to_agents("failed", &refused), "failed: refused: no");
+    }
+
     use super::count_words;
 
     #[test]

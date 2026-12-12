@@ -79,7 +79,7 @@ const BILLED: [&str; 12] = [
 /// the environment, a key under a name of their own above all, never
 /// reaches it; nor does any name in BILLED, which is not here.
 /// (SAFE-017)
-const PASSED: [&str; 45] = [
+const PASSED: [&str; 44] = [
     // Where programs and the author's own files are.
     "PATH",
     "PATHEXT",
@@ -97,7 +97,9 @@ const PASSED: [&str; 45] = [
     "XDG_DATA_HOME",
     "XDG_CACHE_HOME",
     "XDG_STATE_HOME",
-    "XDG_RUNTIME_DIR",
+    // Not XDG_RUNTIME_DIR: it holds the session's sockets, the keyring's
+    // and the desktop's among them, and no vendor's program needs it to
+    // sign in or answer, as each keeps its sign-in in its own folder.
     // What Windows needs to start a program at all.
     "SYSTEMROOT",
     "SYSTEMDRIVE",
@@ -330,11 +332,8 @@ impl Program {
             .stderr(Stdio::piped());
         // It inherits only what PASSED names: every other variable is taken
         // out. (Nothing is ever added: SAFE-019.)
-        for (name, _) in std::env::vars_os() {
-            let passed = name
-                .to_str()
-                .is_some_and(|name| PASSED.iter().any(|passed| passed.eq_ignore_ascii_case(name)));
-            if !passed {
+        for (name, value) in std::env::vars_os() {
+            if !passes(&name, &value) {
                 command.env_remove(&name);
             }
         }
@@ -818,6 +817,29 @@ impl Turn {
     }
 }
 
+/// Whether a program is left the variable `name`, as it is: one PASSED
+/// names, unless it is a proxy whose address carries a user and password,
+/// which is taken out whole rather than changed, as nothing is ever
+/// added. (SAFE-017, SAFE-019)
+fn passes(name: &std::ffi::OsStr, value: &std::ffi::OsStr) -> bool {
+    let Some(name) = name.to_str() else {
+        return false;
+    };
+    if !PASSED.iter().any(|passed| passed.eq_ignore_ascii_case(name)) {
+        return false;
+    }
+    let proxy = name.eq_ignore_ascii_case("HTTPS_PROXY") || name.eq_ignore_ascii_case("HTTP_PROXY");
+    !(proxy && signs_in(&value.to_string_lossy()))
+}
+
+/// Whether a proxy address carries a user, and so perhaps a password:
+/// `http://user:secret@host:port`.
+fn signs_in(address: &str) -> bool {
+    let after_scheme = address.split_once("://").map_or(address, |(_, rest)| rest);
+    let authority = after_scheme.split(['/', '?', '#']).next().unwrap_or_default();
+    authority.contains('@')
+}
+
 /// Whether a tool call's status says the program started it.
 fn ran(status: &str) -> bool {
     matches!(status, "in_progress" | "completed" | "failed")
@@ -832,6 +854,18 @@ mod tests {
         for name in BILLED {
             assert!(!PASSED.iter().any(|passed| passed.eq_ignore_ascii_case(name)), "{name}");
         }
+    }
+
+    #[test]
+    fn a_proxy_that_signs_in_and_the_session_sockets_are_not_passed() {
+        let passes = |name: &str, value: &str| passes(std::ffi::OsStr::new(name), std::ffi::OsStr::new(value));
+        assert!(passes("HTTPS_PROXY", "http://proxy.example:3128"));
+        assert!(!passes("HTTPS_PROXY", "http://jane:secret@proxy.example:3128"));
+        assert!(!passes("http_proxy", "jane:secret@proxy.example:3128"));
+        assert!(passes("NO_PROXY", "localhost"));
+        assert!(!passes("XDG_RUNTIME_DIR", "/run/user/1000"));
+        assert!(passes("PATH", "/usr/bin"));
+        assert!(!passes("OPENAI_API_KEY", "x"));
     }
 
     #[test]
