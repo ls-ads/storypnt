@@ -519,6 +519,10 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- An agent's `export` leaves out every scene that goes only to the
+  author's model, and says how many it left out; the author's own export
+  is whole.
+
 - An agent's models and routing are read only from `providers.ini` in
   the person's own folder as the system reports it. A folder named at an
   agent's launch is no longer read for them, so a file there can neither

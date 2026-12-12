@@ -2083,6 +2083,70 @@ fn no_change_an_agent_makes_unroutes_a_scene() {
     assert_eq!(story.world().unwrap().name(&lamp), "The lamp goes out");
 }
 
+/// An agent's export leaves out every scene that goes only to the
+/// author's model, and says how many; the author's own export of the same
+/// story is whole. (13.12)
+#[test]
+fn an_agents_export_leaves_the_authors_scenes_out() {
+    let standin = Standin::start(Vec::new());
+    let book = bench(&standin);
+    let config = book.folder.path().join("storypnt").join("providers.ini");
+    let mut ini = std::fs::read_to_string(&config).unwrap();
+    ini.push_str(&format!(
+        "\n[other]\napi = compatible\nmodel = qwen3\nurl = {}/v1\nabove = sex 2\n",
+        standin.url
+    ));
+    std::fs::write(&config, ini).unwrap();
+    let mut story = Story::open(&book.path).unwrap();
+    let world = story.world().unwrap();
+    let events = world.kind_by_key("event").unwrap().id.clone();
+    let sex = world.field_by_key(&events, "sex").unwrap().id.clone();
+    story
+        .set_value(&book.letter, &sex, Side::Both, Some(Value::Number(3)))
+        .unwrap();
+    story
+        .save_prose(&book.letter, "Kept for the author's own model.", AUTHOR, "")
+        .unwrap();
+    let key = StoryKey::of(&story, &book.path).unwrap();
+    drop(story);
+    Trust::at(book.folder.path().join("storypnt"))
+        .set(&key, &[Power::Content, Power::Direct])
+        .unwrap();
+    let mut agent = Agent::open(
+        &book.path,
+        Trust::at(book.folder.path().join("storypnt")),
+        Powers {
+            content: true,
+            direct: true,
+            ..Powers::default()
+        },
+    )
+    .unwrap();
+    agent.call("claude-code");
+    let answer = call(&mut agent, "export", json!({ "format": "markdown" })).unwrap();
+    assert_eq!(answer["kept"], 1, "{answer}");
+    assert!(
+        answer["text"]
+            .as_str()
+            .unwrap()
+            .contains("1 scene that goes only to the author's model is left out"),
+        "{answer}"
+    );
+    let written = std::fs::read_to_string(answer["path"].as_str().unwrap()).unwrap();
+    assert!(written.contains("The stair gave way under her."), "{written}");
+    assert!(!written.contains("Kept for the author"), "{written}");
+    assert!(!written.contains("Mira finds the letter"), "{written}");
+    drop(agent);
+
+    let mut story = Story::open(&book.path).unwrap();
+    let whole = story.export(storypnt::export::Format::Markdown, "tides", None).unwrap();
+    assert_eq!(whole.kept, 0);
+    let storypnt::tools::Files::One(text) = whole.files else {
+        panic!("one file")
+    };
+    assert!(text.contains("Kept for the author's own model."), "{text}");
+}
+
 /// Nothing left over from a scene kept from agents reaches one: outline
 /// gives its place and id but not its words, version or writer, and
 /// leaves its words out of the total; its versions and who wrote it are

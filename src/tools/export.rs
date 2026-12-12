@@ -38,6 +38,9 @@ pub struct Exported {
     /// The scenes set out, and those left out because they have no prose.
     pub scenes: usize,
     pub unwritten: usize,
+    /// Those left out because they go only to the author's model: for an
+    /// agent's export. (13.12)
+    pub kept: usize,
     /// Anything more the author should be told: where an ebook's cover
     /// came from, and what it lacks.
     pub said: Vec<String>,
@@ -74,6 +77,21 @@ impl Story {
         story: Option<&Path>,
         piece: Option<&Piece>,
     ) -> Result<Exported, String> {
+        self.export_leaving_out(format, title, story, piece, &[])
+    }
+
+    /// As `export_piece`, with the scenes at the places `kept` names left
+    /// out of the book as though they did not stand in it: an agent's
+    /// export, of a book whose scenes go to the author's model alone.
+    /// (13.12)
+    pub fn export_leaving_out(
+        &mut self,
+        format: Format,
+        title: &str,
+        story: Option<&Path>,
+        piece: Option<&Piece>,
+        kept: &[usize],
+    ) -> Result<Exported, String> {
         // The piece is found first, so a name that means nothing stops the
         // export before a draft is made for it.
         let chosen = match piece {
@@ -100,7 +118,8 @@ impl Story {
         let world = self.world()?;
         let mut prose = Vec::new();
         let mut unwritten = 0;
-        for slot in compile::Book::new(&world).scenes() {
+        let mut left_out = 0;
+        for (at, slot) in compile::Book::new(&world).scenes().iter().enumerate() {
             let wanted = chosen.as_ref().is_none_or(|(id, _)| {
                 slot.chapter.as_ref() == Some(id)
                     || slot
@@ -110,6 +129,11 @@ impl Story {
                         .as_ref()
                         == Some(id)
             });
+            if wanted && kept.contains(&at) {
+                left_out += 1;
+                prose.push(None);
+                continue;
+            }
             let text = match slot.scene.as_ref().and_then(|scene| held.get(scene)) {
                 Some(version) if wanted => self.version_text(version)?,
                 _ => None,
@@ -169,6 +193,7 @@ impl Story {
             files,
             scenes: book.scenes(),
             unwritten: book.unwritten,
+            kept: left_out,
             said,
             piece: chosen.map(|(_, said)| said),
         })
@@ -256,6 +281,11 @@ impl Exported {
             (_, 0) => {}
             (_, 1) => lines.push("1 scene with no prose yet is left out".to_string()),
             (_, many) => lines.push(format!("{many} scenes with no prose yet are left out")),
+        }
+        match self.kept {
+            0 => {}
+            1 => lines.push("1 scene that goes only to the author's model is left out".to_string()),
+            many => lines.push(format!("{many} scenes that go only to the author's model are left out")),
         }
         lines.extend(self.said.iter().cloned());
         lines

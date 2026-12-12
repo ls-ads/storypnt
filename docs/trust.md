@@ -117,7 +117,7 @@ mistakes, not against an agent set on getting round it.
   you made or make its own prose current over yours.
 - A scene you keep for your own model is kept from every agent, which is
   given its place and id and nothing made of it: not its prose, words,
-  versions, writer, or its title, which is answered as a name nothing in
+  versions, writer, a place in a book it exports, or its title, which is answered as a name nothing in
   the story bears. No agent can take a scene from your model by changing
   it or its events, directly or through a proposal it applies. For an
   agent, the models and the routing are read only from `providers.ini` in
