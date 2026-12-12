@@ -20,6 +20,7 @@ storypnt check STORY [--scene SCENE]
 storypnt authorship STORY [--scene SCENE]
 storypnt export STORY [--format FORMAT] [--out PLACE] [--chapter NAME | --part NAME]
 storypnt import STORY MANUSCRIPT
+storypnt send show|draft|check TARGET [--to STORY]
 storypnt dump STORY [--out FILE]
 storypnt load TEXT [--out STORY]
 storypnt run STORY [WHAT] [--model NAME] [--budget DOLLARS] [--budget-tokens N]
@@ -226,6 +227,35 @@ the calling agent's own model.
 storypnt new tides
 storypnt import tides.storypnt manuscript.md
 storypnt extract tides.storypnt --model opus
+```
+
+## storypnt send
+
+`storypnt send` VERB TARGET hands a scene to a storypnt already showing
+the story in a terminal, so a key in your editor can drive it:
+
+| Verb | What the view does |
+|---|---|
+| `show` | Goes to the scene in Draft; anything else named opens on its sheet. |
+| `draft` | Plans a draft of the scene, as `r` on it does. The plan waits for your `y`. |
+| `check` | Lists the scene's findings, as Enter on them does. |
+
+TARGET is a scene, or an event it tells, by its name or id, or the path
+of the scene's file in the working copy (`:files`). The view says in one
+line what it did, which `send` prints; a refusal is an error. With more
+than one storypnt running, `--to` STORY picks the one showing that story,
+by its file's name or path, or `--to pid:NUMBER`; inside tmux, the one in
+the same window is chosen without it.
+
+Nothing goes over the network: each running view has a folder of its own
+in storypnt's state folder, which only you can reach, and a request is a
+small file left there. The view looks for one whenever it acts and once a
+second while idle, and while your editor has the terminal it does not
+look, so `send` gives up after a few seconds and says so.
+
+```sh
+storypnt send check ~/tides-copy/01.02-the-seal.md
+storypnt send draft "The stair gives way" --to tides.storypnt
 ```
 
 ## storypnt dump and storypnt load

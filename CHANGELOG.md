@@ -436,8 +436,21 @@ This project follows [Semantic Versioning](https://semver.org/).
   book's scenes, ten at a time, each with its own status; `--limit` and
   `--cursor` page them, and `--pending` takes only the scenes that still
   need the task. The same holds over MCP with `scene` left out.
+- `storypnt send show|draft|check TARGET` drives a terminal view that is
+  already open, from an editor key: it goes to the scene, plans its draft
+  for your yes, or lists its findings. TARGET may be a working-copy file.
+  Requests pass through a private folder, not the network.
+- A model may say `tools = yes` or `no` in `providers.ini`; without it,
+  storypnt goes by the vendor, then its own table. `config show` says what
+  a model's `api` stands for, `compatible` above all.
+- `import` names the next step: `extract` proposes the records the prose
+  implies, for Review.
 
 ### Changed
+
+- A prose version and a run each keep the model the endpoint names, the
+  profile in `providers.ini`, and who asked, apart; `list_versions` shows
+  them.
 
 - An agent's changes over MCP carry `mcp:` and the name its program
   gives, such as `mcp:claude-code`, and `mcp:agent` until it gives one.

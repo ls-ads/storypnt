@@ -31,6 +31,10 @@ Usage:
   storypnt import STORY MANUSCRIPT
                           bring a Markdown, Word or text manuscript in as
                           chapters and scenes
+  storypnt send show|draft|check TARGET [--to STORY]
+                          hand a scene, by its name, id or working-copy file,
+                          to a storypnt already showing the story: go to it,
+                          plan its draft, or list its checks
   storypnt dump STORY [-o|--out FILE]
                           write the whole story as one text file, for git
   storypnt load TEXT [-o|--out STORY]
@@ -206,6 +210,12 @@ pub enum Command {
     /// `import STORY MANUSCRIPT`: bring a Markdown, DOCX or text manuscript into
     /// the story as chapters and scenes. (OUT-008)
     Import { story: PathBuf, manuscript: PathBuf },
+    /// `send VERB TARGET [--to STORY]`: ask a running terminal view to
+    /// show, plan a draft of, or check a scene. (EDIT-008)
+    Send {
+        asked: crate::send::Asked,
+        to: Option<String>,
+    },
     /// `dump STORY [--out FILE]`: write the whole story as text. (FILE-009)
     Dump { story: PathBuf, out: Option<PathBuf> },
     /// `load TEXT [--out STORY]`: make a new story file from that text.
@@ -277,6 +287,39 @@ pub enum Standard {
     },
 }
 
+/// `send VERB TARGET [--to STORY]`, `--to=STORY` too. A target that is
+/// a file is sent by its whole path, as the view may run elsewhere.
+fn parse_send(args: &[OsString]) -> Command {
+    let mut words = Vec::new();
+    let mut to = None;
+    let mut rest = args.iter().map(|arg| arg.to_string_lossy().into_owned());
+    while let Some(arg) = rest.next() {
+        let story = if arg == "--to" {
+            rest.next()
+        } else if let Some(story) = arg.strip_prefix("--to=") {
+            Some(story.to_string())
+        } else if arg.starts_with('-') {
+            return Command::Usage;
+        } else {
+            words.push(arg);
+            continue;
+        };
+        match story.filter(|story| !story.is_empty()) {
+            Some(story) if to.is_none() => to = Some(story),
+            _ => return Command::Usage,
+        }
+    }
+    let [verb, target] = words.as_slice() else {
+        return Command::Usage;
+    };
+    let file = std::path::Path::new(target);
+    let target = match file.is_file() {
+        true => std::fs::canonicalize(file).map_or(target.clone(), |whole| whole.display().to_string()),
+        false => target.clone(),
+    };
+    crate::send::Asked::read(verb, &target).map_or(Command::Usage, |asked| Command::Send { asked, to })
+}
+
 /// What follows `install`: the target and the story, then `--allow` and
 /// `--run` in any order.
 fn parse_install(args: &[OsString]) -> Option<Standard> {
@@ -329,6 +372,7 @@ pub fn parse(args: &[OsString]) -> Command {
             | Command::Version
             | Command::Export { .. }
             | Command::Import { .. }
+            | Command::Send { .. }
             | Command::Dump { .. }
             | Command::Load { .. }) => Command::Json(Box::new(command)),
             _ => Command::Usage,
@@ -400,6 +444,7 @@ pub fn parse(args: &[OsString]) -> Command {
             story: PathBuf::from(story),
             manuscript: PathBuf::from(manuscript),
         },
+        [word, rest @ ..] if word == "send" => parse_send(rest),
         [word, rest @ ..] if word == "export" => parse_export(rest),
         [word, rest @ ..] if word == "dump" => match parse_with_out(rest) {
             Some((story, out)) => Command::Dump { story, out },

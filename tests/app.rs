@@ -4640,3 +4640,45 @@ fn an_empty_no_color_leaves_colour_on() {
     let depth = theme::detect_depth(&|name| (name == "NO_COLOR").then(|| "1".to_string()));
     assert_eq!(depth, ColorDepth::None);
 }
+
+/// Another program asks the running view, through `storypnt send`, to show
+/// a scene, plan its draft, and list its checks; each is done as the
+/// author's own keys in Draft would do it, and a draft waits for the yes.
+/// (EDIT-008)
+#[test]
+fn storypnt_send_shows_a_scene_plans_its_draft_and_lists_its_checks() {
+    use storypnt::send::{self, Asked};
+    let standin = Standin::start(Vec::new());
+    let mut session = with_a_model(&standin);
+    let run = session.folder.file("run");
+    session.app.receiving(&run, &session.path.clone());
+
+    // Sent from another thread, as `send` is from another process; the
+    // view takes requests as its loop turns.
+    let ask = |session: &mut Session, asked: Asked| -> Result<String, String> {
+        let run = run.clone();
+        let sender = thread::spawn(move || send::send_in(&run, &asked, None));
+        while !sender.is_finished() {
+            session.app.serve_sent();
+            thread::sleep(Duration::from_millis(20));
+        }
+        sender.join().unwrap()
+    };
+
+    let shown = ask(&mut session, Asked::Show("Mira climbs out".to_string()));
+    assert_eq!(shown.as_deref(), Ok("showing Mira climbs out"));
+    assert_eq!(session.app.view(), View::Draft);
+
+    let unknown = ask(&mut session, Asked::Check("Nobody".to_string()));
+    assert_eq!(unknown, Err("nothing in the story is called Nobody".to_string()));
+
+    let planned = ask(&mut session, Asked::Draft("The stair gives way".to_string())).unwrap();
+    assert!(planned.contains("waits for your yes"), "{planned}");
+    assert!(session.shows("draft    \"The stair gives way\" with local"));
+    // Nothing was sent to the model: the plan waits.
+    assert!(standin.requests().iter().all(|seen| seen.method != "POST"));
+    session.keys("\x1b");
+
+    let checked = ask(&mut session, Asked::Check("The stair gives way".to_string()));
+    assert!(checked.is_ok(), "{checked:?}");
+}

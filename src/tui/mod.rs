@@ -12,6 +12,10 @@
 //!
 //! A run of a model works on a thread of its own and reports through the
 //! same inbox, so the keyboard is never waited on. (PERF-002)
+//!
+//! Requests from another program (`storypnt send`) wait in a folder, and
+//! are looked for at every turn of the loop and every idle second.
+//! (EDIT-008)
 
 mod app;
 mod chord;
@@ -97,6 +101,9 @@ pub fn run(story: Story, title: String, path: &Path) -> Result<(), String> {
     }
     app.trusting(Trust::here(), path);
     app.copying(Places::here(), path);
+    if let Some(run) = crate::send::run_dir() {
+        app.receiving(&run, path);
+    }
 
     let outcome = if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
         show(&mut app)
@@ -184,6 +191,7 @@ fn take_turns(
             Ok(message) => message,
             Err(RecvTimeoutError::Timeout) => {
                 draw = app.look_for_outside_changes();
+                draw |= app.serve_sent();
                 continue;
             }
             Err(RecvTimeoutError::Disconnected) => return Err(INPUT_GONE.to_string()),
@@ -213,6 +221,9 @@ fn take_turns(
             Message::TalkOver(run, said, ended) => app.talk_over(run, said, ended),
             Message::RunFault(fault) => panic::resume_unwind(fault),
         }
+        // Requests from `storypnt send` are looked for at every turn, so
+        // one is not kept waiting while the author types. (EDIT-008)
+        app.serve_sent();
     }
     Ok(())
 }

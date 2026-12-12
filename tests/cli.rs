@@ -956,3 +956,35 @@ fn file_commands_answer_as_json() {
         Some(2)
     );
 }
+
+/// `send` with no view running says so; a request it cannot read is a
+/// usage error. (EDIT-008)
+#[test]
+fn send_with_no_view_running_says_so_and_misuse_exits_2() {
+    let folder = Folder::new();
+    let output = Command::new(env!("CARGO_BIN_EXE_storypnt"))
+        .args(["send", "show", "The Salt Stair"])
+        .env("STORYPNT_HOME", folder.path())
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        text(&output.stderr).contains("no running storypnt was found"),
+        "{}",
+        text(&output.stderr)
+    );
+    for misuse in [
+        &["send", "delete", "x"][..],
+        &["send", "show"],
+        &["send", "show", "x", "--to"],
+        &["send", "show", "x", "--loud"],
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_storypnt"))
+            .args(misuse)
+            .env("STORYPNT_HOME", folder.path())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{misuse:?}");
+    }
+}

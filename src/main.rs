@@ -32,6 +32,7 @@ fn main() -> ExitCode {
         | Command::Tools
         | Command::Export { .. }
         | Command::Import { .. }
+        | Command::Send { .. }
         | Command::Dump { .. }
         | Command::Load { .. }) => told(command).map(|told| println!("{}", told.text)),
         Command::Config(args) => configure(&args),
@@ -87,6 +88,13 @@ fn told(command: Command) -> Result<Told, String> {
             piece,
         } => export_story(&story, format.as_deref(), out.as_deref(), piece.as_ref()),
         Command::Import { story, manuscript } => import_manuscript(&story, &manuscript),
+        Command::Send { asked, to } => {
+            let said = storypnt::send::send(&asked, to.as_deref())?;
+            Ok(Told {
+                json: json!({ "status": "sent", "said": said }),
+                text: said,
+            })
+        }
         Command::Dump { story, out } => dump_story(&story, out.as_deref()),
         Command::Load { text, out } => load_story(&text, out.as_deref()),
         Command::Config(args) => Ok(Told {

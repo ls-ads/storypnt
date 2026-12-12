@@ -198,6 +198,22 @@ impl WorkingCopy {
         &self.folder
     }
 
+    /// The scene a file of this copy holds, given the file's path: one
+    /// storypnt wrote here, under its name now or the one it had before
+    /// a rename. `None` for any other file. (EDIT-008)
+    pub fn scene_of(&self, file: &Path) -> Option<Id> {
+        let folder = std::fs::canonicalize(&self.folder).ok()?;
+        let file = std::fs::canonicalize(file).ok()?;
+        if file.parent()? != folder {
+            return None;
+        }
+        let name = file.file_name()?.to_str()?;
+        self.entries
+            .iter()
+            .find(|entry| entry.file == name || entry.was.as_deref() == Some(name))
+            .and_then(|entry| entry.scene.clone().or_else(|| entry.event.clone()))
+    }
+
     /// Bring the files and the story into step: what was saved in a file
     /// is taken in, what changed in the story is written out, a file whose
     /// scene moved gets its new name, and a new scene gets a file. Quick

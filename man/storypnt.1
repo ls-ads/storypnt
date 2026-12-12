@@ -41,6 +41,12 @@ storypnt \- a story-writing harness for the terminal
 .B storypnt import
 .I story manuscript
 .br
+.B storypnt send
+.BR show | draft | check
+.I target
+.RB [ \-\-to
+.IR story ]
+.br
 .B storypnt dump
 .I story
 .RB [ \-\-out
@@ -246,6 +252,23 @@ or
 breaks a scene.
 Each scene becomes an event told on the page, named by its first words,
 with its text kept as your own prose.
+.TP
+.BI "storypnt send" " verb target"
+Hand a scene to a storypnt already showing the story:
+.B show
+goes to it,
+.B draft
+plans its draft for your yes, and
+.B check
+lists its findings.
+The target is a scene or event by name or id, or a scene's file in the
+working copy.
+.B \-\-to
+.I story
+or
+.BI \-\-to " pid:number"
+picks one view of several.
+Requests pass through a private folder of the view's, never the network.
 .TP
 .BI "storypnt dump" " story"
 Write the whole story as one text file, for git: its kinds, fields and

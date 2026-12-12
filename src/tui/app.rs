@@ -21,6 +21,7 @@ mod marks;
 mod plot;
 mod review;
 mod run;
+mod sent;
 mod talk;
 mod world;
 
@@ -292,6 +293,8 @@ pub struct App {
     /// The manuscript as files on disk, kept in step while storypnt runs.
     /// (EDIT-003)
     working_copy: Option<WorkingCopy>,
+    /// Where another program's requests arrive: `storypnt send`. (EDIT-008)
+    inbox: Option<crate::send::Inbox>,
     /// Where this machine remembers the working copy's folder, the story as
     /// it knows it, and the folder `:files` uses when given none.
     places: Option<(Places, StoryKey, PathBuf)>,
@@ -354,6 +357,7 @@ impl App {
             waiting: 0,
             trust: None,
             working_copy: None,
+            inbox: None,
             places: None,
             story_path: None,
             story,
