@@ -19,12 +19,26 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       # Every action but a local ./ one is pinned to a full commit SHA, so a
-      # moved tag cannot change what runs here or in a release.
-      - name: Actions are pinned
+      # moved tag cannot change what runs here or in a release. The
+      # family's step (datapnt-convention ci/actions-are-pinned.yml): the
+      # SHA must be the `uses` reference itself, in every form a `uses`
+      # takes, in *.yml and *.yaml. A composite action's own steps are not
+      # checked.
+      - name: actions are pinned
         run: |
-          if grep -nE '^\s*-?\s*uses:' .github/workflows/*.yml | grep -vE "uses:\s*['\"]?\./|@[0-9a-f]{40}(['\"]?\s|['\"]?$)"; then
-            echo "pin every action to a full commit SHA"; exit 1
-          fi
+          python3 - <<'PY'
+          import glob, re, sys
+          key = re.compile(r"""(?:^|[\s{,-])(["']?)uses\1\s*:\s*(.*)$""")
+          ref = re.compile(r"""^(["']?)(?:\./[^"'\s,}#]*|[\w.-]+/[\w./-]+@[0-9a-f]{40})\1(?=$|[\s,}])""")
+          files = glob.glob(".github/workflows/*.yml") + glob.glob(".github/workflows/*.yaml")
+          bad = [f"{name}:{number}: {line.rstrip()}"
+                 for name in sorted(files)
+                 for number, line in enumerate(open(name, encoding="utf-8"), 1)
+                 if (found := key.search(line)) and not ref.match(found.group(2))]
+          if bad:
+              print("\n".join(bad))
+              sys.exit("pin every action to a full commit SHA")
+          PY
       # Every commit is authored as andrew@datapnt.com (ENG-004): those a
       # pull request adds, or those a push brings, or the last one when a
       # push has no earlier commit to start from.
@@ -41,7 +55,9 @@ jobs:
           else
             range="-1 $HEAD"
           fi
-          bad=$(git log --format='%h %ae %s' $range | grep -v ' andrew@datapnt\.com ' || true)
+          # The author's field alone is compared: an address in a subject
+          # line proves nothing.
+          bad=$(git log --format='%ae %h %s' $range | awk '$1 != "andrew@datapnt.com"' || true)
           if [ -n "$bad" ]; then
             echo "$bad"
             echo "every commit is authored as andrew@datapnt.com (ENG-004)"; exit 1
