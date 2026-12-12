@@ -142,11 +142,15 @@ pub fn offer(story: &Story, model: &Configured, limit_cost: Option<u64>) -> Resu
             model.model.name
         ));
     }
-    // A talk asks for changes through tools: a model its vendor says
-    // cannot use them would only answer in words. (MODEL-004)
-    if model.model.said.tools == Some(false) {
+    // A talk asks for changes through tools: a model said to be unable to
+    // use them would only answer in words. (MODEL-004)
+    if let Some((false, source)) = model.model.tools() {
+        let who = match source {
+            Source::Author => "providers.ini says",
+            _ => "its vendor says",
+        };
         return Err(format!(
-            "{}'s vendor says it cannot use tools, and a talk works through them: choose another model",
+            "{who} {} cannot use tools, and a talk works through them: choose another model",
             model.model.name
         ));
     }

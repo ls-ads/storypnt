@@ -203,6 +203,8 @@ pub struct Model {
     pub prices: Option<Prices>,
     pub context: Option<u64>,
     pub max_output: Option<u64>,
+    /// Whether it can ask for tools, where the author said (`tools`).
+    pub tools: Option<bool>,
     /// What the vendor says of the model, once storypnt has asked it
     /// (`harness::ask_vendors`): its prices and limits. Nothing till then.
     pub said: About,
@@ -239,6 +241,20 @@ impl Model {
             return Some((prices, Source::Table));
         }
         self.is_local().then_some((Prices::FREE, Source::Local))
+    }
+
+    /// Whether it can ask for tools, which a talk needs, and who says so:
+    /// the author, else the vendor, else storypnt's table, which lists only
+    /// models that can. `None` when nobody knows: a talk is then offered,
+    /// as most models served today can. (MODEL-004)
+    pub fn tools(&self) -> Option<(bool, Source)> {
+        if let Some(tools) = self.tools {
+            return Some((tools, Source::Author));
+        }
+        if let Some(tools) = self.said.tools {
+            return Some((tools, Source::Vendor));
+        }
+        prices::listed_limits(&self.id).map(|_| (true, Source::Table))
     }
 
     /// The most it may write in one answer: the author's figure, else the
@@ -677,6 +693,7 @@ mod tests {
             prices: None,
             context: None,
             max_output: None,
+            tools: None,
             said: About::default(),
         }
     }

@@ -49,6 +49,7 @@ pub const SETTINGS: &[&str] = &[
     "price_cache_write",
     "context",
     "max_output",
+    "tools",
     "for",
     "above",
     "default",
@@ -353,11 +354,13 @@ pub fn model(section: &Section) -> Result<Configured, String> {
         }
     };
     // Read in any case, as `api` is: `Yes` means what `yes` does.
-    let default = match section.get("default").map(str::to_ascii_lowercase).as_deref() {
-        None | Some("no") => false,
-        Some("yes") => true,
-        Some(other) => return Err(format!("[{name}]: default is yes or no, not {other}")),
+    let yes_or_no = |key: &str| match section.get(key).map(str::to_ascii_lowercase).as_deref() {
+        None => Ok(None),
+        Some("no") => Ok(Some(false)),
+        Some("yes") => Ok(Some(true)),
+        Some(other) => Err(format!("[{name}]: {key} is yes or no, not {other}")),
     };
+    let default = yes_or_no("default")?.unwrap_or(false);
     Ok(Configured {
         model: Model {
             name: name.clone(),
@@ -370,6 +373,7 @@ pub fn model(section: &Section) -> Result<Configured, String> {
             prices,
             context: count("context")?,
             max_output: count("max_output")?,
+            tools: yes_or_no("tools")?,
             said: About::default(),
         },
         jobs,

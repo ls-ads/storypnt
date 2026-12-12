@@ -291,6 +291,31 @@ fn a_model_its_vendor_says_has_no_tools_is_offered_no_talk() {
     assert!(refused.contains("cannot use tools"), "{refused}");
     model.model.said.tools = None;
     assert!(talk::offer(&setting.story, &model, None).is_ok());
+
+    // The author's own word comes before the vendor's.
+    model.model.said.tools = Some(true);
+    model.model.tools = Some(false);
+    let refused = talk::offer(&setting.story, &model, None).unwrap_err();
+    assert!(refused.starts_with("providers.ini says"), "{refused}");
+    // `tools = no` in providers.ini is read so.
+    let ini = "[plain]\napi = compatible\nmodel = m\nurl = http://localhost:1/v1\ntools = No\n";
+    let read = config::models(&config::parse(ini)).unwrap().remove(0);
+    assert_eq!(read.model.tools, Some(false));
+    let wrong = config::models(&config::parse(&ini.replace("No", "maybe"))).unwrap_err();
+    assert!(wrong.contains("tools is yes or no"), "{wrong}");
+}
+
+/// Where neither the author nor the vendor says, storypnt's table does,
+/// for the models it lists. (MODEL-004)
+#[test]
+fn a_listed_model_can_use_tools_by_storypnts_table() {
+    let ini = "[opus]\napi = anthropic\nmodel = claude-opus-5-5\n";
+    let opus = config::models(&config::parse(ini)).unwrap().remove(0);
+    let (can, source) = opus.model.tools().unwrap();
+    assert!(can);
+    assert_eq!(source, storypnt::provider::prices::Source::Table);
+    let unknown = config::models(&config::parse(&ini.replace("claude-opus-5-5", "someone-else"))).unwrap();
+    assert_eq!(unknown[0].model.tools(), None);
 }
 
 #[test]

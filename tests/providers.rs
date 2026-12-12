@@ -62,6 +62,7 @@ fn model(wire: Wire, standin: &Standin) -> Model {
         prices: None,
         context: None,
         max_output: None,
+        tools: None,
         said: Default::default(),
     }
 }

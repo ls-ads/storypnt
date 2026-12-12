@@ -140,6 +140,7 @@ afresh for each run it plans, so a model you add is there at once.
 | `price_cache_write` | Dollars a million tokens written to the vendor's cache. Left out, the same as `price_in`. |
 | `context` | How many tokens the model reads at most. storypnt reads and keeps it, but this version does not use it. |
 | `max_output` | The longest answer the model gives, in tokens. A run never asks it for more. |
+| `tools` | `yes` or `no`: whether the model can ask for tools, which a talk needs. Without it, storypnt goes by what the vendor says, then by its own table, which lists only models that can; a model nobody speaks for is offered a talk. |
 | `for` | The jobs it is for: `draft`, `check` and `extract`, with commas between. Left out, all three. |
 | `above` | A content level and a band, such as `sex 2`: the model drafts every scene above it. |
 | `default` | `yes` for the model to use when nothing says which, or `no`. |
@@ -194,8 +195,8 @@ The flags of `config set`:
 | `--default yes` | `default` |
 | `-f`, `--force` | Changes a model that is set up already, without asking. |
 
-`--price-in=4` works as `--price-in 4`. `price_cache_write`, `context` and
-`max_output` have no flag: set them with `storypnt config edit`.
+`--price-in=4` works as `--price-in 4`. `price_cache_write`, `context`,
+`max_output` and `tools` have no flag: set them with `storypnt config edit`.
 
 At a terminal, the question about the key takes the name of an environment
 variable, or `!` and a command, such as `!pass show anthropic`. An empty

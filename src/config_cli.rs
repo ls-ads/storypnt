@@ -322,11 +322,22 @@ fn check(path: &Path, name: &str, out: &mut dyn Write) -> Result<(), String> {
     };
     writeln!(out, "  reads up to {context}").map_err(written)?;
     writeln!(out, "  writes up to {max_output}").map_err(written)?;
-    if let Some(tools) = about.tools {
+    // What was just asked stands for the vendor here; the author's own
+    // word still comes first.
+    let asked = provider::Model {
+        said: about.clone(),
+        ..model.clone()
+    };
+    if let Some((tools, source)) = asked.tools() {
         let can = if tools { "can" } else { "cannot" };
+        let says = match source {
+            prices::Source::Author => "as providers.ini says".to_string(),
+            prices::Source::Vendor => "as its vendor says".to_string(),
+            _ => format!("by storypnt's table of {}", prices::TABLE_DATE),
+        };
         writeln!(
             out,
-            "  {can} use tools, as its vendor says, so a talk with it {}",
+            "  {can} use tools, {says}, so a talk with it {}",
             if tools { "works" } else { "is refused" }
         )
         .map_err(written)?;
