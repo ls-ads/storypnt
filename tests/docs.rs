@@ -580,10 +580,10 @@ fn the_format_pages_queries_read_a_story() {
     assert!(versions[0][3].starts_with("20"), "{versions:?}");
 }
 
-/// The trust model is published, and says both halves: what storypnt
-/// promises, and what it cannot promise, which names a vendor's handling
-/// of the text sent to it, a vendor's rules on content, and whether a
-/// model's draft is anyone's in law. The README points to it. Each
+/// The trust model is published with both its halves: the promises, and
+/// the limits, which take in vendors keeping or training on a brief,
+/// their rules on content, and whose a model's draft is in law. The
+/// README points to it. Each
 /// promise and each limit is a paragraph of its own, so an emptied one
 /// fails here. (SAFE-010)
 #[test]

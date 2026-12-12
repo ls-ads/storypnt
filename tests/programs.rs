@@ -489,7 +489,7 @@ fn stopped_tree() {
     let returned = std::time::Instant::now();
     let pulled = puller.join().unwrap();
     assert_eq!(answer.ending, storypnt::provider::Ending::Stopped);
-    // The call ended within a second of the stop. (SAFE-005) On Windows
+    // The call is over less than a second after the pull. (SAFE-005) On Windows
     // the program's tree is ended by taskkill, which can itself take
     // seconds on a busy machine: there the second is not yet held, and
     // SAFE-005 stays open until it is.
@@ -506,7 +506,7 @@ fn stopped_tree() {
         .parse()
         .unwrap();
     let cwd = PathBuf::from(seen["cwd"].as_str().unwrap());
-    // What the program started is gone within a second of the stop too:
+    // What the program started is gone in that second too:
     // looked for until then, a look that began in time counting.
     let mut child_alive = true;
     while child_alive && pulled.elapsed() < std::time::Duration::from_secs(within) {
