@@ -1030,43 +1030,45 @@ impl Agent {
         crate::harness::tasks::plan_task(&mut self.story, task, target, models, model)
     }
 
-    /// The models set up for this agent's tasks and runs.
+    /// The models set up for this actor. The person's are read where
+    /// storypnt looks, which the person may move (STORYPNT_HOME and the
+    /// usual folders). An agent's come from nowhere but the person's own
+    /// folder as the operating system reports it, beside `allow.ini`: a
+    /// launch setting names other folders, and whoever sets a server's
+    /// launch could then name the profiles and the routing an agent is
+    /// held to. (AGENT-021, 13.12; family convention A12)
     pub fn models(&self) -> Result<Vec<crate::config::Configured>, String> {
-        match &self.set_up_at {
-            Some(path) => crate::config::load_from(path),
-            None => crate::config::load(),
+        match (&self.set_up_at, self.powers.person) {
+            (Some(path), _) => crate::config::load_from(path),
+            (None, true) => crate::config::load(),
+            (None, false) => crate::config::load_from(&self.agents_set_up()?),
         }
     }
 
-    /// The models whose settings say what is kept from an agent: those set
-    /// up where storypnt looks, and those in the person's own folder as the
-    /// operating system gives it, which no launch setting can move, as
-    /// `allow.ini` is read. Where storypnt was sent elsewhere and neither
-    /// place has the file, a story with content levels set cannot be told
-    /// from one whose rules were hidden: it is treated as unreadable, and
-    /// every scene is kept from the agent. (AGENT-021, 13.12)
+    /// Where an agent's models are read from: `providers.ini` in the
+    /// person's own folder as the operating system reports it.
+    pub fn agents_set_up(&self) -> Result<std::path::PathBuf, String> {
+        match &self.set_up_at {
+            Some(path) => Ok(path.clone()),
+            None => Ok(self.trust.file()?.with_file_name(crate::config::FILE)),
+        }
+    }
+
+    /// The models whose settings say what is kept from an agent, read as
+    /// `models` reads them. Where an agent's file is missing and the story
+    /// has a scene that may be the author's alone (one naming a model, or
+    /// with a content level set, which a profile could route), nothing
+    /// tells which scenes are kept: it is treated as unreadable, and every
+    /// scene is kept from the agent. (AGENT-021, 13.12)
     pub fn routing_models(&mut self) -> Result<Vec<crate::config::Configured>, String> {
-        let mut models = self.models()?;
+        let models = self.models()?;
         if self.powers.person {
             return Ok(models);
         }
-        let Ok(allow) = self.trust.file() else {
-            return Ok(models);
-        };
-        let own = allow.with_file_name(crate::config::FILE);
-        let here = self.set_up_at.clone().or_else(crate::config::path);
-        if here.as_deref() == Some(own.as_path()) {
-            return Ok(models);
+        let file = self.agents_set_up()?;
+        if !file.exists() && crate::harness::may_be_routed(&mut self.story)? {
+            return Err(format!("providers.ini is not in {}", file.display()));
         }
-        let mut owns = crate::config::load_from(&own)?;
-        let nowhere = !own.exists() && here.as_ref().is_none_or(|here| !here.exists());
-        if nowhere && crate::harness::any_content_level(&mut self.story)? {
-            return Err(format!(
-                "providers.ini is in neither {} nor the folder storypnt was told to use",
-                own.display()
-            ));
-        }
-        models.append(&mut owns);
         Ok(models)
     }
 

@@ -21,13 +21,40 @@ pub struct Told {
 
 /// The story at a glance from local state alone: its scenes, what waits
 /// in Review, and its runs by how they stand. The `status` tool gives the
-/// same. (CLI-013)
-pub fn status(path: &Path) -> Result<Told, String> {
+/// same. At a terminal the person is also told where an agent's
+/// providers.ini must be when it is missing and a scene may be routed:
+/// until it is there, every scene is kept from agents. (CLI-013, 13.12)
+pub fn status(path: &Path, at_terminal: bool) -> Result<Told, String> {
     let mut story = Story::open(path)?;
     let glance = story.at_a_glance()?;
+    let missing = match at_terminal {
+        true => agents_set_up_missing(&mut story)?,
+        false => None,
+    };
     story.close()?;
-    let (text, json) = glance.told(true);
+    let (mut text, mut json) = glance.told(true);
+    if let Some(file) = missing {
+        text.push_str(&format!(
+            "\nAgents are given no scene: providers.ini is not in {}, the one place an agent's \
+             models and routing are read from.",
+            file.display()
+        ));
+        json["agents_set_up_missing"] = json!(file.display().to_string());
+    }
     Ok(Told { text, json })
+}
+
+/// The providers.ini an agent's routing is read from, where it is missing
+/// and the story has a scene that may be routed.
+fn agents_set_up_missing(story: &mut Story) -> Result<Option<std::path::PathBuf>, String> {
+    let Ok(folder) = crate::os_folder::config_dir() else {
+        return Ok(None);
+    };
+    let file = folder.join(crate::config::FILE);
+    if file.exists() || !crate::harness::may_be_routed(story)? {
+        return Ok(None);
+    }
+    Ok(Some(file))
 }
 
 /// The story's own settings: every field of the story object, set or not.

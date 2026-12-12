@@ -372,14 +372,27 @@ impl Story {
 
     /// Move through the history by `step`, and record the move with who
     /// made it, why, and the change left and reached, in the same
-    /// transaction: a revert is never silent. (CLI-011)
+    /// transaction: a revert is never silent. (CLI-011) A move is held to
+    /// the guard as a change is: going back can take a scene from the
+    /// author's model as surely as an edit can. (13.12)
     fn moving<T>(&mut self, step: impl FnOnce(&Store) -> Result<T, String>) -> Result<T, String> {
         let actor = self.who.clone();
         let message = self.message.take().unwrap_or_default();
+        let guard = self.guard.clone();
         self.store.transaction(|store| {
             let left = store.head()?;
+            let before = match &guard {
+                Some(_) => Some(read_world(store)?),
+                None => None,
+            };
             let moved = step(store)?;
             let reached = store.head()?;
+            if let (Some(guard), Some(before)) = (&guard, &before)
+                && reached != left
+                && let Some(why) = guard(before, &read_world(store)?)
+            {
+                return Err(why);
+            }
             if reached != left {
                 store.insert_move(&actor, &message, left, reached)?;
             }

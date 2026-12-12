@@ -119,9 +119,14 @@ mistakes, not against an agent set on getting round it.
   given its place and id and nothing made of it: not its prose, words,
   versions, writer, or its title, which is answered as a name nothing in
   the story bears. No agent can take a scene from your model by changing
-  it or its events, directly or through a proposal it applies. Routing is
-  read from storypnt's own folder as well as any folder an agent's launch
-  names, so a launch cannot switch it off. Its name is taken out of what
+  it or its events, directly or through a proposal it applies. For an
+  agent, the models and the routing are read only from `providers.ini` in
+  your own folder as the system reports it, beside `allow.ini`; a folder
+  named at an agent's launch, with `STORYPNT_HOME` or the usual folder
+  variables, is never read for them. With that file missing and a scene
+  that may be yours alone, every scene is kept from agents, and
+  `storypnt status` at your terminal says where the file must be. What
+  you run yourself keeps your own choice of folder. Its name is taken out of what
   agents are given wherever it stands as a word, in any case and with a
   plural or possessive ending; in a script written without spaces,
   wherever it stands. Other spellings and forms of it, and a former name

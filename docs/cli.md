@@ -91,7 +91,7 @@ calls the model.
 | `storypnt` STORY | Open the story in the terminal view. |
 | `storypnt view` STORY | Open the story in the terminal view, as `storypnt` STORY does. |
 | `storypnt new` STORY | Make a new, empty story file. |
-| `storypnt status` STORY | The story at a glance, from the file alone: scenes written and stale, what waits in Review, and runs by how they stand. |
+| `storypnt status` STORY | The story at a glance, from the file alone: scenes written and stale, what waits in Review, and runs by how they stand. At a terminal it also says where agents' `providers.ini` must be, when it is missing and a scene may be kept for your own model. |
 | `storypnt settings show` STORY | The story's own settings: title, logline, genre, tense and the rest. |
 | `storypnt settings set` STORY KEY VALUE | Set one of them, as `settings show` names it; an empty VALUE clears it. Only typed at a terminal: from a script it is refused. |
 | `storypnt install` TARGET STORY | Print how to register `storypnt mcp` for the story with `mcp-claude-code` or `mcp-opencode`. `--allow` POWERS (`content,direct,spend`) adds the flags and the `storypnt config set` line each power needs; `--run` registers it. |
@@ -715,7 +715,7 @@ storypnt may also make these beside a story called `tides.storypnt`:
 | `NO_COLOR` | When set and not empty, no colour. |
 | `TERM`, `COLORTERM` | How many colours the terminal can show; each theme steps down to fit. `TERM=dumb` means no colour. |
 | `WT_SESSION` | Set by Windows Terminal, which shows every colour. |
-| `STORYPNT_HOME` | One folder for storypnt's own files on every system: `providers.ini` and `colors.ini` in it, and what this machine remembers about stories in `state` inside it. It moves files, never trust: an agent's allowance comes only from the per-user folder your system reports. |
+| `STORYPNT_HOME` | One folder for storypnt's own files on every system: `providers.ini` and `colors.ini` in it, and what this machine remembers about stories in `state` inside it. It moves files, never trust: an agent's allowance, models and routing come only from the per-user folder your system reports. |
 | `XDG_CONFIG_HOME`, `XDG_STATE_HOME` | Where the config and state folders are, on Linux and macOS. |
 | `APPDATA`, `LOCALAPPDATA` | Where the config and state folders are, on Windows. |
 | `HOME` (`USERPROFILE` on Windows) | Your home folder: what `~` means in a place given to `:files` or `:export`, and on Linux and macOS where the folders are when the XDG variables are not set. |

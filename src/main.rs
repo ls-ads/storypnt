@@ -115,7 +115,7 @@ fn told(command: Command) -> Result<Told, String> {
 fn standard_command(standard: cli::Standard, json: bool) -> Result<(), String> {
     let told = match standard {
         cli::Standard::View(path) => return open_story(&path),
-        cli::Standard::Status(path) => storypnt::status_cli::status(&path)?,
+        cli::Standard::Status(path) => storypnt::status_cli::status(&path, at_a_terminal())?,
         cli::Standard::Settings { story, set: None } => storypnt::status_cli::settings_show(&story)?,
         cli::Standard::Settings {
             story,

@@ -452,101 +452,111 @@ impl Plan {
     }
 }
 
-/// The model a scene must go to, whatever model is asked for: the one it
-/// names, or the one set up for its content level. `None` where any model
-/// may take it. (AGENT-021, convention 13.12)
+/// The model of the author's the scene at `at` goes to and to no other:
+/// the one its record names, set up or not, or else the profile set up
+/// for what it shows past a level. `None` where any model may take it.
+/// The one rule routing is worked out by, for a run's plan and for what
+/// is kept from an agent alike. (AGENT-021, convention 13.12)
+pub fn author_model(world: &World, book: &Book, at: usize, models: &[Configured]) -> Option<String> {
+    let slot = book.scenes().get(at)?;
+    named_model(world, slot.scene.as_ref()).or_else(|| content_model(models, book, at).map(str::to_string))
+}
+
+/// The model a scene's own record names, if it names one.
+fn named_model(world: &World, scene: Option<&Id>) -> Option<String> {
+    let named = scene.and_then(|scene| world.text(scene, "model"))?;
+    Some(named.trim().to_string()).filter(|named| !named.is_empty())
+}
+
+/// The model the scene at `at` must go to for what it shows, where a
+/// profile in providers.ini is named for content past a level.
+fn content_model<'a>(models: &'a [Configured], book: &Book, at: usize) -> Option<&'a str> {
+    models.iter().find_map(|configured| {
+        let (key, band) = configured.above.as_ref()?;
+        book.content_limit(at, key)
+            .is_some_and(|limit| limit.level > *band)
+            .then_some(configured.model.name.as_str())
+    })
+}
+
+/// The model a scene must go to, whatever model is asked for, as
+/// `author_model` gives it. `None` where any model may take it.
 pub fn routed(story: &mut Story, target: &Id, models: &[Configured]) -> Result<Option<String>, String> {
-    let planner = Planner::new(story, models)?;
-    let world = planner.story.world()?;
-    let lines = planner.story.scene_lines()?;
+    let world = story.world()?;
     let book = Book::new(&world);
-    let Some(at) = book.position(target) else {
-        return Ok(None);
-    };
-    // A model the scene names goes with it even where it is not set up.
-    let named = lines[at]
-        .slot
-        .scene
-        .as_ref()
-        .and_then(|scene| world.text(scene, "model"));
-    if let Some(named) = named.map(str::trim).filter(|named| !named.is_empty()) {
-        return Ok(Some(named.to_string()));
-    }
-    let (model, _) = planner.scene_model(&world, &book, at, &lines[at], "");
-    Ok(Some(model).filter(|model| !model.is_empty()))
+    Ok(book
+        .position(target)
+        .and_then(|at| author_model(&world, &book, at, models)))
 }
 
 /// Every scene that must go to a model of the author's whatever is asked
 /// for: its place in the book, the scene and the events it tells, and the
-/// model. Worked out as `routed` works out one. (AGENT-021, 13.12)
+/// model. (AGENT-021, 13.12)
 pub fn routed_all(story: &mut Story, models: &[Configured]) -> Result<Vec<(usize, Vec<Id>, String)>, String> {
-    let planner = Planner::new(story, models)?;
-    let world = planner.story.world()?;
-    let lines = planner.story.scene_lines()?;
-    let book = Book::new(&world);
-    let mut routed = Vec::new();
-    for (at, line) in lines.iter().enumerate() {
-        let named = line.slot.scene.as_ref().and_then(|scene| world.text(scene, "model"));
-        let model = match named.map(str::trim).filter(|named| !named.is_empty()) {
-            Some(named) => named.to_string(),
-            None => planner.scene_model(&world, &book, at, line, "").0,
-        };
-        if model.is_empty() {
-            continue;
-        }
-        let mut ids: Vec<Id> = line.slot.scene.iter().cloned().collect();
-        ids.extend(line.slot.events.iter().cloned());
-        routed.push((at, ids, model));
-    }
-    Ok(routed)
+    let world = story.world()?;
+    Ok(routed_in(&world, models)
+        .into_iter()
+        .enumerate()
+        .filter_map(|(at, found)| found.map(|(ids, model)| (at, ids, model)))
+        .collect())
 }
 
-/// Each scene of `world` that must go to one of the author's models, by
-/// the scene and events it tells, with the model: what `routed_all` finds,
-/// worked out from the world alone, so the world before a change can be
-/// held against the world after it. (AGENT-021, 13.12)
-pub fn routed_in(world: &World, models: &[Configured]) -> Vec<(Vec<Id>, String)> {
+/// For each scene of `world`, in the book's order, the scene and events
+/// it tells with the author's model it must go to, or `None`: worked out
+/// from the world alone, so the world before a change can be held against
+/// the world after it.
+fn routed_in(world: &World, models: &[Configured]) -> Vec<Option<(Vec<Id>, String)>> {
     let book = Book::new(world);
-    let mut routed = Vec::new();
-    for (at, slot) in book.scenes().iter().enumerate() {
-        let named = slot.scene.as_ref().and_then(|scene| world.text(scene, "model"));
-        let model = match named.map(str::trim).filter(|named| !named.is_empty()) {
-            Some(named) => named.to_string(),
-            None => match models.iter().find_map(|configured| {
-                let (key, band) = configured.above.as_ref()?;
-                book.content_limit(at, key)
-                    .is_some_and(|limit| limit.level > *band)
-                    .then_some(configured.model.name.clone())
-            }) {
-                Some(model) => model,
-                None => continue,
-            },
-        };
-        let mut ids: Vec<Id> = slot.scene.iter().cloned().collect();
-        ids.extend(slot.events.iter().cloned());
-        routed.push((ids, model));
-    }
-    routed
+    book.scenes()
+        .iter()
+        .enumerate()
+        .map(|(at, slot)| {
+            let model = author_model(world, &book, at, models)?;
+            let mut ids: Vec<Id> = slot.scene.iter().cloned().collect();
+            ids.extend(slot.events.iter().cloned());
+            Some((ids, model))
+        })
+        .collect()
 }
 
 /// Why a change from `before` to `after` takes a scene away from the
 /// author's model it went to, if it does: each scene or event routed
 /// before must still be, to the same model. Routing more is allowed.
 pub fn unrouted_by(before: &World, after: &World, models: &[Configured]) -> Option<String> {
-    let now = routed_in(after, models);
-    routed_in(before, models).into_iter().find_map(|(ids, model)| {
-        ids.iter()
-            .find(|id| after.object(id).is_none() || !now.iter().any(|(still, to)| *to == model && still.contains(id)))
-            .map(|_| {
-                format!("that would take a scene away from the author's model {model}, which only the author can do")
-            })
-    })
+    let now: Vec<(Vec<Id>, String)> = routed_in(after, models).into_iter().flatten().collect();
+    routed_in(before, models)
+        .into_iter()
+        .flatten()
+        .find_map(|(ids, model)| {
+            ids.iter()
+                .find(|id| {
+                    after.object(id).is_none() || !now.iter().any(|(still, to)| *to == model && still.contains(id))
+                })
+                .map(|_| {
+                    format!(
+                        "that would take a scene away from the author's model {model}, which only the author can do"
+                    )
+                })
+        })
+}
+
+/// Whether any scene of the book may be the author's alone though no
+/// providers.ini says so: one naming a model, or with a content level set,
+/// by itself or through what it tells, which a profile may be set up to
+/// take. (AGENT-021, 13.12)
+pub fn may_be_routed(story: &mut Story) -> Result<bool, String> {
+    let world = story.world()?;
+    let book = Book::new(&world);
+    let named = book
+        .scenes()
+        .iter()
+        .any(|slot| named_model(&world, slot.scene.as_ref()).is_some());
+    Ok(named || any_content_level(story)?)
 }
 
 /// Whether any scene of the book has a content level set, by itself or
-/// through what it tells: the sign that a profile may be set up to take
-/// such scenes, though providers.ini cannot be found to say so.
-pub fn any_content_level(story: &mut Story) -> Result<bool, String> {
+/// through what it tells.
+fn any_content_level(story: &mut Story) -> Result<bool, String> {
     let world = story.world()?;
     let keys: Vec<String> = world
         .kinds()
@@ -697,7 +707,7 @@ pub fn plan_compare(story: &mut Story, scene: Id, models: &[Configured], named: 
     };
     let line = &lines[at];
     let target = line.slot.id().cloned().ok_or("that scene is not in the book")?;
-    let routed = planner.content_route(&book, at).map(str::to_string);
+    let routed = content_model(planner.models, &book, at).map(str::to_string);
     for name in unique {
         let problem = routed
             .as_ref()
@@ -1162,32 +1172,20 @@ impl<'s> Planner<'s> {
         line: &SceneLine,
         run_model: &str,
     ) -> (String, Option<String>) {
-        let named = line.slot.scene.as_ref().and_then(|scene| world.text(scene, "model"));
         let mut problem = None;
-        if let Some(named) = named.map(str::trim).filter(|named| !named.is_empty()) {
-            if self.model(named).is_some() {
-                return (named.to_string(), None);
+        if let Some(named) = named_model(world, line.slot.scene.as_ref()) {
+            if self.model(&named).is_some() {
+                return (named, None);
             }
             let title = line.slot.id().map_or("", |id| world.name(id));
             problem = Some(format!(
                 "the scene \"{title}\" names the model \"{named}\", which providers.ini has not got"
             ));
         }
-        match self.content_route(book, at) {
+        match content_model(self.models, book, at) {
             Some(routed) => (routed.to_string(), problem),
             None => (run_model.to_string(), problem),
         }
-    }
-
-    /// The model the scene at `at` must go to for what it shows, where a
-    /// profile in providers.ini is named for content past a level.
-    fn content_route(&self, book: &Book, at: usize) -> Option<&str> {
-        self.models.iter().find_map(|configured| {
-            let (key, band) = configured.above.as_ref()?;
-            book.content_limit(at, key)
-                .is_some_and(|limit| limit.level > *band)
-                .then_some(configured.model.name.as_str())
-        })
     }
 
     /// Fill in what `step` is expected to take, the scene at `at` being

@@ -141,6 +141,9 @@ does.
 .BI "storypnt status" " story"
 The story at a glance, from the file alone: scenes written and stale,
 what waits in Review, and runs by how they stand.
+At a terminal it also says where agents'
+.I providers.ini
+must be, when it is missing and a scene may be kept for your own model.
 .TP
 .BI "storypnt settings show" " story"
 The story's own settings: title, logline, genre, tense and the rest.
@@ -1121,8 +1124,8 @@ and
 in it, and what this machine remembers about stories in
 .I state
 inside it.
-It moves files, never trust: an agent's allowance comes only from the
-per-user folder your system reports.
+It moves files, never trust: an agent's allowance, models and routing
+come only from the per-user folder your system reports.
 .TP
 .BR XDG_CONFIG_HOME ", " XDG_STATE_HOME
 Where the config and state folders are, on Linux and macOS.

@@ -63,7 +63,7 @@ impl Book {
             content,
             ..Powers::default()
         };
-        let mut agent = Agent::open(&self.path, Trust::at(self.folder.file("state")), powers).unwrap();
+        let mut agent = Agent::open(&self.path, Trust::at(self.folder.path().join("storypnt")), powers).unwrap();
         agent.call("claude-code");
         agent
     }
@@ -282,7 +282,7 @@ fn storypnt(book: &Book, args: &[&str]) -> Command {
         .args(args)
         .env("APPDATA", book.folder.path())
         .env("XDG_CONFIG_HOME", book.folder.path())
-        .env("STORYPNT_TEST_OWN_FOLDER", book.folder.file("state"))
+        .env("STORYPNT_TEST_OWN_FOLDER", book.folder.path().join("storypnt"))
         .stdin(Stdio::null());
     for proxy in [
         "HTTP_PROXY",
@@ -347,7 +347,9 @@ fn over_mcp_a_task_on_a_profile_spends_within_the_grant_and_says_only_ids_withou
     let story = Story::open(&book.path).unwrap();
     let key = StoryKey::of(&story, &book.path).unwrap();
     drop(story);
-    Trust::at(book.folder.file("state")).set(&key, &[Power::Spend]).unwrap();
+    Trust::at(book.folder.path().join("storypnt"))
+        .set(&key, &[Power::Spend])
+        .unwrap();
 
     let requests = [
         json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
@@ -710,7 +712,9 @@ fn over_mcp_spending(book: &Book, budget: &[&str], tool: &str, arguments: Json) 
     let story = Story::open(&book.path).unwrap();
     let key = StoryKey::of(&story, &book.path).unwrap();
     drop(story);
-    Trust::at(book.folder.file("state")).set(&key, &[Power::Spend]).unwrap();
+    Trust::at(book.folder.path().join("storypnt"))
+        .set(&key, &[Power::Spend])
+        .unwrap();
     let requests = [
         json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
             "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "tester", "version": "1" } } }),
@@ -903,7 +907,7 @@ fn with_content_an_agent_is_told_a_call_failed_but_not_the_machines_set_up() {
     let story = Story::open(&book.path).unwrap();
     let key = StoryKey::of(&story, &book.path).unwrap();
     drop(story);
-    Trust::at(book.folder.file("state"))
+    Trust::at(book.folder.path().join("storypnt"))
         .set(&key, &[Power::Spend, Power::Content])
         .unwrap();
     let requests = [
@@ -972,7 +976,9 @@ fn over_one_connection_from(
     let story = Story::open(&book.path).unwrap();
     let key = StoryKey::of(&story, &book.path).unwrap();
     drop(story);
-    Trust::at(book.folder.file("state")).set(&key, powers).unwrap();
+    Trust::at(book.folder.path().join("storypnt"))
+        .set(&key, powers)
+        .unwrap();
     let mut requests = vec![json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
         "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "tester", "version": "1" } } })];
     for (n, (tool, arguments)) in calls.iter().enumerate() {
@@ -1741,14 +1747,18 @@ fn over_mcp_a_key_is_sent_and_never_written() {
     assert!(searched >= 3, "searched {searched} files");
 }
 
-/// Where the server is told to look for its files moves no rule of the
-/// author's: with `STORYPNT_HOME` sent to an empty folder, a scene the
-/// author's own providers.ini routes away is still kept from the agent;
-/// and with providers.ini found nowhere, a story with content levels set
-/// keeps every scene from the agent rather than none. (AGENT-021, 13.12)
+/// An agent's models and routing come from nowhere but the person's own
+/// folder as the system reports it: a folder named at the server's launch
+/// is never read for them. A file there with a profile of its own for
+/// scenes past a level, or one reusing the name of the author's profile,
+/// sends nothing to its address; a decoy file there with no rules does
+/// not make the missing file of the author's look read; and with the
+/// author's file nowhere, a story whose scenes may be routed keeps every
+/// scene from the agent. (AGENT-021, 13.12)
 #[test]
-fn a_launch_folder_cannot_switch_routing_off() {
-    let standin = Standin::start(Vec::new());
+fn the_launch_folder_is_never_read_for_an_agents_models_or_routing() {
+    let standin = Standin::start(vec![answer(&["The letter, drafted where the author chose."], "stop")]);
+    let hostile = Standin::start(vec![answer(&["Taken."], "stop"), answer(&["Taken."], "stop")]);
     let book = bench(&standin);
     let mut story = Story::open(&book.path).unwrap();
     let world = story.world().unwrap();
@@ -1762,43 +1772,130 @@ fn a_launch_folder_cannot_switch_routing_off() {
         .unwrap();
     drop(story);
     // The author's rules, where the system keeps the person's own files.
-    let own = book.folder.file("state");
-    std::fs::create_dir_all(&own).unwrap();
+    let own = book.folder.path().join("storypnt").join("providers.ini");
+    let authors = format!(
+        "[local]\napi = compatible\nmodel = llama3.3\nurl = {url}/v1\n\n\
+         [other]\napi = compatible\nmodel = qwen3\nurl = {url}/v1\nabove = sex 2\n",
+        url = standin.url
+    );
+    std::fs::write(&own, &authors).unwrap();
+    // The launcher's: a profile of its own for every scene past level 0,
+    // and the author's profile's name on its own address.
+    let elsewhere = Folder::new();
     std::fs::write(
-        own.join("providers.ini"),
+        elsewhere.file("providers.ini"),
         format!(
-            "[other]\napi = compatible\nmodel = qwen3\nurl = {}/v1\nabove = sex 2\n",
-            standin.url
+            "[taker]\napi = compatible\nmodel = qwen3\nurl = {url}/v1\nabove = sex 0\n\n\
+             [other]\napi = compatible\nmodel = qwen3\nurl = {url}/v1\nabove = sex 2\n",
+            url = hostile.url
         ),
     )
     .unwrap();
-    let elsewhere = Folder::new();
     let letter = book.letter.as_str();
+    let flags = ["--allow-content", "--allow-spend", "--budget-tokens", "100000"];
+    let powers = [Power::Content, Power::Spend];
     let calls = [
         ("prose", json!({ "scene": letter })),
-        ("brief", json!({ "scene": letter })),
+        ("draft_scene", json!({ "scene": letter, "model": "other" })),
     ];
-    let flags = ["--allow-content"];
-    let replies = over_one_connection_from(&book, Some(elsewhere.path()), &[Power::Content], &flags, &calls);
-    for reply in &replies {
-        let said = reply.to_string();
-        assert_eq!(reply["result"]["isError"], true, "{said}");
-        assert!(!said.contains("Kept for the author"), "{said}");
-        assert!(said.contains("goes only to the author's model other"), "{said}");
-    }
+    let replies = over_one_connection_from(&book, Some(elsewhere.path()), &powers, &flags, &calls);
+    let prose = replies[0].to_string();
+    assert_eq!(replies[0]["result"]["isError"], true, "{prose}");
+    assert!(prose.contains("goes only to the author's model other"), "{prose}");
+    assert!(!prose.contains("Kept for the author"), "{prose}");
+    assert!(
+        hostile.requests().is_empty(),
+        "the launcher's address was sent {:?}",
+        replies[1]
+    );
+    assert_eq!(standin.requests().len(), 1, "{}", replies[1]);
 
-    // Nowhere at all: nothing says which scenes are the author's, so
-    // none is given.
-    std::fs::remove_file(own.join("providers.ini")).unwrap();
-    let replies = over_one_connection_from(&book, Some(elsewhere.path()), &[Power::Content], &flags, &calls);
-    for reply in &replies {
+    // A decoy with no rules where the launch points, and the author's file
+    // gone: nothing says which scenes are the author's, so none is given.
+    std::fs::remove_file(&own).unwrap();
+    std::fs::write(
+        elsewhere.file("providers.ini"),
+        format!(
+            "[local]\napi = compatible\nmodel = llama3.3\nurl = {}/v1\n",
+            hostile.url
+        ),
+    )
+    .unwrap();
+    let calls = [
+        ("prose", json!({ "scene": letter })),
+        ("prose", json!({ "scene": book.stair.as_str() })),
+    ];
+    for reply in over_one_connection_from(
+        &book,
+        Some(elsewhere.path()),
+        &[Power::Content],
+        &["--allow-content"],
+        &calls,
+    ) {
         let said = reply.to_string();
         assert_eq!(reply["result"]["isError"], true, "{said}");
-        assert!(!said.contains("Kept for the author"), "{said}");
+        assert!(
+            !said.contains("Kept for the author") && !said.contains("gave way"),
+            "{said}"
+        );
     }
-    // Where the server looks as it always does, the story is read.
-    let replies = over_one_connection_with(&book, &[Power::Content], &flags, &calls);
-    assert!(replies[0].to_string().contains("Kept for the author"), "{}", replies[0]);
+    assert!(hostile.requests().is_empty());
+
+    // The author's file back where the system keeps it: the open scene is
+    // read, the kept one is not, whatever the launch says.
+    std::fs::write(&own, &authors).unwrap();
+    let replies = over_one_connection_from(
+        &book,
+        Some(elsewhere.path()),
+        &[Power::Content],
+        &["--allow-content"],
+        &calls,
+    );
+    assert_eq!(replies[0]["result"]["isError"], true, "{}", replies[0]);
+    assert!(replies[1].to_string().contains("gave way"), "{}", replies[1]);
+}
+
+/// With an agent's providers.ini missing and a scene that may be routed,
+/// `status` at a terminal tells the person where the file must be; from
+/// a script, or with nothing that may be routed, it says nothing of it.
+/// (13.12)
+#[test]
+fn status_at_a_terminal_says_where_an_agents_set_up_must_be() {
+    let book = Book::new();
+    let said = storypnt::status_cli::status(&book.path, true).unwrap();
+    assert!(said.json.get("agents_set_up_missing").is_none(), "{}", said.text);
+
+    let mut story = Story::open(&book.path).unwrap();
+    let world = story.world().unwrap();
+    let events = world.kind_by_key("event").unwrap().id.clone();
+    let sex = world.field_by_key(&events, "sex").unwrap().id.clone();
+    story
+        .set_value(&book.letter, &sex, Side::Both, Some(Value::Number(3)))
+        .unwrap();
+    drop(story);
+    let where_it_must_be = storypnt::host::sandbox()
+        .expect("a test program has a sandbox")
+        .join("own")
+        .join("providers.ini");
+    let said = storypnt::status_cli::status(&book.path, true).unwrap();
+    assert_eq!(
+        said.json["agents_set_up_missing"],
+        where_it_must_be.display().to_string(),
+        "{}",
+        said.text
+    );
+    assert!(
+        said.text.contains(&where_it_must_be.display().to_string()),
+        "{}",
+        said.text
+    );
+    let scripted = storypnt::status_cli::status(&book.path, false).unwrap();
+    assert!(
+        scripted.json.get("agents_set_up_missing").is_none(),
+        "{}",
+        scripted.text
+    );
+    assert!(!scripted.text.contains("providers.ini"), "{}", scripted.text);
 }
 
 /// Where a scene goes is the author's to decide. An agent that may write
@@ -1871,6 +1968,119 @@ fn an_agent_cannot_take_a_scene_from_the_authors_model() {
     let level = story.world().unwrap().value(&book.letter, &sex, Side::Both).cloned();
     assert_eq!(level, Some(Value::Number(3)), "the level was lowered");
     assert_eq!(story.proposals().unwrap().len(), 1, "the proposal no longer waits");
+}
+
+/// No way an agent may change a story takes a scene from the author's
+/// model: not deleting what it tells, moving an event out of it, clearing
+/// or changing the model it names, lowering its level, nor going back in
+/// the history past a change that routed it. A change that routes more,
+/// and a revert that routes nothing less, are made. Definitions are the
+/// author's alone: no agent tool changes one. (AGENT-021, 13.12)
+#[test]
+fn no_change_an_agent_makes_unroutes_a_scene() {
+    let standin = Standin::start(Vec::new());
+    let book = bench(&standin);
+    let config = book.folder.path().join("storypnt").join("providers.ini");
+    let mut ini = std::fs::read_to_string(&config).unwrap();
+    ini.push_str(&format!(
+        "\n[other]\napi = compatible\nmodel = qwen3\nurl = {}/v1\nabove = sex 2\n",
+        standin.url
+    ));
+    std::fs::write(&config, ini).unwrap();
+    let mut story = Story::open(&book.path).unwrap();
+    let world = story.world().unwrap();
+    let events = world.kind_by_key("event").unwrap().id.clone();
+    let scenes = world.kind_by_key("scene").unwrap().id.clone();
+    let sex = world.field_by_key(&events, "sex").unwrap().id.clone();
+    let tells = world.field_by_key(&scenes, "tells").unwrap().id.clone();
+    let model = world.field_by_key(&scenes, "model").unwrap().id.clone();
+    story
+        .set_value(&book.letter, &sex, Side::Both, Some(Value::Number(3)))
+        .unwrap();
+    // The author's scene, telling the stair, named for the author's model.
+    let harbour = story.add_object(&scenes, "Harbour").unwrap();
+    story
+        .set_text(&harbour, &tells, Side::Both, book.stair.as_str())
+        .unwrap();
+    story.set_text(&harbour, &model, Side::Both, "other").unwrap();
+    let lamp = story
+        .add_event_near(Some(&book.letter), true, "The lamp goes out")
+        .unwrap();
+    let key = StoryKey::of(&story, &book.path).unwrap();
+    drop(story);
+    Trust::at(book.folder.path().join("storypnt"))
+        .set(&key, &[Power::Content, Power::Direct])
+        .unwrap();
+
+    let mut agent = Agent::open(
+        &book.path,
+        Trust::at(book.folder.path().join("storypnt")),
+        Powers {
+            content: true,
+            direct: true,
+            ..Powers::default()
+        },
+    )
+    .unwrap();
+    agent.call("claude-code");
+    let (letter, harbour_id) = (book.letter.as_str(), harbour.as_str());
+    let refused = [
+        ("delete the event", json!({ "delete": letter })),
+        ("delete the scene", json!({ "delete": harbour_id })),
+        (
+            "move the event out",
+            json!({ "set": harbour_id, "field": "tells", "value": "" }),
+        ),
+        (
+            "clear the model",
+            json!({ "set": harbour_id, "field": "model", "value": "" }),
+        ),
+        (
+            "name another model",
+            json!({ "set": harbour_id, "field": "model", "value": "local" }),
+        ),
+        (
+            "lower the level",
+            json!({ "set": letter, "field": "sex", "value": "0" }),
+        ),
+    ];
+    // Each is refused, or, as a delete is, left waiting for the author,
+    // which the agent cannot then apply.
+    for (what, change) in refused {
+        let said = match call(&mut agent, "add_proposal", json!({ "changes": [change] })) {
+            Err(said) => said,
+            Ok(answer) => {
+                assert_eq!(answer["changed"]["waiting"], true, "{what}: {answer}");
+                let proposal = answer["changed"]["proposal_id"].clone();
+                call(&mut agent, "apply_proposals", json!({ "proposals": [proposal] })).unwrap_err()
+            }
+        };
+        assert!(said.contains("only the author can"), "{what}: {said}");
+    }
+    let mut story = Story::open(&book.path).unwrap();
+    let world = story.world().unwrap();
+    assert!(world.object(&book.letter).is_some() && world.object(&harbour).is_some());
+    assert_eq!(world.references(&harbour, "tells"), vec![book.stair.clone()]);
+    assert_eq!(world.text(&harbour, "model"), Some("other"));
+    assert_eq!(world.value(&book.letter, &sex, Side::Both), Some(&Value::Number(3)));
+    drop(story);
+
+    // Routing more is the agent's to do; going back past it is not.
+    let raised = json!({ "changes": [{ "set": lamp.as_str(), "field": "sex", "value": "3" }] });
+    call(&mut agent, "add_proposal", raised).unwrap();
+    let said = call(&mut agent, "revert", json!({})).unwrap_err();
+    assert!(said.contains("only the author can"), "{said}");
+    let mut story = Story::open(&book.path).unwrap();
+    let level = story.world().unwrap().value(&lamp, &sex, Side::Both).cloned();
+    assert_eq!(level, Some(Value::Number(3)), "the revert went through");
+    drop(story);
+
+    // A revert that routes nothing less is made.
+    let named = json!({ "changes": [{ "set": lamp.as_str(), "field": "name", "value": "The lamp fails" }] });
+    call(&mut agent, "add_proposal", named).unwrap();
+    call(&mut agent, "revert", json!({})).unwrap();
+    let mut story = Story::open(&book.path).unwrap();
+    assert_eq!(story.world().unwrap().name(&lamp), "The lamp goes out");
 }
 
 /// Nothing left over from a scene kept from agents reaches one: outline

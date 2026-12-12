@@ -519,6 +519,16 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- An agent's models and routing are read only from `providers.ini` in
+  the person's own folder as the system reports it. A folder named at an
+  agent's launch is no longer read for them, so a file there can neither
+  add a profile that takes scenes nor reuse the name of the author's.
+  Where the file is missing and a scene names a model or has a content
+  level set, every scene is kept from agents, and `storypnt status` at a
+  terminal says where the file must be.
+- A scene's model is worked out by one rule for a run's plan and for
+  what is kept from agents.
+
 - The shell a command line goes through (`sh`, or Windows's `cmd`), and
   the system's `taskkill` and `kill`, are run by their full paths, so no
   program of the same name earlier on PATH is run in their place.
