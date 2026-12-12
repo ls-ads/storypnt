@@ -55,6 +55,13 @@ Usage:
   storypnt review list STORY [--cursor CURSOR] [--limit N]
   storypnt review apply STORY PROPOSALS...
   storypnt review reject STORY PROPOSAL
+  storypnt task list
+  storypnt task show TASK
+  storypnt world-from-premise STORY --model MODEL
+  storypnt scene draft STORY SCENE --model MODEL
+  storypnt extract STORY SCENE --model MODEL
+  storypnt scene check STORY SCENE --model MODEL
+  storypnt task submit STORY TASK REVISION --model MODEL RESULT [--scene SCENE]
   storypnt --json COMMAND ...
                           the answer an agent is given, for the commands above
   storypnt config [COMMAND]
@@ -66,7 +73,7 @@ A story is one file, by custom ending in .storypnt. storypnt writes each
 change to it at once, so there is nothing to save and nothing to lose by
 quitting. Inside, press ? for the keys.
 
-The commands from outline to review reject are the tools an agent is
+The commands from outline to task submit are the tools an agent is
 given over MCP, with the same arguments and the same answers; tools lists
 them, and COMMAND --help says what each does. What propose and save-prose
 give is kept as an agent's work, in the name storypnt cli: it waits in
@@ -339,7 +346,7 @@ fn is_group_command(group: &OsStr, what: &OsStr) -> bool {
 /// `./new`, as the usage says.
 fn is_command(arg: &OsStr) -> bool {
     [
-        "new", "mcp", "review", "tools", "import", "export", "dump", "load", "config", "run", "plan",
+        "new", "mcp", "review", "task", "scene", "tools", "import", "export", "dump", "load", "config", "run", "plan",
     ]
     .iter()
     .any(|word| arg == *word)

@@ -228,7 +228,7 @@ pub fn needs(tool: &str, power: Power) -> String {
 }
 
 /// Which stories on this machine allow each power: `allow.ini`, in the
-/// folder the operating system gives as the person's own (family
+/// person's own folder as the system reports it (family
 /// convention A12), a section for each story by its id, with its path and
 /// the powers it allows:
 ///
@@ -594,6 +594,51 @@ impl Agent {
     /// `None` if it is the current version already, word for word.
     pub fn save_prose(&mut self, target: &Id, text: &str) -> Result<Option<SavedProse>, String> {
         self.story.save_agent_prose(&self.name, target, text)
+    }
+
+    /// Who a result the agent's own model made is kept as: the model it
+    /// names, from this agent. (Convention 13.7)
+    fn submitted_by(&self, model: &str) -> String {
+        format!("{}, from {}", agent_name(model), self.name)
+    }
+
+    /// Offer changes the agent's model made for a task in Review, as
+    /// storypnt's own model's are offered: they wait for the author
+    /// whatever the agent may write directly. (Convention 13.8)
+    pub fn offer(&mut self, model: &str, about: Option<&str>, asked: &[Asked]) -> Result<Proposed, String> {
+        let who = self.submitted_by(model);
+        self.story.propose_about(&who, about, asked)
+    }
+
+    /// Keep prose the agent's model drafted for a task, as an agent's
+    /// prose is kept: never current over the author's own words.
+    pub fn save_submitted_prose(&mut self, model: &str, target: &Id, text: &str) -> Result<Option<SavedProse>, String> {
+        let who = self.submitted_by(model);
+        self.story.save_agent_prose(&who, target, text)
+    }
+
+    /// Keep what the agent's model read in a scene's prose, beside the
+    /// checks' own findings as a run's reading is kept. Gives back the
+    /// note kept.
+    pub fn keep_reading(
+        &mut self,
+        model: &str,
+        target: &Id,
+        version: &Id,
+        read: &crate::harness::tasks::Reading,
+    ) -> Result<String, String> {
+        let who = self.submitted_by(model);
+        let scene = self.story.scene_for(target)?;
+        let world = self.story.world()?;
+        let book = crate::compile::Book::new(&world);
+        let at = book
+            .scenes()
+            .iter()
+            .position(|slot| slot.scene.as_ref() == Some(&scene))
+            .ok_or("the scene is not in the book")?;
+        let note = crate::harness::tasks::reported(&book, at, read);
+        self.story.keep_reading(&who, &scene, version, &note)?;
+        Ok(note)
     }
 }
 

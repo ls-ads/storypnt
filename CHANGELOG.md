@@ -229,8 +229,8 @@ This project follows [Semantic Versioning](https://semver.org/).
   Each must be allowed for the story on this machine too, with
   `storypnt config set STORY --allow`, which asks for the story's name;
   a power granted but not allowed stops the server. The allowances are
-  kept in `allow.ini`, in the folder the operating system itself gives
-  as yours, never one an environment variable names. Without content, an
+  kept in `allow.ini`, in your own folder as the system itself reports
+  it, never one an environment variable names. Without content, an
   agent is given ids, positions, counts and storypnt's own keys, names
   things by id alone, and `brief`, `prose` and searches are refused. A prompt that works from briefs or prose tells
   the agent it needs content.
@@ -417,6 +417,13 @@ This project follows [Semantic Versioning](https://semver.org/).
   cannot. A test checks that every link and anchor in them leads
   somewhere, and keeps them to what a documentation site can show.
   The README and the first page show the World, Plot and Draft views.
+- Model tasks for an agent's own model: `task list` and `task show` say
+  what each task asks and the shape of its answer. `world-from-premise`,
+  `scene draft`, `extract` and `scene check` with `--model caller` call no
+  model and give what to send one, with a revision; `task submit` takes
+  the answer back while the story still holds what it was made from, and
+  keeps it as storypnt keeps its own model's work. The same tools over
+  MCP need the content power.
 
 ### Changed
 

@@ -744,8 +744,8 @@ fn import_reads_a_word_document_by_its_headings() {
     );
 }
 
-/// An allowance is read only from the folder the operating system gives
-/// as the person's own: one planted where APPDATA, LOCALAPPDATA, HOME or
+/// An allowance is honoured from one place alone, the person's folder as the system
+/// reports it: one planted where APPDATA, LOCALAPPDATA, HOME or
 /// the XDG folders point, as a project's MCP settings could make them,
 /// grants nothing. (AGENT-011, CLI-012; family convention A12)
 #[test]

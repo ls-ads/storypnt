@@ -1,0 +1,266 @@
+//! The named tasks a model does for a story: each with its prompt and the
+//! shape of the answer it must give, held here, so that the work is the
+//! same whether storypnt's own model does it or the agent's model does it
+//! and hands it back. There is no task that takes a prompt of the caller's
+//! own. (AGENT-020, convention 13)
+//!
+//! With `caller` as the model, a task is prepared: what the model would
+//! be sent, and a revision that names what it was made from. The result
+//! comes back through `submit_task` and is kept only if what it was made
+//! from has not moved since, and it has the shape asked for.
+
+use serde_json::{Value as Json, json};
+
+use super::{premise, reading};
+use crate::compile::Brief;
+use crate::policy::Asked;
+use crate::world::World;
+pub use reading::{Reading, reported};
+
+/// The reserved model name for the caller's own model.
+pub const CALLER: &str = "caller";
+
+/// A task a model can be given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Task {
+    WorldFromPremise,
+    DraftScene,
+    Extract,
+    CheckScene,
+}
+
+/// Every task, in the order `task list` gives them: as a book is made.
+pub const TASKS: [Task; 4] = [
+    Task::WorldFromPremise,
+    Task::DraftScene,
+    Task::Extract,
+    Task::CheckScene,
+];
+
+impl Task {
+    pub fn name(self) -> &'static str {
+        match self {
+            Task::WorldFromPremise => "world_from_premise",
+            Task::DraftScene => "draft_scene",
+            Task::Extract => "extract",
+            Task::CheckScene => "check_scene",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Task> {
+        TASKS.into_iter().find(|task| task.name() == name)
+    }
+
+    /// The refusal for a name that is no task.
+    pub fn unknown(name: &str) -> String {
+        format!("there is no task {name}; storypnt task list names them")
+    }
+
+    pub fn about(self) -> &'static str {
+        match self {
+            Task::WorldFromPremise => {
+                "Propose a starting state from the story's premise: a cast, places, arcs, chapters and events, offered in Review as one proposal."
+            }
+            Task::DraftScene => {
+                "Write one scene's prose from its brief, kept as a new version; it never replaces the author's own words unasked."
+            }
+            Task::Extract => {
+                "Read one scene's current prose for what it establishes that the records do not hold yet, offered in Review as changes."
+            }
+            Task::CheckScene => {
+                "Read one scene's current prose against the records: how much violence and sexual content it shows, and where it goes against them."
+            }
+        }
+    }
+
+    /// Whether the task is about one scene; the others are about the story.
+    pub fn of_a_scene(self) -> bool {
+        self != Task::WorldFromPremise
+    }
+
+    /// What the answer must be, as JSON Schema.
+    pub fn output_schema(self) -> Json {
+        let changes = json!({
+            "type": "object", "required": ["changes"], "additionalProperties": false,
+            "properties": { "changes": { "type": "array", "items": { "type": "object" },
+                "description": "Each {\"add\": kind, \"name\": name} or {\"set\": object, \"field\": field, \"value\": value}; #N names what change N adds, from #1." } },
+        });
+        match self {
+            Task::WorldFromPremise | Task::Extract => changes,
+            Task::DraftScene => json!({
+                "type": "object", "required": ["text"], "additionalProperties": false,
+                "properties": { "text": { "type": "string", "minLength": 1,
+                    "description": "The whole scene as plain prose: a blank line between paragraphs, *emphasis*, --- for a scene break." } },
+            }),
+            Task::CheckScene => json!({
+                "type": "object", "required": ["violence", "sex", "against"], "additionalProperties": false,
+                "properties": {
+                    "violence": { "type": "integer", "minimum": 0 },
+                    "sex": { "type": "integer", "minimum": 0 },
+                    "against": { "type": "array", "items": {
+                        "type": "object", "required": ["words", "record"], "additionalProperties": false,
+                        "properties": { "words": { "type": "string" }, "record": { "type": "string" } },
+                    } },
+                },
+            }),
+        }
+    }
+
+    /// The part of the prompt that is the same for every story: what the
+    /// model is asked to do. The rest is worked out from the story.
+    pub fn instructions(self) -> String {
+        match self {
+            Task::WorldFromPremise => premise::OUTLINE_HOW.to_string(),
+            Task::DraftScene => format!("# HOW TO WRITE IT\n{}\n", crate::compile::HOW_TO_WRITE.join("\n")),
+            Task::Extract => reading::EXTRACT_HOW.to_string(),
+            Task::CheckScene => reading::CHECK_HOW.to_string(),
+        }
+    }
+}
+
+/// A task made ready for the caller's model: what to send it, and the
+/// revision its answer is bound to.
+pub struct Prepared {
+    pub revision: String,
+    pub prompt: String,
+    pub context: String,
+}
+
+/// A scene task's revision: the brief it is made from, and the version of
+/// the prose it reads or would follow. (13.6)
+pub fn scene_revision(brief: &Brief, version: Option<i64>) -> String {
+    format!("{}.{}", brief.fingerprint(), version.unwrap_or(0))
+}
+
+/// Prepare a scene task from the scene's brief and current prose.
+pub fn prepare_scene(task: Task, world: &World, brief: &Brief, prose: Option<(i64, &str)>) -> Result<Prepared, String> {
+    let revision = scene_revision(brief, prose.map(|(version, _)| version));
+    let (prompt, context) = match task {
+        Task::DraftScene => brief.parts(),
+        Task::Extract | Task::CheckScene => {
+            let Some((_, prose)) = prose else {
+                return Err(format!(
+                    "{} reads a scene's prose, and this scene has none yet",
+                    task.name()
+                ));
+            };
+            let ask = match task {
+                Task::Extract => reading::extract_ask(world, brief, prose),
+                _ => reading::check_ask(world, brief, prose),
+            };
+            (ask.stable, ask.varying)
+        }
+        Task::WorldFromPremise => return Err(format!("{} is about the story, not a scene", task.name())),
+    };
+    Ok(Prepared {
+        revision,
+        prompt,
+        context,
+    })
+}
+
+/// Prepare world_from_premise from the story as it stands.
+pub fn prepare_story(world: &World) -> Result<Prepared, String> {
+    let ask = premise::ask(world).ok_or("world_from_premise starts from the story's premise, and it has none yet")?;
+    let revision = crate::compile::fingerprint(&format!("{}{}", ask.stable, ask.varying));
+    Ok(Prepared {
+        revision,
+        prompt: ask.stable,
+        context: ask.varying,
+    })
+}
+
+/// The text of a draft_scene result.
+pub fn drafted(result: &Json) -> Result<String, String> {
+    let text = shaped(Task::DraftScene, result)?["text"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    if text.trim().is_empty() {
+        return Err("draft_scene's result has no text".to_string());
+    }
+    Ok(text)
+}
+
+/// The changes a world_from_premise or extract result asks for.
+pub fn changes(task: Task, result: &Json) -> Result<Vec<Asked>, String> {
+    reading::changes(&shaped(task, result)?.to_string())
+}
+
+/// A check_scene result as a reading, kept as a run's own would be.
+pub fn read(result: &Json) -> Result<reading::Reading, String> {
+    reading::reading(&shaped(Task::CheckScene, result)?.to_string())
+}
+
+/// `result` if it has the task's shape: an object with what the schema
+/// requires and nothing it does not name.
+fn shaped(task: Task, result: &Json) -> Result<&Json, String> {
+    let schema = task.output_schema();
+    let fields = result
+        .as_object()
+        .ok_or_else(|| format!("{}'s result is an object", task.name()))?;
+    let named = schema["properties"].as_object().cloned().unwrap_or_default();
+    for key in fields.keys() {
+        if !named.contains_key(key) {
+            return Err(format!("{}'s result has no field {key}", task.name()));
+        }
+    }
+    for key in schema["required"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Json::as_str)
+    {
+        if !fields.contains_key(key) {
+            return Err(format!("{}'s result needs {key}", task.name()));
+        }
+    }
+    for (key, value) in fields {
+        let wanted = named[key]["type"].as_str().unwrap_or_default();
+        let fits = match wanted {
+            "string" => value.is_string(),
+            "integer" => value.as_i64().is_some_and(|n| n >= 0),
+            "array" => value.is_array(),
+            _ => true,
+        };
+        if !fits {
+            return Err(format!("{}'s result gives {key} as other than a {wanted}", task.name()));
+        }
+    }
+    Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_task_is_found_by_its_name_and_its_schema_requires_something() {
+        for task in TASKS {
+            assert_eq!(Task::named(task.name()), Some(task));
+            assert!(!task.output_schema()["required"].as_array().unwrap().is_empty());
+            assert!(task.instructions().len() > 40);
+        }
+        assert_eq!(Task::named("write_anything"), None);
+    }
+
+    #[test]
+    fn a_result_of_the_wrong_shape_is_refused_with_why() {
+        assert!(drafted(&json!({ "text": "It rained." })).is_ok());
+        assert!(drafted(&json!({ "text": "  " })).unwrap_err().contains("no text"));
+        assert!(
+            drafted(&json!({ "prose": "x" }))
+                .unwrap_err()
+                .contains("no field prose")
+        );
+        assert!(drafted(&json!("x")).unwrap_err().contains("is an object"));
+        assert!(
+            read(&json!({ "violence": 1, "sex": 0 }))
+                .unwrap_err()
+                .contains("needs against")
+        );
+        assert!(read(&json!({ "violence": "a lot", "sex": 0, "against": [] })).is_err());
+        let read = read(&json!({ "violence": 2, "sex": 0, "against": [] })).unwrap();
+        assert_eq!(read.levels[0], ("violence".to_string(), 2));
+    }
+}

@@ -29,12 +29,36 @@ pub struct Call {
 }
 
 /// Tools in a group, named `GROUP_WHAT`, are the command `GROUP WHAT`:
-/// `review_list` is `storypnt review list`. (CLI-011)
-pub const GROUPS: [&str; 1] = ["review"];
+/// `review_list` is `storypnt review list`. (CLI-011) The others in the
+/// list are the nouns of the tools `NAMED` gives.
+pub const GROUPS: [&str; 3] = ["review", "task", "scene"];
+
+/// Tools named VERB_NOUN, whose command is NOUN VERB. (Convention 2.1)
+const NAMED: [(&str, &str); 5] = [
+    ("list_tasks", "task list"),
+    ("show_task", "task show"),
+    ("submit_task", "task submit"),
+    ("draft_scene", "scene draft"),
+    ("check_scene", "scene check"),
+];
+
+/// Tools that read no story: what they say is storypnt's own.
+const STORYLESS: [&str; 2] = ["list_tasks", "show_task"];
+
+/// Arguments given as a flag even where they are required: `--model`, as
+/// every tool of the family takes it. (Convention 13.2)
+const FLAGGED: [&str; 1] = ["model"];
+
+fn storyless(tool: &Json) -> bool {
+    STORYLESS.iter().any(|name| tool["name"] == *name)
+}
 
 /// The command for a tool: its name with `-` for `_`, or a space after
 /// its group.
 pub fn command_of(tool: &str) -> String {
+    if let Some((_, command)) = NAMED.iter().find(|(name, _)| *name == tool) {
+        return command.to_string();
+    }
     match tool.split_once('_') {
         Some((group, what)) if GROUPS.contains(&group) => format!("{group} {}", what.replace('_', "-")),
         _ => tool.replace('_', "-"),
@@ -46,7 +70,9 @@ fn tool_of(command: &str) -> Option<Json> {
     if command.contains('_') {
         return None;
     }
+    let named = NAMED.iter().find(|(_, named)| *named == command);
     let name = match command.split_once(' ') {
+        _ if named.is_some() => named?.0.to_string(),
         Some((group, what)) if GROUPS.contains(&group) => format!("{group}_{}", what.replace('-', "_")),
         Some(_) => return None,
         None => command.replace('-', "_"),
@@ -97,9 +123,15 @@ fn placeholder(name: &str, property: &Json) -> String {
 pub fn usage_line(command: &str) -> Option<String> {
     let tool = tool_of(command)?;
     let (required, properties) = arguments(&tool);
-    let mut line = format!("storypnt {command} STORY");
+    let mut line = match storyless(&tool) {
+        true => format!("storypnt {command}"),
+        false => format!("storypnt {command} STORY"),
+    };
     for name in &required {
         line.push(' ');
+        if FLAGGED.contains(&name.as_str()) {
+            line.push_str(&format!("--{name} "));
+        }
         line.push_str(&name.to_uppercase());
         if is_list(&properties[name]) {
             line.push_str("...");
@@ -129,6 +161,9 @@ pub fn help(command: &str) -> Option<String> {
     if command == "save-prose" {
         help.push_str("\n\nGive TEXT as - to read it from standard input.");
     }
+    if command == "task submit" {
+        help.push_str("\n\nRESULT is the answer as a JSON object, or - to read it from standard input.");
+    }
     if command == "propose" {
         help.push_str("\n\nCHANGES is the list as JSON, such as '[{\"add\": \"character\", \"name\": \"Oren\"}]'.");
     }
@@ -140,9 +175,9 @@ pub fn help(command: &str) -> Option<String> {
 pub fn parse(command: &str, args: &[OsString]) -> Option<Call> {
     let tool = tool_of(command)?;
     let (required, properties) = arguments(&tool);
-    let mut story: Option<PathBuf> = None;
+    let mut story: Option<PathBuf> = storyless(&tool).then(PathBuf::new);
     let mut given = Map::new();
-    let mut positional = required.iter();
+    let mut positional = required.iter().filter(|name| !FLAGGED.contains(&name.as_str()));
     // A list of words takes every word after it.
     let mut list: Option<String> = None;
     let mut rest = args.iter();
@@ -221,6 +256,9 @@ fn typed(value: &str, property: &Json) -> Option<Json> {
         Some("integer") => value.parse::<u64>().ok().map(Json::from),
         Some("boolean") => value.parse::<bool>().ok().map(Json::Bool),
         Some("array") => serde_json::from_str::<Json>(value).ok().filter(Json::is_array),
+        // "-" is read from standard input when the command runs.
+        Some("object") if value == "-" => Some(Json::String(value.to_string())),
+        Some("object") => serde_json::from_str::<Json>(value).ok().filter(Json::is_object),
         _ => {
             if let Some(choices) = property["enum"].as_array()
                 && !choices.iter().any(|choice| choice == value)
@@ -241,19 +279,33 @@ fn typed(value: &str, property: &Json) -> Option<Json> {
 /// over MCP, and nothing else. (CLI-008)
 pub fn run(call: &Call, input: &mut dyn std::io::Read, out: &mut dyn std::io::Write) -> Result<bool, String> {
     let mut args = call.args.clone();
-    if args["text"] == "-" {
+    for key in ["text", "result"] {
+        if args[key] != "-" {
+            continue;
+        }
         let mut text = String::new();
         input
             .read_to_string(&mut text)
             .map_err(|error| format!("cannot read standard input: {error}"))?;
-        args["text"] = Json::String(text);
+        args[key] = match key {
+            "result" => serde_json::from_str::<Json>(&text)
+                .ok()
+                .filter(Json::is_object)
+                .ok_or("the result on standard input is not a JSON object")?,
+            _ => Json::String(text),
+        };
     }
-    let mut agent = Agent::open(&call.story, Trust::here(), Powers::person())?;
-    agent.call("storypnt cli");
-    let outcome =
-        toolbox::run(&mut agent, &call.tool, &args).ok_or_else(|| format!("there is no tool {}", call.tool))?;
-    agent.close()?;
-    let answer = outcome?;
+    let answer = match toolbox::without_story(&call.tool, &args) {
+        Some(answer) => answer?,
+        None => {
+            let mut agent = Agent::open(&call.story, Trust::here(), Powers::person())?;
+            agent.call("storypnt cli");
+            let outcome =
+                toolbox::run(&mut agent, &call.tool, &args).ok_or_else(|| format!("there is no tool {}", call.tool))?;
+            agent.close()?;
+            outcome?
+        }
+    };
     let shown = if call.json {
         answer.json.to_string()
     } else {
@@ -311,7 +363,11 @@ mod tests {
             let command = command_of(tool["name"].as_str().unwrap());
             assert!(is_tool(&command), "{command}");
             let line = usage_line(&command).unwrap();
-            assert!(line.starts_with(&format!("storypnt {command} STORY")), "{line}");
+            let story = match storyless(&tool) {
+                true => "",
+                false => " STORY",
+            };
+            assert!(line.starts_with(&format!("storypnt {command}{story}")), "{line}");
             assert!(help(&command).unwrap().contains(&line));
         }
         assert_eq!(usage_line("read").unwrap(), "storypnt read STORY OBJECT [--at AT]");

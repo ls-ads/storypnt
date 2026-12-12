@@ -9,6 +9,36 @@ use crate::model::Id;
 use crate::store::{ModelUse, NewRun, RunBegan, RunRow, StepEnd, StepRow};
 
 impl Story {
+    /// Keep a reading of a scene that the caller's model made, as a run
+    /// of one step that read it, as storypnt's own model's reading is
+    /// kept: `check` shows it beside the checks' findings. (AGENT-020)
+    pub fn keep_reading(&mut self, model: &str, scene: &Id, version: &Id, note: &str) -> Result<(), String> {
+        self.store.transaction(|store| {
+            let steps = [("check", scene.as_str(), model)];
+            let run = store.insert_run(&NewRun {
+                model,
+                scope: "check_scene",
+                limit_tokens: 0,
+                limit_cost: 0,
+                estimate: 0,
+                steps: &steps,
+            })?;
+            store.end_step(
+                run.seq,
+                1,
+                &StepEnd {
+                    state: "done",
+                    tokens_in: 0,
+                    tokens_out: 0,
+                    cost: 0,
+                    version: Some(version.as_str()),
+                    note,
+                },
+            )?;
+            store.set_run_state(run.seq, "done", "")
+        })
+    }
+
     /// Keep a new run, its steps all waiting, and the run running: all of
     /// it, or nothing, should storypnt be stopped halfway.
     pub fn start_run(&mut self, new: &NewRun<'_>) -> Result<RunRow, String> {

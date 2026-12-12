@@ -406,6 +406,29 @@ does in the Review view.
 Turn a waiting proposal down, as
 .B x
 does.
+.TP
+.B "storypnt task list"
+The tasks a model does for a story.
+.TP
+.BI "storypnt task show" " task"
+A task's instructions and the JSON Schema its answer must meet.
+.TP
+.BI "storypnt world\-from\-premise" " story " "\-\-model caller"
+.TQ
+.BI "storypnt scene draft" " story scene " "\-\-model caller"
+.TQ
+.BI "storypnt extract" " story scene " "\-\-model caller"
+.TQ
+.BI "storypnt scene check" " story scene " "\-\-model caller"
+Prepare a task for your own model: what to send it, the shape of its
+answer, and a revision. storypnt calls no model.
+.TP
+.BI "storypnt task submit" " story task revision " "\-\-model " "model result"
+Give back what your model made for a prepared task, as JSON, or
+.B \-
+to read it from standard input. It is kept only while the story holds what
+it was made from: a draft as a version that never replaces yours, changes
+in Review.
 .RE
 .TP
 .BI "storypnt \-\-json" " command story"
@@ -472,7 +495,7 @@ Before it allows a power, storypnt has you type the story's name at a
 terminal; taking powers away asks nothing.
 The allowances are kept in
 .I allow.ini
-in the folder the operating system gives as yours, never in the story,
+in your own folder as the system reports it, never in the story,
 and never where an environment variable points.
 .TP
 .BI "storypnt config show" " story"

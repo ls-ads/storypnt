@@ -17,6 +17,7 @@ use crate::policy::{Agent, Powers, Proposed, asked_from_json};
 use crate::world::World;
 
 mod read;
+mod tasks;
 
 /// What the agent is told when it connects.
 pub const INSTRUCTIONS: &str = "\
@@ -222,6 +223,7 @@ pub fn manifest() -> Vec<Json> {
             "annotations": asking,
         }),
     ];
+    tools.extend(tasks::manifest());
     // An argument a tool does not name is refused, not ignored. (AGENT-010)
     for tool in &mut tools {
         tool["inputSchema"]["additionalProperties"] = json!(false);
@@ -315,10 +317,23 @@ pub fn run(agent: &mut Agent, name: &str, args: &Json) -> Option<Result<Answer, 
     if let Err(error) = allowed(&tool, args) {
         return Some(Err(error));
     }
+    if let Some(answer) = without_story(name, args) {
+        return Some(answer);
+    }
     if !agent.content() {
         return Some(without_content(agent, name, args));
     }
     Some(answer(agent, name, args))
+}
+
+/// The answer of a tool that reads nothing of the story: what the tasks
+/// are is storypnt's own words, whatever the powers. `None` for the rest.
+pub fn without_story(name: &str, args: &Json) -> Option<Result<Answer, String>> {
+    match name {
+        "list_tasks" => Some(Ok(tasks::list())),
+        "show_task" => Some(tasks::show(args)),
+        _ => None,
+    }
 }
 
 /// A tool's answer, for an agent that may receive the story's text.
@@ -339,6 +354,8 @@ fn answer(agent: &mut Agent, name: &str, args: &Json) -> Result<Answer, String> 
         "review_list" => review_list(agent, args),
         "review_apply" => review_apply(agent, args),
         "review_reject" => review_reject(agent, args),
+        "submit_task" => tasks::submit(agent, args),
+        task if tasks::is_task(task) => tasks::start(agent, task, args),
         _ => Err(format!("storypnt has no tool called {name}")),
     }
 }
@@ -458,7 +475,9 @@ const ONLY_CONTENT: [&str; 2] = ["brief", "prose"];
 /// each with what it may hold; anything else is left out, so a key an
 /// answer gains later is withheld until it is named here.
 fn without_content(agent: &mut Agent, name: &str, args: &Json) -> Result<Answer, String> {
-    if ONLY_CONTENT.contains(&name) {
+    // A task for the caller's model hands it the story to work from, and
+    // takes back work made from it. (Convention 13.5)
+    if ONLY_CONTENT.contains(&name) || name == "submit_task" || tasks::is_task(name) {
         return Err(crate::policy::needs(name, crate::policy::Power::Content));
     }
     if name == "list" && optional(args, "query")?.is_some() {
@@ -476,7 +495,7 @@ fn without_content(agent: &mut Agent, name: &str, args: &Json) -> Result<Answer,
     if name == "kinds" {
         return kinds_without_content(&world, &args);
     }
-    // A power refused is said in storypnt's own words, which quote
+    // A refusal for a missing power is worded by storypnt, and quotes
     // nothing of the story.
     if name == "review_apply" || name == "review_reject" {
         agent.may_decide(name)?;

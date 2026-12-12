@@ -305,6 +305,24 @@ fn sections_of(text: &str) -> HashMap<&str, String> {
 }
 
 const HOW: &str = "HOW TO WRITE IT";
+
+/// What a scene's writer is first told: the same for every scene of
+/// every book. (AGENT-020: `task show draft_scene` gives it.)
+pub const HOW_TO_WRITE: [&str; 5] = [
+    "Write the prose of one scene of this book, and only the prose: no title, no heading, \
+             nothing before or after it.",
+    "The text may carry these marks and no others: *words* for emphasis; a line holding only \
+             *** for a break inside the scene; > at the start of each line of a quoted block, such as \
+             a letter or a sign; | at the start of each line of verse.",
+    "What follows is guidance for you, and none of it is shown to the reader: the names and \
+             numbers of settings never reach the page, and nor does anything the reader is not yet \
+             to learn.",
+    "Nobody knows a name before it has been given: people meeting for the first time do not \
+             use each other's names.",
+    "The world, the people, places and things below are there to draw on where the scene \
+             needs them, and sparingly: they are not a list to work through, least of all in the \
+             opening lines.",
+];
 const STORY: &str = "THE STORY";
 const STYLE: &str = "STYLE";
 const WORLD: &str = "THE WORLD";
@@ -716,24 +734,7 @@ impl<'a> Book<'a> {
     // ---- the parts that are the same for every scene ----
 
     fn how_to_write(&self) -> Vec<String> {
-        [
-            "Write the prose of one scene of this book, and only the prose: no title, no heading, \
-             nothing before or after it.",
-            "The text may carry these marks and no others: *words* for emphasis; a line holding only \
-             *** for a break inside the scene; > at the start of each line of a quoted block, such as \
-             a letter or a sign; | at the start of each line of verse.",
-            "What follows is guidance for you, and none of it is shown to the reader: the names and \
-             numbers of settings never reach the page, and nor does anything the reader is not yet \
-             to learn.",
-            "Nobody knows a name before it has been given: people meeting for the first time do not \
-             use each other's names.",
-            "The world, the people, places and things below are there to draw on where the scene \
-             needs them, and sparingly: they are not a list to work through, least of all in the \
-             opening lines.",
-        ]
-        .iter()
-        .map(|line| line.to_string())
-        .collect()
+        HOW_TO_WRITE.iter().map(|line| line.to_string()).collect()
     }
 
     fn story(&self) -> Vec<String> {

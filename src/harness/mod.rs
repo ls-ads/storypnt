@@ -23,6 +23,7 @@
 //!   against the scene's limits and the story's records.
 //! - `revise`: asking for only the passages to change, and making them.
 //! - `talk`: the author talking with a model in the Run view.
+//! - `tasks`: the named tasks, and a task made ready for the caller's model.
 //! - `vendors`: what vendors say of their models' prices, asked first.
 //! - `work`: the worker.
 //! - `words`: a plan in words, as the faces show it.
@@ -34,6 +35,7 @@ mod premise;
 mod reading;
 mod revise;
 pub mod talk;
+pub mod tasks;
 mod vendors;
 mod words;
 mod work;

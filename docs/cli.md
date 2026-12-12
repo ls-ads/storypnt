@@ -35,6 +35,13 @@ storypnt save-prose STORY SCENE TEXT
 storypnt review list STORY [--cursor CURSOR] [--limit N]
 storypnt review apply STORY PROPOSALS...
 storypnt review reject STORY PROPOSAL
+storypnt task list
+storypnt task show TASK
+storypnt world-from-premise STORY --model MODEL
+storypnt scene draft STORY SCENE --model MODEL
+storypnt extract STORY SCENE --model MODEL
+storypnt scene check STORY SCENE --model MODEL
+storypnt task submit STORY TASK REVISION --model MODEL RESULT [--scene SCENE]
 storypnt --json TOOL STORY [ARGUMENTS]
 storypnt config [COMMAND] [ARGUMENTS]
 storypnt --help
@@ -73,7 +80,7 @@ calls the model.
 | `storypnt new` STORY | Make a new, empty story file. |
 | `storypnt check` STORY | Check the plan and the drafts against the story, and print what it finds. |
 | `storypnt authorship` STORY | Print who wrote the book, or one scene: you, a model or an agent. |
-| `storypnt tools` | List the commands that are an agent's tools too, from `outline` to `review reject`. |
+| `storypnt tools` | List the commands that are an agent's tools too, from `outline` to `task submit`. |
 | `storypnt export` STORY | Write the book as Markdown, chapters, text, HTML, an ebook or a manuscript. |
 | `storypnt dump` STORY | Write the whole story as one text file, for git. |
 | `storypnt load` TEXT | Make a new story file from what `storypnt dump` wrote. |
@@ -329,6 +336,21 @@ for `_`.
 | `storypnt review list` STORY | The proposals waiting in Review, with who asked and each change. |
 | `storypnt review apply` STORY PROPOSALS... | Apply waiting proposals, all from one proposer, as one change. |
 | `storypnt review reject` STORY PROPOSAL | Turn a waiting proposal down. |
+| `storypnt task list` | The tasks a model does for a story. |
+| `storypnt task show` TASK | A task's instructions and the JSON Schema of its answer. |
+| `storypnt world-from-premise` STORY `--model caller` | Prepare a starting state from the premise for your own model. |
+| `storypnt scene draft` STORY SCENE `--model caller` | Prepare a scene's draft for your own model. |
+| `storypnt extract` STORY SCENE `--model caller` | Prepare a reading of what a scene's prose adds to the records. |
+| `storypnt scene check` STORY SCENE `--model caller` | Prepare a reading of a scene's prose against the records. |
+| `storypnt task submit` STORY TASK REVISION `--model` MODEL RESULT | Give back what your model made for a prepared task; RESULT as `-` reads standard input. |
+
+The task commands are the same work `storypnt run` gives storypnt's own
+model, done by yours: with `--model caller`, storypnt calls no model and
+prints what to send it, with a revision. `task submit` takes the answer
+back, only while the story still holds what it was made from, and keeps
+it as storypnt keeps its own model's: a draft as a version that never
+replaces yours, and changes in Review. Sending a task to a model you
+registered with `config` comes later; until then use `run`.
 
 With `--json`, anywhere on the line, a command prints the answer exactly
 as an agent is sent it: one JSON object on one line, and nothing else.
@@ -367,8 +389,8 @@ keeps it nowhere. [models.md](models.md) says more.
 | `storypnt config path` | Print where `providers.ini` is. |
 | `storypnt config --help` | Print the usage of these commands. `storypnt config -h` does the same. |
 
-The allowances are kept in `allow.ini`, in the folder the operating system
-gives as yours: asked of the system itself, never read from `APPDATA`,
+The allowances are kept in `allow.ini`, in your own folder as the system
+reports it: asked of the system itself, never read from `APPDATA`,
 `HOME` or `XDG_CONFIG_HOME`, so a project's settings cannot point storypnt
 at a file of its own. If the system will not say, no power is allowed,
 and `storypnt mcp` says why. A story someone sends you allows nothing.

@@ -21,7 +21,7 @@ pub fn run(path: &Path, powers: Option<&[Power]>, input: &mut dyn BufRead) -> Re
     use std::io::IsTerminal;
     let at_terminal = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
     let trust = Trust::here();
-    // Only the folder the operating system gives is read: with no answer,
+    // Only the person's folder as the system reports it is read: with no answer,
     // there is nowhere an allowance would be honoured. (Convention A12)
     trust.file()?;
     allow(

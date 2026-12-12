@@ -174,7 +174,7 @@ impl Story {
 
     /// The scene that tells `target`: `target` itself if it is a scene; for
     /// an event, the scene that tells it, made now if it has none.
-    fn scene_for(&mut self, target: &Id) -> Result<Id, String> {
+    pub(crate) fn scene_for(&mut self, target: &Id) -> Result<Id, String> {
         let world = self.world()?;
         if world.is_kind(target, "scene") {
             return Ok(target.clone());
