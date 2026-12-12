@@ -448,6 +448,10 @@ This project follows [Semantic Versioning](https://semver.org/).
   `--offset` (`offset`) to start a read at a paragraph, or a chapter's
   scene. A task in caller mode is refused for a scene that only one of the
   author's models may take, and that scene is refused in a batch.
+- `storypnt run` prints its plan and progress on standard error, and only
+  how it ended on standard output. `config`'s questions go to standard
+  error, and words it cannot use exit 2. A proposal's time in `--json` is
+  RFC 3339 UTC.
 - `config set --env-file PATH` reads a model's key variable from that file
   before the environment. No other `.env` is ever read, and nothing in the
   file is stored or shown.

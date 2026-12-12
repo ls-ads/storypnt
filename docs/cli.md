@@ -588,6 +588,11 @@ cannot read, such as `--budget abc` or an unknown `--format`, a line
 saying which. A missing story's line says how to make it. `storypnt check` also exits with 1 when it finds
 anything, and `storypnt run` when a run ends without finishing.
 
+Standard output holds the answer and nothing else. What storypnt says on
+the way there goes to standard error: `run`'s plan and progress, and any
+question it asks, such as `run`'s and `config`'s. Times are UTC: with
+`--json`, as RFC 3339 (`2026-12-11T22:20:05Z`).
+
 ## Examples
 
 Start a story and open it:

@@ -1029,6 +1029,14 @@ A missing story's line says how to make it.
 also exits with 1 when it finds anything, and
 .B run
 when a run ends without finishing.
+.PP
+Standard output holds the answer and nothing else.
+What storypnt says on the way there goes to standard error:
+.BR run 's
+plan and progress, and any question it asks.
+Times are UTC; with
+.BR \-\-json ,
+as RFC 3339.
 .SH EXAMPLES
 Start a story and open it:
 .PP

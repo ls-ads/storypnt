@@ -1207,7 +1207,12 @@ fn every_tool_carries_the_four_hints_and_they_hold() {
     let change = json!({ "changes": [{ "add": "character", "name": "Oren Vale" }] });
     fixture.answer("add_proposal", change.clone());
     fixture.answer("add_proposal", change);
-    assert_eq!(fixture.answer("list_proposals", json!({}))["count"], 2);
+    let listed = fixture.answer("list_proposals", json!({}));
+    assert_eq!(listed["count"], 2);
+
+    // A time is UTC, as RFC 3339. (CLI-007)
+    let at = listed["items"][0]["at"].as_str().unwrap().to_string();
+    assert!(at.len() == 20 && at.ends_with('Z') && at.as_bytes()[10] == b'T', "{at}");
 }
 
 /// A write may say why, kept with the change; an edit may name the

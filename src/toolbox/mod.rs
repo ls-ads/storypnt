@@ -563,7 +563,8 @@ fn list_proposals(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
         items.push(json!({
             "proposal_id": proposal.id.as_str(),
             "who": proposal.who,
-            "at": proposal.at,
+            // A time in an answer is UTC, as RFC 3339. (CLI-007)
+            "at": crate::dates::Civil::of(proposal.at).iso(),
             "label": proposal.label,
             "changes": changes,
         }));

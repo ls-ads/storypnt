@@ -52,9 +52,25 @@ A key never goes in providers.ini: storypnt reads it from the environment
 or from the command's output each time it calls the model, and keeps it
 nowhere. An agent program needs no key: it is signed in in its own way.";
 
+/// How an error that is the words' fault, not the set-up's, begins, so
+/// that it exits 2 as every usage error does. `main` takes it off.
+/// (CLI-007)
+pub const MISUSED: &str = "usage: ";
+
+fn usage(why: impl std::fmt::Display) -> String {
+    format!("{MISUSED}{why}")
+}
+
 /// Run `storypnt config` with the words after it. `input` answers the
-/// questions `add` asks when `asking` (a person is at a terminal).
-pub fn run(args: &[String], input: &mut dyn BufRead, out: &mut dyn Write, asking: bool) -> Result<(), String> {
+/// questions `set` and `remove` ask on `asks`, standard error, when
+/// `asking` (a person is at a terminal). (CLI-007)
+pub fn run(
+    args: &[String],
+    input: &mut dyn BufRead,
+    out: &mut dyn Write,
+    asks: &mut dyn Write,
+    asking: bool,
+) -> Result<(), String> {
     let path = config::path().ok_or("cannot tell where providers.ini goes: no home folder is set")?;
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let written = |error: std::io::Error| format!("cannot write: {error}");
@@ -69,10 +85,12 @@ pub fn run(args: &[String], input: &mut dyn BufRead, out: &mut dyn Write, asking
         // --allow marks the name as a story's, not a model's. (AGENT-011)
         // One word for one meaning across the family: the old one is
         // refused, naming the new. (CLI-017)
-        ["add", ..] => Err("`config add` is now `config set`, as every datapnt tool names it".to_string()),
+        ["add", ..] => Err(usage(
+            "`config add` is now `config set`, as every datapnt tool names it",
+        )),
         ["set", story, "--allow", powers] => allowance(story, Some(powers), input),
         ["set", story, flag] if flag.starts_with("--allow=") => allowance(story, flag.strip_prefix("--allow="), input),
-        ["set", _, "--allow"] => Err("--allow takes powers: content, direct, spend, or none".to_string()),
+        ["set", _, "--allow"] => Err(usage("--allow takes powers: content, direct, spend, or none")),
         ["show", story] if is_story(story) => allowance(story, None, input),
         ["show", name] => {
             let sections = config::parse(&read(&path)?);
@@ -93,7 +111,7 @@ pub fn run(args: &[String], input: &mut dyn BufRead, out: &mut dyn Write, asking
                         "removing {name} waits for your yes: add --yes to remove it without being asked"
                     ));
                 }
-                let answer = ask(input, out, &format!("Remove {name}? (y/N)"), None)?;
+                let answer = ask(input, asks, &format!("Remove {name}? (y/N)"), None)?;
                 if !matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
                     return writeln!(out, "{name} is left as it was").map_err(written);
                 }
@@ -107,8 +125,10 @@ pub fn run(args: &[String], input: &mut dyn BufRead, out: &mut dyn Write, asking
         }
         ["check", name] => check(&path, name, out),
         ["edit"] => edit(&path, out),
-        ["set", rest @ ..] => add(&path, rest, input, out, asking),
-        _ => Err(format!("cannot read that: try storypnt config --help\n\n{USAGE}")),
+        ["set", rest @ ..] => add(&path, rest, input, out, asks, asking),
+        _ => Err(usage(format!(
+            "cannot read that: try storypnt config --help\n\n{USAGE}"
+        ))),
     }
 }
 
@@ -334,7 +354,14 @@ const FLAGS: &[(&str, &str)] = &[
     ("default", "default"),
 ];
 
-fn add(path: &Path, args: &[&str], input: &mut dyn BufRead, out: &mut dyn Write, asking: bool) -> Result<(), String> {
+fn add(
+    path: &Path,
+    args: &[&str],
+    input: &mut dyn BufRead,
+    out: &mut dyn Write,
+    asks: &mut dyn Write,
+    asking: bool,
+) -> Result<(), String> {
     let mut name: Option<String> = None;
     let mut force = false;
     let mut entries: Vec<(String, String)> = Vec::new();
@@ -351,15 +378,15 @@ fn add(path: &Path, args: &[&str], input: &mut dyn BufRead, out: &mut dyn Write,
             };
             let flag = flag.replace('_', "-");
             if flag == "url" {
-                return Err("--url is now --endpoint, as every datapnt tool names it".to_string());
+                return Err(usage("--url is now --endpoint, as every datapnt tool names it"));
             }
             let (_, key) = FLAGS
                 .iter()
                 .find(|(known, _)| *known == flag)
-                .ok_or(format!("add takes no --{flag}: try storypnt config --help"))?;
+                .ok_or(usage(format!("set takes no --{flag}: try storypnt config --help")))?;
             let value = match given {
                 Some(value) => value,
-                None => args.next().ok_or(format!("--{flag} needs a value"))?.to_string(),
+                None => args.next().ok_or(usage(format!("--{flag} needs a value")))?.to_string(),
             };
             // providers.ini is read from any folder, so an env file is
             // kept by its whole path.
@@ -374,14 +401,14 @@ fn add(path: &Path, args: &[&str], input: &mut dyn BufRead, out: &mut dyn Write,
         } else if name.is_none() {
             name = Some(arg.to_string());
         } else {
-            return Err(format!("cannot read {arg}: try storypnt config --help"));
+            return Err(usage(format!("cannot read {arg}: try storypnt config --help")));
         }
     }
     let written = |error: std::io::Error| format!("cannot write: {error}");
     let name = match name {
         Some(name) => name,
-        None if asking => ask(input, out, "A name for it, one word (such as opus)", None)?,
-        None => return Err("add needs a name for the model: storypnt config set NAME".to_string()),
+        None if asking => ask(input, asks, "A name for it, one word (such as opus)", None)?,
+        None => return Err(usage("set needs a name for the model: storypnt config set NAME")),
     };
     let text = read(path)?;
     let sections = config::parse(&text);
@@ -392,7 +419,7 @@ fn add(path: &Path, args: &[&str], input: &mut dyn BufRead, out: &mut dyn Write,
         }
         let answer = ask(
             input,
-            out,
+            asks,
             &format!("{name} is set up already. Change it? (y/N)"),
             Some("n"),
         )?;
@@ -407,7 +434,7 @@ fn add(path: &Path, args: &[&str], input: &mut dyn BufRead, out: &mut dyn Write,
     });
     section.entries.extend(entries);
     if asking {
-        fill_in(&mut section, existing.is_some(), input, out)?;
+        fill_in(&mut section, existing.is_some(), input, asks)?;
     }
     for (key, value) in &section.entries {
         if let Some(what) = config::cut_short(value) {
@@ -453,11 +480,11 @@ fn add(path: &Path, args: &[&str], input: &mut dyn BufRead, out: &mut dyn Write,
 /// Ask for whatever the section needs and does not have. A model being
 /// `changing` keeps the key it had, perhaps the vendor's usual variable,
 /// so its key is not asked for again.
-fn fill_in(section: &mut Section, changing: bool, input: &mut dyn BufRead, out: &mut dyn Write) -> Result<(), String> {
+fn fill_in(section: &mut Section, changing: bool, input: &mut dyn BufRead, asks: &mut dyn Write) -> Result<(), String> {
     if section.get("api").is_none() {
         let api = ask(
             input,
-            out,
+            asks,
             "Which API: anthropic, openai, compatible (Chat Completions), gemini, or agent for a vendor's agent program",
             None,
         )?;
@@ -470,7 +497,7 @@ fn fill_in(section: &mut Section, changing: bool, input: &mut dyn BufRead, out: 
         if section.get("command").is_none() {
             let command = ask(
                 input,
-                out,
+                asks,
                 "The command that starts it speaking the Agent Client Protocol (such as codex-acp, or gemini --acp)",
                 None,
             )?;
@@ -484,13 +511,13 @@ fn fill_in(section: &mut Section, changing: bool, input: &mut dyn BufRead, out: 
             Some(Wire::Gemini) => " (such as gemini-4-neon)",
             _ => "",
         };
-        let id = ask(input, out, &format!("The vendor's name for the model{example}"), None)?;
+        let id = ask(input, asks, &format!("The vendor's name for the model{example}"), None)?;
         section.entries.push(("model".to_string(), id));
     }
     if wire == Some(Wire::Compatible) && section.get("url").is_none() {
         let url = ask(
             input,
-            out,
+            asks,
             "Where it answers (such as http://localhost:11434/v1 for Ollama)",
             None,
         )?;
@@ -504,7 +531,7 @@ fn fill_in(section: &mut Section, changing: bool, input: &mut dyn BufRead, out: 
                 "The environment variable with its key, ! and a command that prints it, or nothing for none".to_string()
             }
         };
-        let answer = ask(input, out, &question, Some(usual.unwrap_or("")))?;
+        let answer = ask(input, asks, &question, Some(usual.unwrap_or("")))?;
         if let Some(command) = answer.strip_prefix('!') {
             section
                 .entries
@@ -517,9 +544,9 @@ fn fill_in(section: &mut Section, changing: bool, input: &mut dyn BufRead, out: 
 }
 
 /// Ask one question on the terminal; an empty answer takes `usual`.
-fn ask(input: &mut dyn BufRead, out: &mut dyn Write, question: &str, usual: Option<&str>) -> Result<String, String> {
-    write!(out, "{question}: ")
-        .and_then(|()| out.flush())
+fn ask(input: &mut dyn BufRead, asks: &mut dyn Write, question: &str, usual: Option<&str>) -> Result<String, String> {
+    write!(asks, "{question}: ")
+        .and_then(|()| asks.flush())
         .map_err(|error| format!("cannot write: {error}"))?;
     let mut answer = String::new();
     input
@@ -548,8 +575,10 @@ mod tests {
     fn add_answering(path: &Path, args: &[&str], answers: &str) -> (Result<(), String>, String) {
         let mut input = answers.as_bytes();
         let mut out = Vec::new();
-        let result = add(path, args, &mut input, &mut out, true);
-        (result, String::from_utf8(out).unwrap())
+        let mut asks = Vec::new();
+        let result = add(path, args, &mut input, &mut out, &mut asks, true);
+        asks.extend(out);
+        (result, String::from_utf8(asks).unwrap())
     }
 
     #[test]

@@ -36,7 +36,15 @@ fn main() -> ExitCode {
         Command::Import { story, manuscript } => import_manuscript(&story, &manuscript),
         Command::Dump { story, out } => dump_story(&story, out.as_deref()),
         Command::Load { text, out } => load_story(&text, out.as_deref()),
-        Command::Config(args) => configure(&args),
+        Command::Config(args) => match configure(&args) {
+            // The words' fault, not the set-up's: a usage error, exit 2.
+            // (CLI-007)
+            Err(why) if why.starts_with(storypnt::config_cli::MISUSED) => {
+                eprintln!("storypnt: {}", &why[storypnt::config_cli::MISUSED.len()..]);
+                return ExitCode::from(2);
+            }
+            outcome => outcome,
+        },
         Command::Run(request) => run_story(&request),
         Command::Plan(request) => storypnt::run_cli::plan(&request, &mut std::io::stdout()),
         Command::Standard(standard, json) => standard_command(standard, json),
@@ -115,7 +123,7 @@ fn configure(args: &[String]) -> Result<(), String> {
     use std::io::IsTerminal;
     let asking = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
     let mut input = std::io::stdin().lock();
-    storypnt::config_cli::run(args, &mut input, &mut std::io::stdout(), asking)
+    storypnt::config_cli::run(args, &mut input, &mut std::io::stdout(), &mut std::io::stderr(), asking)
 }
 
 /// `storypnt run`: a person is asked for their yes only at a terminal,

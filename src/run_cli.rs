@@ -55,9 +55,9 @@ pub(crate) fn show(plan: &Plan, models: &[Configured], out: &mut dyn std::io::Wr
 
 /// Run `storypnt run`. `asking` says whether there is a person at a
 /// terminal to say yes.
-/// `out` takes what the run reports; `ask` takes the question put to a
-/// person, which belongs on standard error so that standard output holds
-/// only the report. (CLI-007)
+/// `out` takes how the run ended and what it spent; `ask`, standard
+/// error, takes the plan, the progress and the question put to a person,
+/// so that standard output holds only the outcome. (CLI-007)
 pub fn run(
     request: &Run,
     input: &mut dyn BufRead,
@@ -69,7 +69,7 @@ pub fn run(
     harness::ask_vendors(&mut models);
     let mut story = Story::open(&request.story)?;
     let plan = plan_for(&mut story, request, &models)?;
-    show(&plan, &models, out)?;
+    show(&plan, &models, ask)?;
     if plan.steps.is_empty() {
         return story.close();
     }
@@ -94,10 +94,11 @@ pub fn run(
     }
     let run = harness::start(&mut story, &plan)?;
     story.close()?;
-    writeln!(out, "Run {run} started.").map_err(shown)?;
+    writeln!(ask, "Run {run} started.").map_err(shown)?;
 
     let mut ended: Option<(String, String)> = None;
     let mut printing: Result<(), std::io::Error> = Ok(());
+    let mut outcome: Option<String> = None;
     harness::work(
         &request.story,
         run,
@@ -153,21 +154,25 @@ pub fn run(
                         false => format!("Run {run} {state}: {note}."),
                     };
                     ended = Some((state, note));
-                    Some(format!(
+                    outcome = Some(format!(
                         "{line}\nSpent {} and {} tokens in all.",
                         prices::money(cost),
                         harness::counted(tokens)
-                    ))
+                    ));
+                    None
                 }
             };
             if let Some(line) = line
                 && printing.is_ok()
             {
-                printing = writeln!(out, "{line}");
+                printing = writeln!(ask, "{line}");
             }
         },
     )?;
     printing.map_err(shown)?;
+    if let Some(outcome) = outcome {
+        writeln!(out, "{outcome}").map_err(shown)?;
+    }
     match ended {
         Some((state, _)) if state == "done" => Ok(()),
         Some((state, note)) => Err(format!(

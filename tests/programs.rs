@@ -156,7 +156,7 @@ fn text(bytes: &[u8]) -> String {
 fn drafted() {
     let bench = Bench::new("draft");
     let output = bench.write();
-    let shown = text(&output.stdout);
+    let shown = text(&output.stderr) + &text(&output.stdout);
     assert!(output.status.success(), "{}\n{shown}", text(&output.stderr));
     assert!(shown.contains("on your subscription"), "{shown}");
     assert!(
@@ -210,7 +210,7 @@ fn not_signed_in() {
 fn refused() {
     let bench = Bench::new("refusal");
     let output = bench.write();
-    let shown = text(&output.stdout);
+    let shown = text(&output.stderr) + &text(&output.stdout);
     assert!(shown.contains("failed: refused:"), "{shown}\n{}", text(&output.stderr));
     assert_eq!(bench.prose(), None);
 }
@@ -385,7 +385,7 @@ fn tools_told() {
     // refused, and each one it used without asking." (GEN-009)
     let bench = Bench::new("unasked");
     let output = bench.write();
-    let shown = text(&output.stdout);
+    let shown = text(&output.stderr) + &text(&output.stdout);
     assert!(output.status.success(), "{}\n{shown}", text(&output.stderr));
     let note = shown
         .lines()
@@ -409,7 +409,7 @@ fn not_text() {
     // passed over rather than taken for one."
     let bench = Bench::new("junk");
     let output = bench.write();
-    let shown = text(&output.stdout);
+    let shown = text(&output.stderr) + &text(&output.stdout);
     assert!(output.status.success(), "{}\n{shown}", text(&output.stderr));
     assert_eq!(
         bench.prose().as_deref(),
@@ -508,7 +508,7 @@ fn cancelled() {
     // storypnt never sent session/cancel and nobody pressed anything.
     let bench = Bench::new("cancelled");
     let output = bench.write();
-    let shown = text(&output.stdout);
+    let shown = text(&output.stderr) + &text(&output.stdout);
     assert!(
         !shown.contains("you stopped it"),
         "the author is told they stopped a run they did not stop:\n{shown}"

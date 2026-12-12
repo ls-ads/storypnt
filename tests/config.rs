@@ -488,10 +488,10 @@ fn a_broken_edit_leaves_providers_ini_as_it_was() {
 #[test]
 fn config_add_is_refused_naming_config_set() {
     let home = Folder::new();
-    let refused = error(&config(
-        home.path(),
-        &["add", "opus", "--api", "anthropic", "--model", "m"],
-    ));
+    let output = config(home.path(), &["add", "opus", "--api", "anthropic", "--model", "m"]);
+    // An old name is a usage error, as on every command. (CLI-007)
+    assert_eq!(output.status.code(), Some(2));
+    let refused = text(&output.stderr);
     assert!(refused.contains("is now `config set`"), "{refused}");
     assert!(!providers(home.path()).exists());
 }
@@ -569,4 +569,25 @@ fn a_key_env_can_name_the_env_file_it_is_read_from() {
         ],
     );
     assert!(!refused.status.success());
+}
+
+/// Words config cannot use are a usage error, exit 2; a set-up it cannot
+/// use is a failure, exit 1. A question goes to standard error, so that
+/// standard output holds only the answer. (CLI-007)
+#[test]
+fn config_misuse_exits_2_and_asks_on_stderr() {
+    let home = Folder::new();
+    for words in [
+        &["set", "opus", "--colour", "blue"][..],
+        &["set", "opus", "--model"],
+        &["frobnicate"],
+        &["add", "opus"],
+    ] {
+        let output = config(home.path(), words);
+        assert_eq!(output.status.code(), Some(2), "{words:?}: {}", text(&output.stderr));
+        assert!(text(&output.stderr).starts_with("storypnt: "), "{words:?}");
+        assert!(!text(&output.stderr).contains("usage: "), "{words:?}");
+    }
+    let failed = config(home.path(), &["show", "nobody"]);
+    assert_eq!(failed.status.code(), Some(1), "{}", text(&failed.stderr));
 }

@@ -109,6 +109,12 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).replace("\r\n", "\n")
 }
 
+/// All a run says: the plan and its progress on standard error, and then
+/// how it ended on standard output. (CLI-007)
+fn seen(output: &Output) -> String {
+    text(&output.stderr) + &text(&output.stdout)
+}
+
 fn ok(output: &Output) -> String {
     assert!(
         output.status.success(),
@@ -116,7 +122,7 @@ fn ok(output: &Output) -> String {
         text(&output.stderr),
         text(&output.stdout)
     );
-    text(&output.stdout)
+    seen(output)
 }
 
 fn error(output: &Output) -> String {
@@ -199,8 +205,11 @@ fn a_plan_is_the_run_shown_and_not_started() {
     let standin = Standin::start(vec![written("the quay")]);
     let bench = Bench::new(&["The storm"], &standin, "");
     let plan = ok(&bench.plan(&["--budget", "3"]));
-    let asked = text(&bench.run(&["--budget", "3"]).stdout);
-    assert_eq!(plan, asked);
+    // run shows the same plan on standard error, before saying it waits.
+    let asked = text(&bench.run(&["--budget", "3"]).stderr);
+    let (shown, refused) = asked.split_once("storypnt: ").unwrap();
+    assert_eq!(plan, shown);
+    assert!(refused.starts_with("a run waits for your yes"), "{refused}");
     assert!(plan.contains("The storm") && plan.contains("Stops at $3"), "{plan}");
     assert!(standin.requests().is_empty());
     assert!(bench.open().runs().unwrap().is_empty());
@@ -211,7 +220,7 @@ fn a_run_stops_cleanly_at_its_limit_and_says_so() {
     let standin = Standin::start(vec![written("the quay"), written("the bell")]);
     let priced = "price_in = 3\nprice_out = 15\n";
     let bench = Bench::new(&["The storm", "The bell"], &standin, priced);
-    let shown = text(&bench.draft(&["--yes", "--budget", "0.0001"]).stdout);
+    let shown = seen(&bench.draft(&["--yes", "--budget", "0.0001"]));
     assert!(shown.contains("Estimate: $0."), "{shown}");
     assert!(shown.contains("Stops at $0.0001 or"), "{shown}");
     assert!(
@@ -226,7 +235,7 @@ fn a_run_stops_cleanly_at_its_limit_and_says_so() {
 
     // A token limit with room for one scene but not two.
     let bench = Bench::new(&["The storm", "The bell"], &standin, "");
-    let plan = text(&bench.draft(&["--budget-tokens", "1"]).stdout);
+    let plan = seen(&bench.draft(&["--budget-tokens", "1"]));
     let per_scene = planned_tokens(&plan, "The storm");
     // The stand-in counts 1,500 tokens for each answer: room for the first
     // scene's estimate, and not for the second's after the first.
@@ -256,7 +265,7 @@ fn a_limit_reached_while_the_answer_arrives_stops_it_and_keeps_none_of_it() {
     let pieces: Vec<&str> = long.iter().map(String::as_str).collect();
     let standin = Standin::start(vec![answer(&pieces, "stop"), written("the quay")]);
     let bench = Bench::new(&["The storm"], &standin, "");
-    let plan = text(&bench.draft(&["--budget-tokens", "1"]).stdout);
+    let plan = seen(&bench.draft(&["--budget-tokens", "1"]));
     let room = (planned_tokens(&plan, "The storm") + 100).to_string();
     let failed = error(&bench.draft(&["--yes", "--budget-tokens", &room]));
     assert!(failed.contains("run 1 stopped: reached the budget of"), "{failed}");
@@ -462,11 +471,11 @@ fn the_plan_says_what_the_vendors_cache_saves() {
     let prices = "price_in = 3\nprice_out = 15\nprice_cache = 0.30\n";
     let bench = Bench::new(&["The storm", "The bell"], &standin, prices);
     // The second scene's readings send what the first's sent before them.
-    let plan = text(&bench.run(&[]).stdout);
+    let plan = seen(&bench.run(&[]));
     assert!(plan.contains("at the price in providers.ini"), "{plan}");
     assert!(plan.contains("; the vendor's cache saves about $"), "{plan}");
     // A run of one scene sends nothing twice, and saves nothing.
-    let plan = text(&bench.run(&["scene", "The storm"]).stdout);
+    let plan = seen(&bench.run(&["scene", "The storm"]));
     assert!(plan.contains("Estimate: $"), "{plan}");
     assert!(!plan.contains("saves"), "{plan}");
     assert!(standin.requests().is_empty());
@@ -675,14 +684,14 @@ fn each_scene_written_is_read_for_what_it_established_and_against_its_limits() {
     let bench = Bench::new(&["The storm"], &standin, "");
 
     // The plan names each reading, and either kind can be left out.
-    let plan = text(&bench.run(&[]).stdout);
+    let plan = seen(&bench.run(&[]));
     assert!(plan.contains("1 scene: 1 to draft."), "{plan}");
     assert!(
         plan.contains("Then read: 1 for what is new, 1 against limits and records."),
         "{plan}"
     );
     assert!(plan.contains("extract  \"The storm\" with local"), "{plan}");
-    let plan = text(&bench.run(&["--no-extract"]).stdout);
+    let plan = seen(&bench.run(&["--no-extract"]));
     assert!(plan.contains("Then read: 1 against limits and records."), "{plan}");
     assert!(!plan.contains("extract  "), "{plan}");
     assert!(standin.requests().is_empty());
@@ -967,7 +976,7 @@ fn a_limit_passed_by_an_answers_last_words_is_said_to_be_the_limit() {
         let mut command = bench.command(args);
         command.env("STORYPNT_TEST_KEY", "not-a-real-key").output().unwrap()
     };
-    let plan = text(&run(&["--budget-tokens", "1", ALONE[0], ALONE[1]]).stdout);
+    let plan = seen(&run(&["--budget-tokens", "1", ALONE[0], ALONE[1]]));
     // Room for both scenes as planned; the first then thinks far longer.
     let room = planned_tokens(&plan, "The storm") + planned_tokens(&plan, "The bell") + 1_000;
     let failed = error(&run(&[
@@ -1036,7 +1045,7 @@ fn a_run_is_priced_at_the_vendors_own_price_where_it_says_one() {
     plan.env("HTTP_PROXY", &router.url)
         .env_remove("NO_PROXY")
         .env_remove("no_proxy");
-    let shown = text(&plan.output().unwrap().stdout);
+    let shown = seen(&plan.output().unwrap());
     assert!(
         shown.contains("$2 in, $10 out a million tokens, at the vendor's price"),
         "{shown}"
@@ -1108,7 +1117,7 @@ fn review_the_plan_counts_the_prose_a_revision_sends() {
     let bench = Bench::new(&["The light"], &standin, "");
     ok(&bench.draft(&["--yes"]));
     set_field(&bench, 0, "weather", "fog");
-    let plan = text(&bench.draft(&["stale"]).stdout);
+    let plan = seen(&bench.draft(&["stale"]));
     let said: usize = plan
         .split("Sends ")
         .nth(1)
@@ -1158,7 +1167,7 @@ fn review_a_revision_that_changes_nothing_is_not_paid_for_again() {
     set_field(&bench, 0, "weather", "fog");
     let shown = ok(&bench.draft(&["stale", "--yes"]));
     assert!(shown.contains("done: nothing needed to change"), "{shown}");
-    let again = text(&bench.draft(&["stale", "--yes"]).stdout);
+    let again = seen(&bench.draft(&["stale", "--yes"]));
     assert_eq!(asked(&standin).len(), 2, "the same revision is sent again:\n{again}");
 }
 
@@ -1217,7 +1226,7 @@ fn review_a_money_limit_holds_when_the_count_comes_at_the_end() {
     let bench = Bench::new(&["The storm"], &standin, "price_in = 3\nprice_out = 15\n");
     let limit = planned(&bench, storypnt::harness::Scope::Book).steps[0].cost.unwrap() * 11 / 10;
     let dollars = format!("{}.{:06}", limit / 1_000_000, limit % 1_000_000);
-    let shown = text(&bench.draft(&["--yes", "--budget", &dollars]).stdout);
+    let shown = seen(&bench.draft(&["--yes", "--budget", &dollars]));
     // At $3 and $15 a million, a token costs 3 or 15 millionths of a dollar.
     let allowed = asked(&standin)[0]["max_tokens"].as_u64().unwrap();
     assert!(
@@ -1268,12 +1277,12 @@ fn review_carrying_on_an_old_run_does_not_draft_again_what_a_later_run_wrote() {
     ]);
     let other = format!("\n[other]\napi = compatible\nmodel = qwen3\nurl = {}/v1\n", standin.url);
     let bench = Bench::new(&["The storm", "The bell"], &standin, &other);
-    let plan = text(&bench.draft(&["--budget-tokens", "1"]).stdout);
+    let plan = seen(&bench.draft(&["--budget-tokens", "1"]));
     let room = (planned_tokens(&plan, "The storm") + 1_000).to_string();
     error(&bench.draft(&["--yes", "--budget-tokens", &room]));
     ok(&bench.draft(&["--new", "--model", "other", "--yes"]));
     let drafted = bench.prose(1);
-    let shown = text(&bench.run(&["--yes"]).stdout);
+    let shown = seen(&bench.run(&["--yes"]));
     assert_eq!(asked(&standin).len(), 2, "{shown}");
     assert_eq!(bench.prose(1), drafted);
 }
@@ -1290,7 +1299,7 @@ fn review_a_scene_made_final_is_left_alone_when_its_run_is_carried_on() {
     set_field(&bench, 0, "weather", "fog");
     set_field(&bench, 1, "weather", "fog");
     // The rebuild stops at its limit after the first scene.
-    let plan = text(&bench.draft(&["stale", "--budget-tokens", "1"]).stdout);
+    let plan = seen(&bench.draft(&["stale", "--budget-tokens", "1"]));
     let room = (planned_tokens(&plan, "The storm") + 1_000).to_string();
     error(&bench.draft(&["stale", "--yes", "--budget-tokens", &room]));
     assert_eq!(asked(&standin).len(), 3);
@@ -1305,7 +1314,7 @@ fn review_a_scene_made_final_is_left_alone_when_its_run_is_carried_on() {
         .clone();
     story.toggle_flag(&scene, &final_field).unwrap();
     story.close().unwrap();
-    let shown = text(&bench.run(&["--yes"]).stdout);
+    let shown = seen(&bench.run(&["--yes"]));
     assert_eq!(asked(&standin).len(), 3, "{shown}");
 }
 
@@ -1442,4 +1451,19 @@ fn before_the_yes_only_a_price_list_is_asked_for() {
         }
     }
     assert!(wrong.is_empty(), "sent before any yes: {wrong:?}\n{said}");
+}
+
+/// Standard output holds how a run ended and nothing else; the plan and
+/// each step's progress go to standard error. (CLI-007)
+#[test]
+fn a_runs_progress_goes_to_standard_error_and_its_outcome_to_standard_output() {
+    let standin = Standin::start(vec![written("the quay")]);
+    let bench = Bench::new(&["The storm"], &standin, "");
+    let output = bench.draft(&["--yes"]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let out = text(&output.stdout);
+    assert_eq!(out, "Run 1 done: draft 1 made.\nSpent $0 and 1,500 tokens in all.\n");
+    let progress = text(&output.stderr);
+    assert!(progress.contains("Run 1 started."), "{progress}");
+    assert!(progress.contains("[1/1] drafting \"The storm\""), "{progress}");
 }
