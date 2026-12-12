@@ -253,6 +253,62 @@ fn a_scene_goes_stale_when_what_its_brief_reads_changes() {
     assert!(now[1].is_empty(), "{now:?}");
 }
 
+/// A scene written again reaches the scenes after it only through what it
+/// changes: the records it leaves, and, for the next scene alone, how it
+/// ends. New words that end as before, and leave the records as they
+/// were, make nothing after it stale; a new ending makes the next scene
+/// stale at its opening, and the ripple stops there. (GEN-014, D-031)
+#[test]
+fn a_scene_written_again_makes_later_scenes_stale_only_by_what_it_changes() {
+    let folder = Folder::new();
+    let (mut story, _, _) = story_with_mira(&folder);
+    let finds = story.add_event_near(None, true, "Mira finds the letter").unwrap();
+    let lies = story.add_event_near(Some(&finds), true, "Oswin lies").unwrap();
+    let leaves = story.add_event_near(Some(&lies), true, "Mira leaves").unwrap();
+    // Long enough to be all the next scene's brief quotes of it.
+    let ending = "She folded it away and went on down the stair, slowly. ".repeat(10);
+    story
+        .save_prose(
+            &finds,
+            &format!("The letter was in the drawer.\n\n{ending}"),
+            AUTHOR,
+            "",
+        )
+        .unwrap();
+    story.save_prose(&lies, "He lied.", AUTHOR, "").unwrap();
+    story.save_prose(&leaves, "She left.", AUTHOR, "").unwrap();
+    let stale = |story: &mut Story| -> Vec<usize> {
+        let lines = story.scene_lines().unwrap();
+        lines.iter().map(|line| line.stale.len()).collect()
+    };
+    assert_eq!(stale(&mut story), [0, 0, 0]);
+
+    // The opening written again, the ending and the records as they were.
+    story
+        .save_prose(
+            &finds,
+            &format!("The letter lay under a glove.\n\n{ending}"),
+            AUTHOR,
+            "",
+        )
+        .unwrap();
+    assert_eq!(stale(&mut story), [0, 0, 0]);
+
+    // A new ending: the next scene is stale at its seam, and only that.
+    story
+        .save_prose(&finds, "The letter lay under a glove.\n\nShe burned it.", AUTHOR, "")
+        .unwrap();
+    let lines = story.scene_lines().unwrap();
+    assert!(lines[0].stale.is_empty());
+    assert!(
+        lines[1].stale.iter().all(|change| change.is_of_the_scene_before()),
+        "{:?}",
+        lines[1].stale.iter().map(|change| change.summary()).collect::<Vec<_>>()
+    );
+    assert_eq!(lines[1].stale.len(), 1);
+    assert!(lines[2].stale.is_empty(), "the ripple stops at the next scene");
+}
+
 /// A draft gives the book back as it was: a scene it had no prose for has
 /// none current once the draft is restored. (TEXT-008)
 #[test]
