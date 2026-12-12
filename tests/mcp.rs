@@ -121,7 +121,7 @@ impl Fixture {
     /// The same story, served to an agent holding `powers`, not the
     /// person: what an MCP client is, so the branches only an agent takes
     /// run here too.
-    fn as_agent(mut self, powers: Powers) -> Fixture {
+    fn served_to_agent(mut self, powers: Powers) -> Fixture {
         let agent = Agent::open(&self.path, Trust::at(self.folder.file("trust")), powers).unwrap();
         self.server = Server::new(agent);
         self.send(
@@ -1356,7 +1356,7 @@ fn every_id_field_is_named_for_what_it_identifies() {
 /// AGENT-014)
 #[test]
 fn an_agent_with_content_is_answered_as_the_person_is_but_proposes() {
-    let mut fixture = Fixture::new().as_agent(Powers {
+    let mut fixture = Fixture::new().served_to_agent(Powers {
         content: true,
         ..Powers::default()
     });
