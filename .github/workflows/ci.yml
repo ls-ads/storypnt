@@ -9,6 +9,44 @@ permissions:
   contents: read
 
 jobs:
+  # Rules of the project that a check can hold, apart from the tests.
+  rules:
+    runs-on: ubuntu-latest
+    steps:
+      # Actions are pinned to full commit SHAs; the comment names the release.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # Every action but a local ./ one is pinned to a full commit SHA, so a
+      # moved tag cannot change what runs here or in a release.
+      - name: Actions are pinned
+        run: |
+          if grep -nE '^\s*-?\s*uses:' .github/workflows/*.yml | grep -vE "uses:\s*['\"]?\./|@[0-9a-f]{40}(['\"]?\s|['\"]?$)"; then
+            echo "pin every action to a full commit SHA"; exit 1
+          fi
+      # Every commit is authored as andrew@datapnt.com (ENG-004): those a
+      # pull request adds, or those a push brings, or the last one when a
+      # push has no earlier commit to start from.
+      - name: Commits are Andrew's
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ -n "$BASE" ]; then
+            range="$BASE..$HEAD"
+          elif [ -n "$BEFORE" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            range="$BEFORE..$HEAD"
+          else
+            range="-1 $HEAD"
+          fi
+          bad=$(git log --format='%h %ae %s' $range | grep -v ' andrew@datapnt\.com ' || true)
+          if [ -n "$bad" ]; then
+            echo "$bad"
+            echo "every commit is authored as andrew@datapnt.com (ENG-004)"; exit 1
+          fi
+          echo "checked: $(git log --format=%h $range | wc -l) commit(s)"
   test:
     name: test (${{ matrix.os }})
     strategy:
@@ -25,7 +63,7 @@ jobs:
             rustflags: -C target-feature=+crt-static
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       - name: Install Rust
         run: rustup update stable && rustup default stable && rustup component add rustfmt clippy
       - name: Format
@@ -102,7 +140,7 @@ jobs:
       # exact versions, and NuGet is told to check their signatures.
       - name: Install .NET
         if: runner.os == 'Linux'
-        uses: actions/setup-dotnet@v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 10.0.x
       - name: Check manuscripts with the Open XML SDK

@@ -71,7 +71,7 @@ jobs:
       # Where this build works from: the rebuild uses another folder.
       SOURCE: ${{ matrix.pass == 'rebuild' && 'again/storypnt' || '.' }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           path: ${{ env.SOURCE }}
       - name: Install Rust
@@ -122,7 +122,7 @@ jobs:
             echo "::error::the tag is $GITHUB_REF_NAME, but the program says '$actual'"
             exit 1
           fi
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.pass }}-${{ matrix.target }}
           path: ${{ env.SOURCE }}/target/release/storypnt${{ matrix.exe }}
@@ -142,16 +142,16 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: build-windows-*
           path: windows
-      - uses: azure/login@v3
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-      - uses: azure/artifact-signing-action@v2
+      - uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
         with:
           endpoint: ${{ vars.SIGNING_ENDPOINT }}
           signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
@@ -174,13 +174,13 @@ jobs:
             }
             "$($program.FullName): signed by $($signature.SignerCertificate.Subject)"
           }
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed-windows-x86_64
           path: windows/build-windows-x86_64/storypnt.exe
           if-no-files-found: error
           retention-days: 7
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed-windows-arm64
           path: windows/build-windows-arm64/storypnt.exe
@@ -203,8 +203,8 @@ jobs:
       # with a hyphen, such as v1.2.0-rc.1, is a prerelease.
       FINAL: ${{ github.ref_type == 'tag' && !contains(github.ref_name, '-') }}
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: built
       - name: Check that a final release is signed
@@ -296,7 +296,7 @@ jobs:
           how to build one yourself and compare.
           EOF
           cat notes.md
-      - uses: actions/attest-build-provenance@v4
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         if: github.ref_type == 'tag'
         with:
           subject-path: dist/storypnt-*
@@ -316,7 +316,7 @@ jobs:
             "${extra[@]}"
       - name: Keep the rehearsal's archives
         if: github.ref_type != 'tag'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rehearsal
           path: dist/
