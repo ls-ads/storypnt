@@ -79,6 +79,10 @@ impl Touched {
 pub struct Recorder<'s> {
     store: &'s Store,
     edits: Vec<Edit>,
+    /// Keep a value set even to what it was: for one who may not read the
+    /// story, whose change must not tell them whether they guessed what
+    /// it holds. (SAFE-013)
+    blind: bool,
 }
 
 fn flag(value: &Option<Value>) -> bool {
@@ -94,6 +98,16 @@ impl<'s> Recorder<'s> {
         Recorder {
             store,
             edits: Vec::new(),
+            blind: false,
+        }
+    }
+
+    /// The same, keeping every value set, changed or not, as `blind` says.
+    pub fn blind(store: &'s Store, blind: bool) -> Recorder<'s> {
+        Recorder {
+            store,
+            edits: Vec::new(),
+            blind,
         }
     }
 
@@ -127,10 +141,11 @@ impl<'s> Recorder<'s> {
     }
 
     /// Set one value. Gives back whether it changed: a value set to itself
-    /// writes nothing.
+    /// writes nothing, unless the recorder is blind, when it is kept as
+    /// an edit all the same.
     pub fn set(&mut self, object: &Id, field: &Id, side: Side, after: Option<Value>) -> Result<bool, String> {
         let before = self.store.value(object, field, side)?;
-        if before == after {
+        if before == after && !self.blind {
             return Ok(false);
         }
         self.store.put_value(object, field, side, after.as_ref())?;

@@ -82,7 +82,10 @@ it. Where an error would quote the story, it says only that the reason is
 withheld, and which ids it concerns. What an answer may carry is a fixed
 list, so anything an answer gains later stays out until storypnt names it.
 `add_proposal` and `save_prose` still take the agent's own words and give back
-only ids and counts.
+only ids and counts. In `add_proposal` a kind or field you made is named by
+its id, as everything else is; and a value it asks for is kept in Review
+whether or not the story already holds it, so a proposal tells it nothing
+of what a value is, nor does the story's version, if it writes directly.
 
 The server speaks both revisions of the protocol in use: the 2025 ones,
 which begin with `initialize`, and 2026-07-28, which does not. It writes

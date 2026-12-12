@@ -742,12 +742,41 @@ fn without_content(agent: &mut Agent, name: &str, args: &Json) -> Result<Answer,
 /// Checked before anything is looked up by name. (SAFE-013)
 fn changes_by_id_only(world: &World, args: &Json) -> Result<(), String> {
     const REFUSED: &str = "without the content power, a change names objects by id, or #N for one this proposal \
-                           adds: outline, list and events give ids";
+                           adds, and kinds and fields by id or built-in key: outline, list, events and kinds \
+                           give them";
     let known = |text: &str| {
         let text = text.trim();
         world.contains(&Id::new(text)) || text.strip_prefix('#').is_some_and(|n| n.parse::<u32>().is_ok())
     };
+    // A kind, and a field, by id or a built-in key: one the author named
+    // and keyed would be found by its name. (SAFE-013)
+    let a_kind = |text: &str| {
+        let text = text.trim();
+        world
+            .kinds()
+            .iter()
+            .any(|kind| kind.id.as_str() == text || (kind.built_in && kind.key == text))
+    };
+    let a_field = |text: &str| {
+        let text = text.trim();
+        world.kinds().iter().any(|kind| {
+            world
+                .fields(&kind.id)
+                .iter()
+                .any(|field| field.id.as_str() == text || (field.built_in && field.key == text))
+        })
+    };
     for change in args["changes"].as_array().into_iter().flatten() {
+        if let Some(kind) = change.get("add")
+            && !kind.as_str().is_some_and(a_kind)
+        {
+            return Err(REFUSED.to_string());
+        }
+        if let Some(field) = change.get("field")
+            && !field.as_str().is_some_and(a_field)
+        {
+            return Err(REFUSED.to_string());
+        }
         for key in ["set", "delete"] {
             if let Some(target) = change.get(key)
                 && !target.as_str().is_some_and(known)
@@ -769,10 +798,12 @@ fn changes_by_id_only(world: &World, args: &Json) -> Result<(), String> {
             Some(kind) => vec![&kind.id],
             None => world.kinds().iter().map(|kind| &kind.id).collect(),
         };
+        let field = field.trim();
         let reference = kinds
             .iter()
-            .filter_map(|kind| world.field_by_key(kind, field))
-            .any(|field| field.shape.is_reference());
+            .flat_map(|kind| world.fields(kind))
+            .filter(|found| found.id.as_str() == field || found.key == field)
+            .any(|found| found.shape.is_reference());
         if reference {
             let text = value.as_str().unwrap_or_default();
             if !text.split([',', ' ']).filter(|word| !word.trim().is_empty()).all(known) {

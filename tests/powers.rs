@@ -801,6 +801,56 @@ fn without_content_a_proposal_is_no_way_to_learn_a_name() {
     assert_eq!(asked.json["changed"]["waiting"], true, "{}", asked.json);
 }
 
+/// Nor is it a way to learn a value: a guess that is right is taken as a
+/// wrong one is, both waiting in Review, and a kind
+/// or field the author named is refused as a made-up one is. Made at once
+/// by an agent writing directly, a right guess moves the story's version
+/// as a wrong one does. (SAFE-013)
+#[test]
+fn without_content_a_proposal_is_no_way_to_learn_a_value() {
+    let book = Book::new();
+    let mut agent = book.agent(Powers::default());
+    let asked = |agent: &mut Agent, value: String| {
+        let change = json!({ "changes": [{ "set": book.mira.as_str(), "field": "want", "value": value }] });
+        let answer = storypnt::toolbox::run(agent, "add_proposal", &change).unwrap().unwrap();
+        let mut changed = answer.json["changed"].clone();
+        changed["proposal_id"] = json!("");
+        changed
+    };
+    let right = asked(&mut agent, format!("to stay {MARK}g"));
+    let wrong = asked(&mut agent, "to go".to_string());
+    assert_eq!(right, wrong);
+    assert_eq!(right["waiting"], true, "{right}");
+
+    let mut refusal = |changes: Json| {
+        storypnt::toolbox::run(&mut agent, "add_proposal", &json!({ "changes": changes }))
+            .unwrap()
+            .err()
+            .unwrap()
+    };
+    let real = refusal(json!([{ "add": format!("{MARK} guild"), "name": "x" }]));
+    let made_up = refusal(json!([{ "add": "Nothing Kind", "name": "x" }]));
+    assert_eq!(real, made_up);
+    let real = refusal(json!([{ "set": book.mira.as_str(), "field": "Want", "value": "x" }]));
+    let made_up = refusal(json!([{ "set": book.mira.as_str(), "field": "Wish", "value": "x" }]));
+    assert_eq!(real, made_up);
+    assert!(real.contains("kinds and fields by id"), "{real}");
+
+    book.trust().set_direct(&book.key(), true).unwrap();
+    let direct = Powers {
+        direct: true,
+        ..Powers::default()
+    };
+    let mut writer = Agent::open_granted(&book.path, book.trust(), direct).unwrap();
+    let version = |agent: &mut Agent| agent.story_version().unwrap();
+    let before = version(&mut writer);
+    asked(&mut writer, format!("to stay {MARK}g"));
+    let after_right = version(&mut writer);
+    asked(&mut writer, "to go".to_string());
+    let after_wrong = version(&mut writer);
+    assert_eq!((after_right - before, after_wrong - after_right), (1, 1));
+}
+
 /// A search without the content power is refused as any tool needing a
 /// power is, naming the flag. (Convention A6)
 #[test]

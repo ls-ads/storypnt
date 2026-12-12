@@ -339,7 +339,7 @@ fn upgrade_story(path: &Path) -> Result<Told, String> {
     let mut story = Story::open(path)?;
     let notice = story.take_notice();
     story.close()?;
-    let format = storypnt::store::FORMAT;
+    let format = storypnt::tools::FORMAT;
     let text = match notice {
         Some(notice) => notice,
         None => format!("already story format {format}: nothing to upgrade"),

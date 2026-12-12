@@ -490,6 +490,12 @@ impl Agent {
         if powers.person {
             story.decide_as_author();
         }
+        // An agent that may not read the story is told nothing of it by
+        // what its changes come to: a value it sets to what is there is
+        // kept, as any other. (SAFE-013)
+        if !powers.content {
+            story.make_blind();
+        }
         let file_title = path.file_stem().map_or_else(
             || path.display().to_string(),
             |stem| stem.to_string_lossy().into_owned(),

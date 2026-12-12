@@ -260,7 +260,8 @@ fn kind_named<'w>(world: &'w World, text: &str) -> Result<&'w Kind, String> {
         .kinds()
         .iter()
         .find(|kind| {
-            kind.key.eq_ignore_ascii_case(text)
+            kind.id.as_str() == text
+                || kind.key.eq_ignore_ascii_case(text)
                 || kind.label.eq_ignore_ascii_case(text)
                 || kind.plural.eq_ignore_ascii_case(text)
         })
@@ -273,7 +274,9 @@ fn field_named<'w>(world: &'w World, kind: &Kind, text: &str) -> Result<&'w Fiel
     world
         .fields(&kind.id)
         .iter()
-        .find(|field| field.key.eq_ignore_ascii_case(text) || field.label.eq_ignore_ascii_case(text))
+        .find(|field| {
+            field.id.as_str() == text || field.key.eq_ignore_ascii_case(text) || field.label.eq_ignore_ascii_case(text)
+        })
         .ok_or_else(|| format!("a {} has no field called {text}", kind.label))
 }
 
@@ -643,9 +646,10 @@ impl Story {
     ) -> Result<Proposed, String> {
         let cached = self.cache.clone();
         let message = self.with_message(String::new());
+        let blind = self.blind;
         let (kept, read) = self.store.transaction(|store| {
             let (world, read) = super::world_under_lock(store, cached)?;
-            let (edits, label) = store.trial(|store| run_asked(&mut Recorder::new(store), world, asked))?;
+            let (edits, label) = store.trial(|store| run_asked(&mut Recorder::blind(store, blind), world, asked))?;
             let label = match about {
                 Some(about) => format!("{about}: {label}{message}"),
                 None => format!("{label}{message}"),

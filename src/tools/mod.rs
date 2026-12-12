@@ -38,7 +38,7 @@ use crate::store::{ObjectRow, Store};
 use crate::world::{Object, World};
 
 pub use crate::history::{Branch, Receipt, Touched};
-pub use crate::store::{DraftRow, ModelUse, NewRun, RunBegan, RunRow, StepEnd, StepRow, VersionRow};
+pub use crate::store::{DraftRow, FORMAT, ModelUse, NewRun, RunBegan, RunRow, StepEnd, StepRow, VersionRow};
 pub use check::Checked;
 pub use compare::{DraftsCompared, SceneCompared};
 pub use define::DefinitionTarget;
@@ -66,6 +66,10 @@ pub struct Story {
     /// Who decides what is done here, where that is not `who`: the author,
     /// working through the command line under its own name. (SAFE-002)
     decider: Option<String>,
+    /// Changes are made for one who may not read the story: a value set to
+    /// what it holds is kept like any other, so that nothing made tells
+    /// them what it held. (SAFE-013)
+    blind: bool,
 }
 
 /// Who made a change, when the author made it. Never a person's or a
@@ -127,6 +131,7 @@ impl Story {
             branched: None,
             message: None,
             decider: None,
+            blind: false,
         }
     }
 
@@ -161,6 +166,11 @@ impl Story {
     /// many undone changes are kept on the branch it left. Said once.
     pub fn take_branch_notice(&mut self) -> Option<usize> {
         self.branched.take()
+    }
+
+    /// Make every change from here on for one who may not read the story.
+    pub fn make_blind(&mut self) {
+        self.blind = true;
     }
 
     /// Say why the next change is made; `None` says nothing.
@@ -263,9 +273,10 @@ impl Story {
         // Whoever acts here decides: for a proposal applied, the one who
         // applied it, whoever asked for it. (SAFE-002)
         let decided = self.decider.clone().unwrap_or_else(|| self.who.clone());
+        let blind = self.blind;
         let (value, committed, read) = self.store.transaction(|store| {
             let (world, read) = world_under_lock(store, cached)?;
-            let mut recorder = Recorder::new(store);
+            let mut recorder = Recorder::blind(store, blind);
             let (mut value, label) = work(&mut recorder, world)?;
             let label = match &message {
                 Some(message) => format!("{label} — {message}"),

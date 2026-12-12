@@ -7,6 +7,11 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Without the content power, a proposal setting a value to what the
+  story already holds is taken as any other is, rather than refused as
+  changing nothing, and a kind or field is named by id or built-in key.
+- A change made before story format 6 is the author's when the story is
+  upgraded: who decided it was not kept, so no agent takes it back.
 - Nothing made from a scene that goes only to your own model reaches an
   agent: not its last words or events in the next scene's brief, its
   findings in `check`, what a model read in it in `list_proposals`, a

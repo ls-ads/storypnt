@@ -356,7 +356,7 @@ changes there.
 | `label` | TEXT | The change in a few words, as the screen reports it. |
 | `state` | TEXT | `applied` if it lies on the way from the start to the head, `undone` if not. |
 | `visited` | INTEGER | Rises each time it becomes the current change, so redo can follow the branch walked last. |
-| `decided` | TEXT | Who decided it: `author` for an agent's proposal the author applied, and for whatever the author does from the command line; otherwise the same as `who`. An agent may never take back a change the author made or decided. Before format 6, the same as `who`. |
+| `decided` | TEXT | Who decided it: `author` for an agent's proposal the author applied, and for whatever the author does from the command line; otherwise the same as `who`. An agent may never take back a change the author made or decided. A change made before format 6 is taken to be `author`'s, as who decided it was not kept. |
 
 `move`: one move through the history, an undo, a redo, a revert or a
 step to another branch. Moving changes no row of `change`, so this is

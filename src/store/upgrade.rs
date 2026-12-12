@@ -250,8 +250,10 @@ impl Store {
 
     /// Format 5 to 6: a change keeps who decided it apart from who asked
     /// for it (an agent's proposal applied by the author is the author's
-    /// decision), and every move through the history is recorded. Each
-    /// change before this was decided by whoever it is recorded under.
+    /// decision), and every move through the history is recorded. Who
+    /// decided a change before this is not known: an agent's proposal the
+    /// author applied was kept under the agent's name. So each is taken to
+    /// be the author's, `tools::AUTHOR`, and no agent may take it back.
     fn up_from_format_5(&self) -> Result<(), String> {
         let has: i64 = self
             .conn
@@ -268,7 +270,7 @@ impl Store {
         }
         self.conn
             .execute_batch(
-                "UPDATE change SET decided = who WHERE decided = '';
+                "UPDATE change SET decided = 'author' WHERE decided = '';
                  CREATE TABLE IF NOT EXISTS move (
                      seq       INTEGER PRIMARY KEY,
                      at        INTEGER NOT NULL,

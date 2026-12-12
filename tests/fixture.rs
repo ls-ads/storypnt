@@ -490,8 +490,10 @@ fn a_publishing_kind_the_author_took_away_does_not_hide_the_sheet() {
     );
 }
 
-/// A format 5 story gains who decided each change, taken to be whoever
-/// made it, and a record of moves through its history. (CLI-011, SAFE-002)
+/// A format 5 story gains who decided each change, and a record of moves
+/// through its history. Who decided a change before then is not known, so
+/// it is the author: no agent takes back what the author may have
+/// decided. (CLI-011, SAFE-002)
 #[test]
 fn a_format_5_story_is_upgraded_to_record_who_decided_and_each_move() {
     let folder = Folder::new();
@@ -510,6 +512,7 @@ fn a_format_5_story_is_upgraded_to_record_who_decided_and_each_move() {
              ALTER TABLE proposal DROP COLUMN actor;
              ALTER TABLE proposal DROP COLUMN model;
              ALTER TABLE proposal DROP COLUMN profile;
+             ALTER TABLE proposal DROP COLUMN scene;
              ALTER TABLE run_step DROP COLUMN batch;
              PRAGMA user_version = 5;",
         )
@@ -526,7 +529,7 @@ fn a_format_5_story_is_upgraded_to_record_who_decided_and_each_move() {
     let change = story.history_change(head).unwrap().unwrap();
     assert_eq!(
         (change.who.as_str(), change.decided.as_str()),
-        ("mcp:claude-code", "mcp:claude-code")
+        ("mcp:claude-code", "author")
     );
     assert!(story.moves().unwrap().is_empty());
     story.undo().unwrap();
