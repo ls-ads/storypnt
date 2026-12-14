@@ -258,6 +258,7 @@ fn export_story(path: &Path, format: Option<&str>, out: Option<&Path>, piece: Op
             "new_draft": exported.new_draft,
             "scenes": exported.scenes,
             "unwritten": exported.unwritten,
+            "kept": exported.kept,
         }),
     })
 }

@@ -1357,7 +1357,9 @@ impl Agent {
     /// Write the book, or one chapter or part of it, beside the story, as
     /// `storypnt export` does with no --out: an agent does not choose
     /// where on the machine it goes. Needs the direct power, as a change
-    /// made at once does. (CLI-013)
+    /// made at once does. (CLI-013) A scene that goes only to the
+    /// author's model is left out of an agent's export, and counted: it
+    /// is the author's to send. (13.12)
     pub fn export(
         &mut self,
         format: crate::export::Format,
@@ -1369,7 +1371,15 @@ impl Agent {
             || self.path.display().to_string(),
             |stem| stem.to_string_lossy().into_owned(),
         );
-        let exported = self.story.export_piece(format, &title, Some(&self.path), piece)?;
+        let kept: Vec<usize> = match self.powers.person {
+            true => Vec::new(),
+            false => (0..self.story.scene_lines()?.len())
+                .filter(|at| self.routed.at(*at).is_some())
+                .collect(),
+        };
+        let exported = self
+            .story
+            .export_leaving_out(format, &title, Some(&self.path), piece, &kept)?;
         let place = crate::tools::export_place(&self.path, None, &exported);
         if let Err(error) = crate::tools::write_export(&place, &exported) {
             // The book was never written, so it is no draft.

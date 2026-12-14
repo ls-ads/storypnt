@@ -205,8 +205,20 @@ fn export(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
         "new_draft": exported.new_draft,
         "scenes": exported.scenes,
         "unwritten": exported.unwritten,
+        "kept": exported.kept,
     });
-    Ok(Answer::plain(&format!("Written to {}.", place.display()), fields))
+    let text = match exported.kept {
+        0 => format!("Written to {}.", place.display()),
+        1 => format!(
+            "Written to {}. 1 scene that goes only to the author's model is left out.",
+            place.display()
+        ),
+        many => format!(
+            "Written to {}. {many} scenes that go only to the author's model are left out.",
+            place.display()
+        ),
+    };
+    Ok(Answer::plain(&text, fields))
 }
 
 /// A chapter or part by id: never by name, so a refusal names nothing of

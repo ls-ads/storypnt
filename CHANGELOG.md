@@ -519,6 +519,10 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- An agent's `export` leaves out every scene that goes only to the
+  author's model, and says how many it left out; the author's own export
+  is whole.
+
 - An agent holds the direct and spend powers with no flag and no
   allowance, on any story that has not turned them off: its changes are
   made at once, listed in Review and taken back with `u`, and it may send
@@ -535,9 +539,9 @@ This project follows [Semantic Versioning](https://semver.org/).
   `storypnt install mcp-claude-code` with no story registers
   `storypnt mcp` for the person, and each session's server serves the
   story at or above the folder it starts in. Its flags are the most any
-  story gets: on each one the agent holds only what was allowed for it,
-  and a story allowed nothing gets the answers of an agent with no
-  power. With no story there, every tool says what to run. A launch line
+  story gets: on each one the agent holds only what that story allows,
+  and a story with nothing set has the powers on by default. With no
+  story there, every tool says what to run. A launch line
   that names a story still pins the server to it.
 
 - storypnt is released as one alpha, `v0.1.0-alpha`, rebuilt from `main`
