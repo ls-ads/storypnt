@@ -23,7 +23,7 @@ fn main() -> ExitCode {
             Ok(())
         }
         Command::Open(path) => open_story(&path),
-        Command::Mcp { story, powers } => storypnt::mcp::run(&story, powers),
+        Command::Mcp { story, powers } => storypnt::mcp::run(story.as_deref(), powers),
         Command::Lsp(story) => storypnt::lsp::run(&story),
         Command::Tool(call) => return run_tool(&call),
         // A command that says what it did: in words, or with --json as one
@@ -125,9 +125,10 @@ fn standard_command(standard: cli::Standard, json: bool) -> Result<(), String> {
             target,
             story,
             allow,
+            scope,
             run,
         } => {
-            let snippet = storypnt::install::snippet(&target, &story, &allow)?;
+            let snippet = storypnt::install::snippet(&target, story.as_deref(), &allow, scope.as_deref())?;
             match run {
                 true => {
                     let folder = std::env::current_dir().map_err(|error| format!("cannot tell the folder: {error}"))?;

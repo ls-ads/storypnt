@@ -519,6 +519,15 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- storypnt is added to an agent once for every story:
+  `storypnt install mcp-claude-code` with no story registers
+  `storypnt mcp` for the person, and each session's server serves the
+  story at or above the folder it starts in. Its flags are the most any
+  story gets: on each one the agent holds only what was allowed for it,
+  and a story allowed nothing gets the answers of an agent with no
+  power. With no story there, every tool says what to run. A launch line
+  that names a story still pins the server to it.
+
 - storypnt is released as one alpha, `v0.1.0-alpha`, rebuilt from `main`
   each time the tests pass on it and replaced, with the same file names
   each time. `storypnt --version` names the commit and the day of a

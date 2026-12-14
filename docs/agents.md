@@ -10,15 +10,30 @@ For the models storypnt calls itself, see [Models](models.md).
 
 ## Add storypnt to an agent
 
-`storypnt mcp STORY` serves one story to an agent over the Model Context
+`storypnt mcp` serves a story to an agent over the Model Context
 Protocol, on standard input and output. The agent starts it, so you add it
-to the agent once, rather than run it yourself.
-
-In Claude Code:
+to the agent once, for every book, rather than run it yourself. In Claude
+Code:
 
 ```sh
-claude mcp add storypnt -- storypnt mcp /path/to/book.storypnt
+storypnt install mcp-claude-code --run
 ```
+
+That runs `claude mcp add --scope user storypnt -- storypnt mcp`, and
+`storypnt install mcp-opencode --run` adds the same to opencode's own
+configuration. Without `--run`, install prints what it would do.
+
+Each session's server serves the story in the folder the session starts
+in, or in the nearest folder above it that holds one: start the agent in a
+book's folder, or any folder inside it. The folder is the one the system
+says the server was started in, and nothing an agent says moves it.
+
+- A copy an upgrade kept beside a story (`book.format-8.storypnt`) is not
+  counted as a story.
+- With no story there, or several in that folder, the server starts and
+  every tool says, in one sentence, what to run.
+- No tool takes a story to work on: one session's agent works on its own
+  book alone.
 
 Most other agents take a server as a JSON entry: the command to run, and
 its arguments. Many keep their servers under `mcpServers`; your agent's own
@@ -29,21 +44,24 @@ documentation says where its list is.
   "mcpServers": {
     "storypnt": {
       "command": "storypnt",
-      "args": ["mcp", "/path/to/book.storypnt"]
+      "args": ["mcp"]
     }
   }
 }
 ```
 
-- The story must exist already: make it with `storypnt new` first.
+To pin a server to one story instead, name it on the launch line,
+`storypnt mcp /path/to/book.storypnt`, or have install print that form,
+for one project, with `storypnt install mcp-claude-code STORY` or
+`--scope project`.
+
+- A story named must exist already: make it with `storypnt new` first.
   Otherwise the server stops, saying `there is no story at` and the path.
 - Give the story's whole path, and its whole name: `mcp` adds no
   `.storypnt` ending. If the agent cannot find `storypnt`, give the whole
   path to it as `command` too.
 - In JSON, each backslash in a Windows path is written twice, as
   `C:\\Users\\you\\book.storypnt`.
-- One entry serves one story. For another book, add another entry under
-  another name.
 
 ## What you let it do
 
@@ -61,14 +79,20 @@ command line, and you allow it for the story on this machine too:
 | `--allow-spend` with `--budget` DOLLARS, `--budget-tokens` N or both | Send a task (`draft_scene`, `check_scene` and the rest) to one of your models when its estimate is within what is left of the budgets; the run stops at what is left whatever the estimate. A budget is for the whole connection: what one run spends is gone for the next, a run that fails still spends what it sent, and a refusal says how much was spent. It is kept by the `storypnt mcp` process and by nothing else: each time your client starts the server, the budget is whole again, so a client that starts it often can spend it more than once a day. Grant what one session may spend. A run with a step on a model that has no price needs `--budget-tokens`, which holds every step; its priced steps are held to `--budget` too, and a priced model needs `--budget`. |
 
 ```sh
+storypnt install mcp-claude-code --allow content --run
 storypnt config set /path/to/book.storypnt --allow content
-claude mcp add storypnt -- storypnt mcp /path/to/book.storypnt --allow-content
 ```
+
+Registered once for every story, the flags are the most any story gets:
+on each book the agent holds what you allowed for that book and the flags
+give, and no more. A book you allowed nothing for gets the answers of an
+agent with no power, so registering grants nothing anywhere. A server
+pinned to one story is stricter: a power on its command line that is not
+allowed for the story stops it, and its message names both.
 
 `storypnt config set` asks you to type the story's name before it allows
 anything; `storypnt config show STORY` shows what is allowed, and
-`--allow none` takes it all away. A power on the command line that is not
-allowed stops the server, and its message names both. Every tool and
+`--allow none` takes it all away. Every tool and
 prompt is listed whatever is granted; a tool called without the power
 it needs is refused, naming the flag. Give an agent this server, not a shell: the
 commands are yours, and hold nothing back.

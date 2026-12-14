@@ -638,6 +638,27 @@ fn granted(trust: &Trust, key: &StoryKey, powers: Powers, path: &Path) -> Result
 /// to say its id grants no power, as none can have been allowed for it.
 /// The check is made all the same, so flags the author never allowed are
 /// refused whether or not the story is upgraded yet. (AGENT-017)
+/// The powers an agent holds on the story at `path` when the server was
+/// not started for it (AGENT-026): what the launch flags in `ceiling`
+/// give and the person allowed for this story at a terminal, and no more.
+/// A story allowed nothing, or an allowance that cannot be read, gives
+/// none: the agent gets the no-power answers, never a refusal to start.
+pub fn within_allowance(path: &Path, trust: &Trust, ceiling: Powers) -> Result<Powers, String> {
+    let story = Story::open(path)?;
+    let key = StoryKey::of(&story, path)?;
+    story.close()?;
+    let allowed = trust.allowed_or_why(&key).unwrap_or_default();
+    let spend = allowed.contains(&Power::Spend);
+    Ok(Powers {
+        content: ceiling.content && allowed.contains(&Power::Content),
+        direct: ceiling.direct && allowed.contains(&Power::Direct),
+        spend: ceiling.spend.filter(|_| spend),
+        spend_tokens: ceiling.spend_tokens.filter(|_| spend),
+        person: false,
+        scripted: false,
+    })
+}
+
 pub fn granted_unopened(path: &Path, trust: &Trust, powers: Powers) -> Result<(), String> {
     if !Power::ALL.iter().any(|power| powers.has(*power)) {
         return Ok(());

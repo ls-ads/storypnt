@@ -1,6 +1,12 @@
-//! `storypnt install TARGET STORY`: how to register `storypnt mcp` for one
-//! story with an agent harness, as every datapnt tool does it. (CLI-016;
-//! convention 4)
+//! `storypnt install TARGET [STORY]`: how to register `storypnt mcp` with
+//! an agent harness, as every datapnt tool does it. (CLI-016; convention 4)
+//!
+//! With no story, the server is registered once for the person (A19): its
+//! launch line names no story, and each session's server works on the
+//! story at or above the folder it starts in, with what the person allowed
+//! for that story. With a story, or `--scope project`, it is the
+//! per-project form, a story on the launch line pinning the server.
+//! (AGENT-026)
 //!
 //! A launch that asks for powers needs two things, and both are printed:
 //! the flags, and the allowance on this machine, which only the person
@@ -8,7 +14,7 @@
 //! printed beside them. Only `--run` registers anything, and even
 //! then the allowance stays the person's to give.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Value as Json, json};
 
@@ -17,8 +23,12 @@ pub const TARGETS: &[&str] = &["mcp-claude-code", "mcp-opencode"];
 /// The powers a launch can ask for, by name, in the order they are given.
 pub const POWERS: &[&str] = &["content", "direct", "spend"];
 
-/// The server's name in the harness: one per story, from its file's name.
-fn server_name(story: &Path) -> String {
+/// The server's name in the harness: `storypnt` for the one registered for
+/// every story, and one per story, from its file's name, for a pinned one.
+fn server_name(story: Option<&Path>) -> String {
+    let Some(story) = story else {
+        return "storypnt".to_string();
+    };
     let stem = story.file_stem().map(|stem| stem.to_string_lossy()).unwrap_or_default();
     let safe: String = stem
         .chars()
@@ -33,32 +43,81 @@ fn server_name(story: &Path) -> String {
     format!("storypnt-{safe}")
 }
 
-/// `storypnt mcp STORY` with the flags for `powers`.
-fn launch(story: &str, powers: &[String]) -> Vec<String> {
-    let mut words = vec!["storypnt".to_string(), "mcp".into(), story.into()];
+/// `storypnt mcp [STORY]` with the flags for `powers`.
+fn launch(story: Option<&Path>, powers: &[String]) -> Vec<String> {
+    let mut words = vec!["storypnt".to_string(), "mcp".into()];
+    words.extend(story.map(|story| story.display().to_string()));
     words.extend(powers.iter().map(|name| format!("--allow-{name}")));
     words
 }
 
-fn registration(target: &str, story: &Path, powers: &[String]) -> Json {
+/// Where opencode keeps the person's own configuration, for a server
+/// registered for every project.
+fn opencode_own_config() -> Option<PathBuf> {
+    let base = crate::host::person_var("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| {
+            crate::host::person_var("HOME")
+                .or_else(|| crate::host::person_var("USERPROFILE"))
+                .map(|home| PathBuf::from(home).join(".config"))
+        })?;
+    Some(base.join("opencode").join("opencode.json"))
+}
+
+/// How a server is registered: for the person, once, or for one project.
+#[derive(Clone, Copy, PartialEq)]
+enum Scope {
+    Person,
+    Project,
+}
+
+fn registration(target: &str, story: Option<&Path>, powers: &[String], scope: Scope) -> Json {
     let name = server_name(story);
-    let story = story.display().to_string();
     match target {
         "mcp-claude-code" => {
-            let mut command = vec!["claude".to_string(), "mcp".into(), "add".into(), name, "--".into()];
-            command.extend(launch(&story, powers));
-            json!({ "how": "run this in the project folder", "command": command })
+            let mut command = vec!["claude".to_string(), "mcp".into(), "add".into()];
+            // A pinned launch keeps the form it always had.
+            match (scope, story) {
+                (Scope::Person, _) => command.extend(["--scope".to_string(), "user".into()]),
+                (Scope::Project, None) => command.extend(["--scope".to_string(), "project".into()]),
+                (Scope::Project, Some(_)) => {}
+            }
+            command.extend([name, "--".into()]);
+            command.extend(launch(story, powers));
+            let how = match scope {
+                Scope::Person => {
+                    "run this once, from anywhere: each session's server serves the story in the folder it starts in"
+                }
+                Scope::Project => "run this in the project folder",
+            };
+            json!({ "how": how, "command": command })
         }
-        _ => json!({
-            "how": "merge into opencode.json in the project folder",
-            "config": { "mcp": { name: { "type": "local", "command": launch(&story, powers), "enabled": true } } },
-        }),
+        _ => {
+            let config =
+                json!({ "mcp": { name: { "type": "local", "command": launch(story, powers), "enabled": true } } });
+            match (scope, opencode_own_config()) {
+                (Scope::Person, Some(file)) => json!({
+                    "how": format!("merge into {}, opencode's own configuration, once", file.display()),
+                    "file": file.display().to_string(),
+                    "config": config,
+                }),
+                (Scope::Person, None) => json!({
+                    "how": "merge into opencode's own configuration, once",
+                    "config": config,
+                }),
+                (Scope::Project, _) => {
+                    json!({ "how": "merge into opencode.json in the project folder", "config": config })
+                }
+            }
+        }
     }
 }
 
 /// What to run or add for `target`: the registration with the powers
 /// asked for, the allowance those need, and the registration without any.
-pub fn snippet(target: &str, story: &Path, powers: &[String]) -> Result<Json, String> {
+/// With no `story`, one registration for every story, unless `scope` is
+/// `project`.
+pub fn snippet(target: &str, story: Option<&Path>, powers: &[String], scope: Option<&str>) -> Result<Json, String> {
     if !TARGETS.contains(&target) {
         return Err(format!(
             "there is no install target `{target}`; the targets are {}",
@@ -68,24 +127,52 @@ pub fn snippet(target: &str, story: &Path, powers: &[String]) -> Result<Json, St
     if let Some(unknown) = powers.iter().find(|name| !POWERS.contains(&name.as_str())) {
         return Err(format!("there is no power `{unknown}`: say {}", POWERS.join(", ")));
     }
-    // The harness may start the server from another folder: the story is
+    let scope = match (scope, story) {
+        (None, None) | (Some("user"), None) => Scope::Person,
+        (None, Some(_)) | (Some("project"), _) => Scope::Project,
+        (Some("user"), Some(_)) => {
+            return Err(
+                "a story on the launch line pins the server to that story, which is the per-project form: leave out --scope user, or the story"
+                    .to_string(),
+            );
+        }
+        (Some(other), _) => return Err(format!("there is no scope `{other}`: say user or project")),
+    };
+    // The harness may start the server from another folder: a story is
     // named by its whole path.
-    let story = std::path::absolute(story).map_err(|error| format!("cannot tell where the story is: {error}"))?;
+    let story = match story {
+        Some(story) => {
+            Some(std::path::absolute(story).map_err(|error| format!("cannot tell where the story is: {error}"))?)
+        }
+        None => None,
+    };
+    let story = story.as_deref();
     let mut out = json!({
         "target": target,
-        "story": story.display().to_string(),
-        "register": registration(target, &story, powers),
+        "story": story.map(|story| story.display().to_string()),
+        "scope": if scope == Scope::Person { "user" } else { "project" },
+        "register": registration(target, story, powers, scope),
     });
     if powers.is_empty() {
         out["with_powers"] = json!(
             "install again with --allow content,direct,spend (or fewer) for the flags and the allowance they need"
         );
     } else {
+        let (how, named) = match story {
+            Some(story) => (
+                "once, at a terminal: it asks you to type the story's name, and --allow is the whole list",
+                story.display().to_string(),
+            ),
+            None => (
+                "for each story an agent may work on, at a terminal: the flags are only the most any story gets, and a story you allow nothing for gets nothing",
+                "STORY".to_string(),
+            ),
+        };
         out["allowance"] = json!({
-            "how": "once, at a terminal: it asks you to type the story's name, and --allow is the whole list",
-            "command": ["storypnt", "config", "set", story.display().to_string(), "--allow", powers.join(",")],
+            "how": how,
+            "command": ["storypnt", "config", "set", named, "--allow", powers.join(",")],
         });
-        out["without_powers"] = registration(target, &story, &[]);
+        out["without_powers"] = registration(target, story, &[], scope);
     }
     Ok(out)
 }
@@ -151,7 +238,13 @@ pub fn run(snippet: &Json, folder: &Path) -> Result<Json, String> {
             return Err(format!("{} exited with {status}", words[0]));
         }
     } else {
-        let file = folder.join("opencode.json");
+        let file = match register["file"].as_str() {
+            Some(file) => PathBuf::from(file),
+            None => folder.join("opencode.json"),
+        };
+        if let Some(parent) = file.parent() {
+            std::fs::create_dir_all(parent).map_err(|error| format!("cannot make {}: {error}", parent.display()))?;
+        }
         let mut config: Json = match std::fs::read_to_string(&file) {
             Ok(text) => {
                 serde_json::from_str(&text).map_err(|error| format!("{} is not JSON: {error}", file.display()))?
@@ -172,7 +265,11 @@ pub fn run(snippet: &Json, folder: &Path) -> Result<Json, String> {
         let text = serde_json::to_string_pretty(&config).map_err(|error| error.to_string())?;
         std::fs::write(&file, text + "\n").map_err(|error| format!("cannot write {}: {error}", file.display()))?;
     }
-    let mut done = json!({ "registered": snippet["story"], "target": snippet["target"] });
+    let registered = match snippet["story"].as_str() {
+        Some(story) => json!(story),
+        None => json!("storypnt, for every story"),
+    };
+    let mut done = json!({ "registered": registered, "target": snippet["target"] });
     if let Some(allowance) = snippet.get("allowance") {
         done["allowance"] = allowance.clone();
     }

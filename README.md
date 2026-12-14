@@ -44,10 +44,10 @@ A model on your own machine or network is set up like any other, with `--api com
 ## For agents
 
 ```sh
-storypnt install mcp-claude-code mybook.storypnt --allow content --run
+storypnt install mcp-claude-code --allow content --run
 ```
 
-`mcp-opencode` is the other host. Without powers an agent sees ids and counts, and what it asks for waits in Review. The powers, each granted at launch and allowed for the story on this machine:
+Run it once: each session's server serves the story in the folder the session starts in. `mcp-opencode` is the other host. Without powers an agent sees ids and counts, and what it asks for waits in Review. The flags are the most any story gets; on each story an agent holds only what you allowed for it with `storypnt config set STORY --allow`:
 
 - `content`: read the story's text and save prose as the agent's own versions.
 - `direct`: make changes at once, still listed in Review and undone with `u`.

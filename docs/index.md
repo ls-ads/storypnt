@@ -52,7 +52,7 @@ and sends nothing until you say yes. See [Models](models.md).
 
 ## AI agents over MCP
 
-`storypnt mcp mybook.storypnt` serves a story, over the Model Context
+`storypnt mcp` serves a story, over the Model Context
 Protocol, to an AI agent you already use. The agent reads the story,
 writes scenes from it as versions of their own, and proposes changes,
 which wait for you in Review. See [Agents](agents.md).

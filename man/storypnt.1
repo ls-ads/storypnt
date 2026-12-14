@@ -154,13 +154,21 @@ Set one of them; an empty
 clears it.
 Only typed at a terminal: from a script it is refused.
 .TP
-.BI "storypnt install" " target story " \fR[\fB\-\-allow\fR \fIpowers\fR] [\fB\-\-run\fR]
+.BI "storypnt install" " target " \fR[\fIstory\fR] [\fB\-\-allow\fR \fIpowers\fR] [\fB\-\-scope\fR \fIuser|project\fR] [\fB\-\-run\fR]
 Print how to register
 .B storypnt mcp
-for the story with
+with
 .B mcp\-claude\-code
 or
-.BR mcp\-opencode .
+.BR mcp\-opencode :
+with no
+.IR story ,
+once for every story, the server serving the story in the folder each
+session starts in; with a
+.IR story ,
+or
+.BR "\-\-scope project" ,
+for one project.
 .B \-\-allow
 .I content,direct,spend
 adds the flags and the
@@ -417,9 +425,14 @@ diagnostics, and actions to plan a redraft in a running view, check
 again, or record a selection as a fact.
 Nothing is sent to a model from the editor, and no file is written.
 .TP
-.BI "storypnt mcp" " story"
-Serve the story to an AI agent over the Model Context Protocol, on
-standard input and output.
+.BI "storypnt mcp" " \fR[\fIstory\fR]"
+Serve a story to an AI agent over the Model Context Protocol, on
+standard input and output: the
+.I story
+named, or else the one in the nearest folder at or above the folder the
+server starts in, with no more power than was allowed for that story and
+the flags give.
+With no story there, every tool says what to run.
 An agent proposes changes, which wait in Review for you to apply.
 It holds no power unless it is granted when the server starts and allowed
 for the story on this machine with

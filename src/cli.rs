@@ -24,9 +24,10 @@ Usage:
   storypnt settings show STORY
   storypnt settings set STORY KEY VALUE
                           the story's own settings: title, genre, tense...
-  storypnt install TARGET STORY [--allow POWERS] [--run]
-                          how to register storypnt mcp with mcp-claude-code
-                          or mcp-opencode; --run registers it
+  storypnt install TARGET [STORY] [--allow POWERS] [--scope user|project]
+        [--run]           how to register storypnt mcp with mcp-claude-code
+                          or mcp-opencode: once for every story, or with a
+                          STORY for that one; --run registers it
   storypnt export STORY [-f|--format FORMAT] [-o|--out PLACE]
         [--chapter NAME | --part NAME]
                           write the book as markdown, chapters, text, html,
@@ -52,9 +53,11 @@ Usage:
         [--budget-tokens N] [--no-extract] [--no-check] [--batch] [--new]
                           what run would send, to which model, and at what
                           cost, without starting it
-  storypnt mcp STORY [--allow-content] [--allow-direct]
+  storypnt mcp [STORY] [--allow-content] [--allow-direct]
         [--allow-spend [--budget DOLLARS] [--budget-tokens N]]
-                          serve the story to an agent over MCP, on stdio
+                          serve a story to an agent over MCP, on stdio: the
+                          one named, or the one at or above the folder it
+                          starts in, with what you allowed for that story
   storypnt lsp STORY      a language server for the working copy's files,
                           on stdio, for any editor that speaks LSP
   storypnt tools          the commands below, which are an agent's tools too
@@ -214,7 +217,7 @@ pub enum Command {
     Open(PathBuf),
     /// `mcp STORY`: serve the story to an agent on standard input and
     /// output. (AGENT-001)
-    Mcp { story: PathBuf, powers: Powers },
+    Mcp { story: Option<PathBuf>, powers: Powers },
     /// `lsp STORY`: the language server, on stdio. (EDIT-006)
     Lsp(PathBuf),
     /// One of the agent's tools, as a command: `outline`, `read`, `check`,
@@ -310,11 +313,12 @@ pub enum Standard {
         story: PathBuf,
         set: Option<(String, String)>,
     },
-    /// `install TARGET STORY [--allow POWERS] [--run]`.
+    /// `install TARGET [STORY] [--allow POWERS] [--scope SCOPE] [--run]`.
     Install {
         target: String,
-        story: PathBuf,
+        story: Option<PathBuf>,
         allow: Vec<String>,
+        scope: Option<String>,
         run: bool,
     },
 }
@@ -358,11 +362,16 @@ fn parse_install(args: &[OsString]) -> Option<Standard> {
     let mut words = Vec::new();
     let mut allow = Vec::new();
     let mut run = false;
+    let mut scope = None;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         let arg = arg.to_str()?;
         match arg {
             "--run" => run = true,
+            "--scope" if scope.is_none() => scope = Some(rest.next()?.to_str()?.to_string()),
+            flag if flag.starts_with("--scope=") && scope.is_none() => {
+                scope = Some(flag["--scope=".len()..].to_string())
+            }
             "--allow" => allow = rest.next()?.to_str()?.split(',').map(str::to_string).collect(),
             flag if flag.starts_with("--allow=") => {
                 allow = flag["--allow=".len()..].split(',').map(str::to_string).collect()
@@ -372,15 +381,18 @@ fn parse_install(args: &[OsString]) -> Option<Standard> {
         }
     }
     allow.retain(|power| !power.is_empty() && power != "none");
-    match words.as_slice() {
-        [target, story] => Some(Standard::Install {
-            target: target.clone(),
-            story: PathBuf::from(story),
-            allow,
-            run,
-        }),
-        _ => None,
-    }
+    let (target, story) = match words.as_slice() {
+        [target] => (target.clone(), None),
+        [target, story] => (target.clone(), Some(PathBuf::from(story))),
+        _ => return None,
+    };
+    Some(Standard::Install {
+        target,
+        story,
+        allow,
+        scope,
+        run,
+    })
 }
 
 /// Read the arguments that follow the program's name. They are taken as the
@@ -699,7 +711,7 @@ fn parse_run(args: &[OsString]) -> Option<Run> {
 /// What follows `mcp`: the story, and the powers granted to the agent.
 /// Spending needs a budget, in dollars, in tokens or both, and a budget
 /// means nothing without it.
-fn parse_mcp(args: &[OsString]) -> Option<(PathBuf, Powers)> {
+fn parse_mcp(args: &[OsString]) -> Option<(Option<PathBuf>, Powers)> {
     let mut story = None;
     let mut powers = Powers::default();
     let mut spend = false;
@@ -731,7 +743,9 @@ fn parse_mcp(args: &[OsString]) -> Option<(PathBuf, Powers)> {
     }
     powers.spend = budget;
     powers.spend_tokens = tokens;
-    Some((story?, powers))
+    // No story named: the server serves the one at or above the folder it
+    // starts in. (AGENT-026)
+    Some((story, powers))
 }
 
 /// One path, and `--out` with another, in either order.
@@ -1052,7 +1066,7 @@ mod tests {
 
     fn mcp(story: &str, powers: Powers) -> Command {
         Command::Mcp {
-            story: PathBuf::from(story),
+            story: Some(PathBuf::from(story)),
             powers,
         }
     }
@@ -1066,7 +1080,14 @@ mod tests {
         // No ending is added: it serves a story, it does not make one.
         assert_eq!(parsed(&["mcp", "mybook"]), mcp("mybook", Powers::default()));
         assert_eq!(parsed(&["./mcp"]), Command::Open(PathBuf::from("./mcp")));
-        assert_eq!(parsed(&["mcp"]), Command::Usage);
+        // With none, it serves the story where it starts. (AGENT-026)
+        assert_eq!(
+            parsed(&["mcp"]),
+            Command::Mcp {
+                story: None,
+                powers: Powers::default()
+            }
+        );
         assert_eq!(parsed(&["mcp", "--stdio"]), Command::Usage);
     }
 

@@ -14,6 +14,7 @@
 //! is written to standard output but replies: anything else would break
 //! the protocol, so a note for a person goes to standard error.
 
+mod found;
 mod prompts;
 
 use std::io::{self, BufRead, Write};
@@ -51,16 +52,47 @@ const UNSUPPORTED_VERSION: i64 = -32022;
 /// Serve the story at `path`, to an agent holding `powers`, until standard
 /// input ends. Each power must be allowed for the story on this machine
 /// as well, or nothing is served. (AGENT-017)
-pub fn run(path: &Path, powers: Powers) -> Result<(), String> {
+pub fn run(path: Option<&Path>, powers: Powers) -> Result<(), String> {
+    let server = match path {
+        Some(path) => pinned(path, powers)?,
+        None => unpinned(powers)?,
+    };
+    serve(server)
+}
+
+/// A server started for `path`: the launch flags must all be allowed for
+/// it, or it does not start. (AGENT-017)
+fn pinned(path: &Path, powers: Powers) -> Result<Server, String> {
     // A story in an older format is not upgraded here: the server starts,
     // and every tool says what the person runs. (Convention A17)
-    let mut server = match crate::policy::waits_for_upgrade(path)? {
+    Ok(match crate::policy::waits_for_upgrade(path)? {
         Some(sentence) => {
             crate::policy::granted_unopened(path, &Trust::here(), powers)?;
             Server::waiting(powers, sentence)
         }
         None => Server::new(Agent::open_granted(path, Trust::here(), powers)?),
+    })
+}
+
+/// A server registered once for every story (AGENT-026; convention A19):
+/// it serves the story at or above the folder the operating system says
+/// it was started in, with that story's allowance under the flags in
+/// `ceiling`. With nothing to serve it still starts, and every tool says
+/// what the person would run. (Convention A17)
+fn unpinned(ceiling: Powers) -> Result<Server, String> {
+    let path = match found::story_here() {
+        found::Found::One(path) => path,
+        found::Found::Not(sentence) => return Ok(Server::waiting(Powers::default(), sentence)),
     };
+    if let Some(sentence) = crate::policy::waits_for_upgrade(&path)? {
+        return Ok(Server::waiting(Powers::default(), sentence));
+    }
+    let powers = crate::policy::within_allowance(&path, &Trust::here(), ceiling)?;
+    Ok(Server::new(Agent::open(&path, Trust::here(), powers)?))
+}
+
+/// Answer the agent until it goes, then close the story.
+fn serve(mut server: Server) -> Result<(), String> {
     let stdin = io::stdin();
     let stdout = io::stdout();
     server
