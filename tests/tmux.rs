@@ -434,8 +434,16 @@ fn an_agents_change_shows_while_the_author_types_nothing() {
     let tmux = Tmux::start("idle", &storypnt_on(&story));
     tmux.wait_for("idle · story");
 
-    // The agent is told to propose: this test's own file says nothing else.
-    let mut agent = Agent::open(&story, Trust::at(folder.file("trust")), Powers::person()).unwrap();
+    // The agent is told to propose: direct writes are on for a story with
+    // nothing set (convention A20), so this test's own file turns them off.
+    // Kept apart, so the story's folder holds the story alone.
+    let elsewhere = Folder::new();
+    let trust = Trust::at(elsewhere.file("trust"));
+    let opened = storypnt::tools::Story::open(&story).unwrap();
+    let key = storypnt::policy::StoryKey::of(&opened, &story).unwrap();
+    drop(opened);
+    trust.set_direct(&key, false).unwrap();
+    let mut agent = Agent::open(&story, trust, Powers::person()).unwrap();
     agent.call("claude-code");
     let asked = Asked::Add {
         kind: "character".to_string(),
