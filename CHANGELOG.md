@@ -519,6 +519,18 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- An agent holds the direct and spend powers with no flag and no
+  allowance, on any story that has not turned them off: its changes are
+  made at once, listed in Review and taken back with `u`, and it may send
+  tasks to your models. Each run estimated to cost money waits for
+  `confirm: true` in its call, and a budget set at launch is a ceiling;
+  with none there is no ceiling. Your text is still yours to grant, by
+  `--allow-content` and the story's allowance. `--deny-direct`,
+  `--deny-spend` and `storypnt config set STORY --deny POWERS` turn the
+  others off; `config set --allow` now turns powers on and keeps the
+  rest. A power turned off is withheld, and the server's instructions say
+  which are on and which are withheld.
+
 - storypnt is added to an agent once for every story:
   `storypnt install mcp-claude-code` with no story registers
   `storypnt mcp` for the person, and each session's server serves the

@@ -65,18 +65,32 @@ for one project, with `storypnt install mcp-claude-code STORY` or
 
 ## What you let it do
 
-Started as above, an agent holds no power: it is given what storypnt
+Started as above, an agent holds two powers, `direct` and `spend`, and
+not the third, `content`. Without content it is given what storypnt
 makes of the story (ids, kinds, positions, counts, how many words each
 scene has and who wrote them, which fields are set) and none of your text,
-names and titles included. It can still ask for changes and keep prose,
-which wait in Review. Each power you grant is a flag on the server's
-command line, and you allow it for the story on this machine too:
+names and titles included; it can still ask for changes and keep prose.
+Your text is yours to grant: the flag on the server's command line, and
+the story's allowance on this machine. The other two you turn off when you
+want them off:
 
-| Flag | The agent may |
-|---|---|
-| `--allow-content` | Read your text: names, values, briefs and prose. `brief`, `prose`, a `list` search and the prompts that draft or read prose need it. |
-| `--allow-direct` | Have its changes made at once, and apply and reject what waits in Review. |
-| `--allow-spend` with `--budget` DOLLARS, `--budget-tokens` N or both | Send a task (`draft_scene`, `check_scene` and the rest) to one of your models when its estimate is within what is left of the budgets; the run stops at what is left whatever the estimate. A budget is for the whole connection: what one run spends is gone for the next, a run that fails still spends what it sent, and a refusal says how much was spent. It is kept by the `storypnt mcp` process and by nothing else: each time your client starts the server, the budget is whole again, so a client that starts it often can spend it more than once a day. Grant what one session may spend. A run with a step on a model that has no price needs `--budget-tokens`, which holds every step; its priced steps are held to `--budget` too, and a priced model needs `--budget`. |
+| Power | On | The agent may |
+|---|---|---|
+| `content` | with `--allow-content`, where the story allows it | Read your text: names, values, briefs and prose. `brief`, `prose`, a `list` search and the prompts that draft or read prose need it. |
+| `direct` | unless `--deny-direct`, or the story denies it | Have its changes made at once, listed in Review for you to take back, and apply and reject what waits there. |
+| `spend` | unless `--deny-spend`, or the story denies it | Send a task (`draft_scene`, `check_scene` and the rest) to one of your models. A run estimated to cost money starts only when the call says `confirm: true`, and the refusal gives the estimate. A model with no price costs nothing storypnt can count, and needs no yes. |
+
+`--budget` DOLLARS, `--budget-tokens` N or both put a ceiling on what the
+agent spends, and with neither there is none. A run is refused when its
+estimate is more than what is left, and stops at what is left whatever the
+estimate. A budget is for the whole connection: what one run spends is
+gone for the next, a run that fails still spends what it sent, and a
+refusal says how much was spent. It is kept by the `storypnt mcp` process
+and by nothing else: each time your client starts the server, the budget
+is whole again, so a client that starts it often can spend it more than
+once a day. Set what one session may spend. With a budget in dollars, a
+run with a step on a model that has no price needs `--budget-tokens`
+too, which holds every step.
 
 ```sh
 storypnt install mcp-claude-code --allow content --run
@@ -84,15 +98,20 @@ storypnt config set /path/to/book.storypnt --allow content
 ```
 
 Registered once for every story, the flags are the most any story gets:
-on each book the agent holds what you allowed for that book and the flags
-give, and no more. A book you allowed nothing for gets the answers of an
-agent with no power, so registering grants nothing anywhere. A server
-pinned to one story is stricter: a power on its command line that is not
-allowed for the story stops it, and its message names both.
+on each book the agent holds what that book allows on this machine and
+the flags give, and no more. A book with nothing set has direct and spend,
+and never its text without your allowance. `--allow-direct` and
+`--allow-spend` are still taken, and change nothing. A server pinned to
+one story with `--allow-content` that the story does not allow stops, and
+its message names both; one the story turned direct or spend off for
+starts, without them.
 
-`storypnt config set` asks you to type the story's name before it allows
-anything; `storypnt config show STORY` shows what is allowed, and
-`--allow none` takes it all away. Every tool and
+`storypnt config set STORY --allow POWERS` turns those on and leaves the
+rest; turning on one that is off asks you to type the story's name.
+`--deny POWERS` turns those off and asks nothing, and `--allow none`
+turns them all off. `storypnt config show STORY` shows what is on. The
+server's instructions say which powers are on and which are withheld, and
+what turns each withheld one on. Every tool and
 prompt is listed whatever is granted; a tool called without the power
 it needs is refused, naming the flag. Give an agent this server, not a shell: the
 commands are yours, and hold nothing back.
@@ -141,13 +160,13 @@ An agent cannot pass for you: its name always starts with `mcp:`.
 | `check` | What the checks find, then, apart, what a model found reading a scene in a run. `scene` for one scene. It changes nothing. Without `--allow-content`, only how many were found. |
 | `add_proposal` | Asks for changes to the story, applied or rejected together. |
 | `save_prose` | Keeps prose for a `scene` as a new version, marked as the agent's. |
-| `list_proposals`, `apply_proposals`, `reject_proposal` | What waits in Review, and deciding on it. Deciding needs `--allow-direct`. |
+| `list_proposals`, `apply_proposals`, `reject_proposal` | What waits in Review, and deciding on it. Deciding needs the direct power. |
 | `history` | Every change and every move through the history, newest first, a page at a time: who made each, when, and for a move such as a revert, which way it went and why. Without `--allow-content`, only numbers, times, which way, and whether the author, a script, an agent or a model made each. |
-| `revert` | Takes back the newest change; given `to`, every change after that numbered state. Needs `--allow-direct`, and never takes back a change you made or a proposal you applied. Each revert is recorded in the history with its `message`, and the answer says what was recorded. |
+| `revert` | Takes back the newest change; given `to`, every change after that numbered state. Needs the direct power, and never takes back a change you made or a proposal you applied. Each revert is recorded in the history with its `message`, and the answer says what was recorded. |
 | `status` | What `storypnt status` prints: how many scenes, how many written and stale, the words, what waits in Review, and the runs by how they stand. The story's title only with `--allow-content`. |
 | `plan` | What `run` would do, step by step, on which models and at what cost, starting nothing; what `storypnt plan --json` prints. `what` is `book` (the default), `stale`, `premise`, `inconsistencies`, or `chapter`, `part`, `scene` or `compare` with `object`, its id. `model`, `budget`, `budget_tokens`, `new`, `no_extract` and `no_check` are the command's flags. A run that stopped before it finished is carried on unless `new` is set. Titles and reasons only with `--allow-content`. |
-| `run` | Plans as `plan` does and works the run through to its end, giving how it ended and what it spent, as `storypnt run --json` does. Needs `--allow-spend`; the person said yes when granting it, so `run` does not ask again, and it is held to what is left of the connection's budget. With `batch`, what it can goes through the vendor's batch service; `run` does not wait for the batch, but stops while it is at work, and the next `run` takes it up (docs/models.md, "A run in a batch"). |
-| `export` | Writes the book, or one `chapter` or `part` by id, beside the story in a `format` (`markdown` by default), and gives its path, as `storypnt export --json` does. Needs `--allow-direct`. An agent does not choose where it goes, and the bible is not among its formats. |
+| `run` | Plans as `plan` does and works the run through to its end, giving how it ended and what it spent, as `storypnt run --json` does. Needs the spend power; a run estimated to cost money takes `confirm: true`, and it is held to what is left of any budget set. With `batch`, what it can goes through the vendor's batch service; `run` does not wait for the batch, but stops while it is at work, and the next `run` takes it up (docs/models.md, "A run in a batch"). |
+| `export` | Writes the book, or one `chapter` or `part` by id, beside the story in a `format` (`markdown` by default), and gives its path, as `storypnt export --json` does. Needs the direct power. An agent does not choose where it goes, and the bible is not among its formats. |
 
 Wherever a tool takes a scene, the event it tells will do as well. An
 object is named by its name or its id.
@@ -267,7 +286,7 @@ Prose that reads exactly as the current version keeps nothing new.
 - Add a second story or publishing sheet: a story has one of each.
 - Unlock anything, undo, trim the history, change kinds or fields, or
   change what it is allowed. It has no way to ask.
-- Without `--allow-direct`, apply or reject anything in Review. With it,
+- Without the direct power, apply or reject anything in Review. With it,
   it still cannot make its own version of a scene current over yours.
 
 ## Review
@@ -314,11 +333,12 @@ another view undoes changes in order.
 
 ## Let agents write directly
 
-`:direct on` NAME allows agents started with `--allow-direct` to write to
-this story directly, where NAME is the story's name, the file's name
-without `.storypnt`: typing it is what grants the power, as `storypnt
-config set` STORY `--allow direct` asks for it too. `:direct on` alone
-says what to type. Each change is made
+Agents write to a story directly unless you turn it off. `:direct off`
+makes them propose, as `storypnt config set` STORY `--deny direct` does,
+and `:direct on` NAME lets them write directly again, where NAME is the
+story's name, the file's name without `.storypnt`: typing it is what
+grants the power, as `storypnt config set` STORY `--allow direct` asks for
+it too. `:direct on` alone says what to type. Each change is made
 at once, as one change in the agent's name, listed in Review as applied,
 and taken back with `u`. Once taken back, it waits in Review like any
 other. `:direct off` makes agents propose again, and `:direct` alone says

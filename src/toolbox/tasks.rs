@@ -27,6 +27,7 @@ pub fn manifest() -> Vec<Json> {
     let limit = json!({ "type": "integer", "minimum": 1, "description": "Default 10." });
     let cursor = json!({ "type": "string", "description": "Where the list, or one item's context, goes on." });
     let model = json!({ "type": "string" });
+    let confirm = json!({ "type": "boolean" });
     let mut tools = vec![
         json!({
             "name": "list_tasks",
@@ -44,7 +45,7 @@ pub fn manifest() -> Vec<Json> {
         }),
     ];
     for task in tasks::TASKS {
-        let mut properties = json!({ "model": model, "cursor": cursor });
+        let mut properties = json!({ "model": model, "cursor": cursor, "confirm": confirm });
         let needed = vec!["model"];
         if task.of_a_scene() {
             properties["scene"] = scene_or_batch.clone();
@@ -252,7 +253,7 @@ fn batch(agent: &mut Agent, task: Task, args: &Json, model: &str) -> Result<Answ
         CALLER => prepared_batch(agent, task, scenes)?,
         _ => {
             on_a_profile_gate(agent, name)?;
-            recorded_batch(agent, task, scenes, model)?
+            recorded_batch(agent, task, scenes, model, args)?
         }
     };
     fields["task"] = json!(name);
@@ -383,7 +384,7 @@ fn prepared_batch(agent: &mut Agent, task: Task, scenes: &[Id]) -> Result<Json, 
 }
 
 /// The scenes sent to one of the author's profiles as one run.
-fn recorded_batch(agent: &mut Agent, task: Task, scenes: &[Id], model: &str) -> Result<Json, String> {
+fn recorded_batch(agent: &mut Agent, task: Task, scenes: &[Id], model: &str, args: &Json) -> Result<Json, String> {
     let mut models = agent.routing_models().map_err(|why| set_up(agent, why))?;
     crate::harness::ask_vendors(&mut models);
     let (plan, refused) = agent.plan_batch(task, scenes, &models, model)?;
@@ -395,7 +396,7 @@ fn recorded_batch(agent: &mut Agent, task: Task, scenes: &[Id], model: &str) -> 
                 format!("{} cannot start: {}", task.name(), plan.problems.join("; ")),
             ));
         }
-        held_to_budget(task.name(), &mut plan, agent)?;
+        held_to_budget(task.name(), &mut plan, agent, args)?;
         ran = Some(agent.run_task(&plan, &models)?);
     }
     let content = agent.content();
@@ -519,12 +520,32 @@ pub(super) fn on_a_profile_gate(agent: &Agent, name: &str) -> Result<(), String>
 /// A planned run held to what is left of the connection's budgets: refused
 /// when it is estimated at more, and stopped at what is left whatever it
 /// was estimated at. What one run spends is gone for the next. (SAFE-015)
-pub(super) fn held_to_budget(name: &str, plan: &mut crate::harness::Plan, agent: &Agent) -> Result<(), String> {
+pub(super) fn held_to_budget(
+    name: &str,
+    plan: &mut crate::harness::Plan,
+    agent: &Agent,
+    args: &Json,
+) -> Result<(), String> {
     use crate::provider::prices::money;
     if agent.powers().person {
         return Ok(());
     }
+    // Spending is on by default, so each spend is said yes to: a run
+    // estimated to cost money starts only with confirm. (Convention A20,
+    // 8.7) A model with no price spends nothing storypnt can count.
+    let estimated: u64 = plan.steps.iter().filter_map(|step| step.cost).sum();
+    if estimated > 0 && args.get("confirm") != Some(&Json::Bool(true)) {
+        return Err(format!(
+            "{name} is estimated at {} on the author's models; call it again with confirm: true to start it",
+            money(estimated)
+        ));
+    }
     let left = agent.left();
+    // With no budget set there is no ceiling: spending is on unless the
+    // person turned it off, and a budget is theirs to set. (Convention A20)
+    if left.cost.is_none() && left.tokens.is_none() {
+        return Ok(());
+    }
     let (spent_cost, spent_tokens) = agent.spent();
     // A step whose model has no price cannot be held to dollars: the plan
     // then needs a budget in tokens, and its priced steps are still held
@@ -607,7 +628,7 @@ fn on_a_profile(agent: &mut Agent, task: Task, args: &Json, model: &str) -> Resu
             format!("{name} cannot start: {}", plan.problems.join("; ")),
         ));
     }
-    held_to_budget(name, &mut plan, agent)?;
+    held_to_budget(name, &mut plan, agent, args)?;
     let (ran, steps) = agent.run_task(&plan, &models).map_err(withheld)?;
     let step = steps.first();
     let version = step.and_then(|step| step.version.clone());

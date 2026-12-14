@@ -17,6 +17,11 @@ fn story_and_agent(folder: &Folder) -> (Story, Agent, Id) {
     let mut story = Story::create(&path).unwrap();
     let character = story.world().unwrap().kind_by_key("character").unwrap().id.clone();
     let mira = story.add_object(&character, "Mira Castellan").unwrap();
+    // Direct writes are on for a story with nothing set (convention A20);
+    // these are of an agent whose changes wait, so the person turned them
+    // off.
+    let key = StoryKey::of(&story, &path).unwrap();
+    Trust::at(folder.file("trust")).set_direct(&key, false).unwrap();
     let mut agent = Agent::open(&path, Trust::at(folder.file("trust")), Powers::person()).unwrap();
     agent.call("claude-code");
     (story, agent, mira)
@@ -359,7 +364,7 @@ fn with_direct_writes_an_agents_change_is_made_at_once_and_listed() {
     let path = folder.file("s.storypnt");
     let trust = Trust::at(folder.file("trust"));
     let key = StoryKey::of(&story, &path).unwrap();
-    assert!(!agent.direct(), "a story starts strict");
+    assert!(!agent.direct(), "turned off for these tests");
     trust.set_direct(&key, true).unwrap();
     assert!(agent.direct(), "the switch is read at every write");
 
@@ -374,11 +379,14 @@ fn with_direct_writes_an_agents_change_is_made_at_once_and_listed() {
     assert_eq!(story.undo().unwrap().unwrap().who, "claude-code");
     assert_eq!(story.proposals().unwrap()[0].standing, Standing::Waiting);
 
-    // A copy elsewhere is another story to this machine: strict again.
+    // A copy elsewhere is another story to this machine: one with nothing
+    // set, so it has the defaults, not what was set for this one.
+    // (Convention A20)
+    trust.set_direct(&key, false).unwrap();
     let copy = folder.file("copy.storypnt");
     std::fs::copy(&path, &copy).unwrap();
     let copied = Agent::open(&copy, Trust::at(folder.file("trust")), Powers::person()).unwrap();
-    assert!(!copied.direct());
+    assert!(copied.direct());
     drop(copied);
 
     trust.set_direct(&key, false).unwrap();

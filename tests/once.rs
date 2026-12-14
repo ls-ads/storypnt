@@ -162,8 +162,8 @@ fn the_story_is_the_one_at_or_above_the_servers_folder() {
 }
 
 /// Launch flags are a ceiling: on each story the agent holds what the
-/// person allowed for that story and the flags give. A story allowed
-/// nothing gets the no-power answers, and its prose is never sent.
+/// person allowed for that story and the flags give. A story with nothing
+/// set gets the defaults, which never include its prose. (Convention A20)
 #[test]
 fn powers_are_each_storys_own_within_the_launch_flags() {
     let folder = Folder::new();
@@ -174,8 +174,9 @@ fn powers_are_each_storys_own_within_the_launch_flags() {
     let other_scene = story_at(&other, "The harbour froze over.");
     allow(&own, &allowed, &[Power::Content, Power::Direct]);
 
-    // Content is allowed and flagged; direct is allowed but not flagged.
-    let flags = ["--allow-content"];
+    // Content is allowed and flagged; direct is allowed but denied at
+    // launch.
+    let flags = ["--allow-content", "--deny-direct"];
     let change = json!({ "changes": [{ "set": allowed_scene, "field": "name", "value": "The stair breaks" }] });
     let replies = served(
         &folder.file("allowed"),

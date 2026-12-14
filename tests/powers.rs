@@ -469,11 +469,12 @@ fn the_direct_power_needs_the_story_to_allow_it_too() {
         direct: true,
         ..Powers::default()
     };
-    // Granted at launch, not allowed here: the server does not start, and
-    // says both halves.
-    let refused = Agent::open_granted(&book.path, book.trust(), direct).err().unwrap();
-    assert!(refused.contains("--allow-direct"), "{refused}");
-    assert!(refused.contains("config set"), "{refused}");
+    // On with nothing set for the story. (Convention A20)
+    assert!(Agent::open_granted(&book.path, book.trust(), direct).unwrap().direct());
+    // Granted at launch, turned off here: the server starts and withholds
+    // it.
+    book.trust().set_direct(&book.key(), false).unwrap();
+    assert!(!Agent::open_granted(&book.path, book.trust(), direct).unwrap().direct());
     // Allowed here, not granted at launch: the agent's work waits.
     book.trust().set_direct(&book.key(), true).unwrap();
     assert!(!book.agent(Powers::default()).direct());
@@ -524,12 +525,20 @@ fn a_prompt_that_needs_content_says_so_and_is_refused_without_it() {
 #[test]
 fn the_instructions_name_the_powers_granted() {
     let none = storypnt::toolbox::instructions(&Powers::default());
-    assert!(none.ends_with("Granted here: none."), "{none}");
+    assert!(none.contains("On here: none."), "{none}");
+    assert!(none.contains("Withheld: content (the person grants it"), "{none}");
+    assert!(none.contains("direct (turned off by --deny-direct"), "{none}");
+    // What a fresh registration holds. (Convention A20)
+    let fresh = storypnt::toolbox::instructions(&Powers::agent_default());
+    assert!(fresh.contains("On here: direct, spend."), "{fresh}");
     let content = storypnt::toolbox::instructions(&Powers {
         content: true,
-        ..Powers::default()
+        ..Powers::agent_default()
     });
-    assert!(content.ends_with("Granted here: content."), "{content}");
+    assert!(
+        content.ends_with("On here: content, direct, spend. Withheld: none."),
+        "{content}"
+    );
 }
 
 /// The proposals waiting, as an agent with every power is told them.
@@ -564,13 +573,13 @@ fn deciding_on_proposals_takes_the_direct_power() {
         .unwrap()
         .err()
         .unwrap();
-    assert!(refused.contains("--allow-direct"), "{refused}");
+    assert!(refused.contains("needs the direct power"), "{refused}");
     let reject = json!({ "proposal": proposals[1] });
     let refused = storypnt::toolbox::run(&mut proposer, "reject_proposal", &reject)
         .unwrap()
         .err()
         .unwrap();
-    assert!(refused.contains("--allow-direct"), "{refused}");
+    assert!(refused.contains("needs the direct power"), "{refused}");
 
     // With it, and the story allowing it, they are decided.
     book.trust().set_direct(&book.key(), true).unwrap();
@@ -624,13 +633,19 @@ fn no_power_lets_an_agent_make_its_prose_current_over_the_authors() {
     assert!(refused.contains("only the author"), "{refused}");
 }
 
-/// `storypnt config set STORY --allow`, with what the person types given.
+/// `storypnt config set STORY --allow`, with what the person types given:
+/// no powers is `--allow none`.
 fn allow(book: &Book, powers: Option<&[Power]>, typed: Option<&str>) -> (Result<(), String>, String, String) {
+    use storypnt::allow_cli::Change;
     let (mut out, mut asked) = (Vec::new(), Vec::new());
     let mut input = typed.map(|typed| std::io::Cursor::new(format!("{typed}\n")));
+    let change = powers.map(|powers| match powers {
+        [] => Change::Nothing,
+        powers => Change::Allow(powers.to_vec()),
+    });
     let result = storypnt::allow_cli::allow(
         &book.path,
-        powers,
+        change,
         &book.trust(),
         input.as_mut().map(|input| input as &mut dyn std::io::BufRead),
         &mut out,
@@ -648,7 +663,8 @@ fn a_power_is_allowed_only_by_typing_the_storys_name() {
     let book = Book::new();
     let (shown, out, _) = allow(&book, None, None);
     shown.unwrap();
-    assert!(out.trim_end().ends_with("allow nothing"), "{out}");
+    // With nothing set, what is on by default. (Convention A20)
+    assert!(out.trim_end().ends_with("allow direct spend"), "{out}");
 
     // Nobody at a terminal: nothing is allowed.
     let both = [Power::Content, Power::Direct];
@@ -662,7 +678,7 @@ fn a_power_is_allowed_only_by_typing_the_storys_name() {
     // The story's name: both are.
     let (allowed, out, _) = allow(&book, Some(&both), Some("tides"));
     allowed.unwrap();
-    assert!(out.trim_end().ends_with("allow content direct"), "{out}");
+    assert!(out.trim_end().ends_with("allow content direct spend"), "{out}");
     assert!(book.trust().is_direct(&book.key()));
 
     // Taking powers away asks nothing.
@@ -701,7 +717,7 @@ fn reverting_takes_the_direct_power_and_never_the_authors_own_change() {
         .unwrap()
         .err()
         .unwrap();
-    assert!(refused.contains("--allow-direct"), "{refused}");
+    assert!(refused.contains("needs the direct power"), "{refused}");
 
     book.trust().set_direct(&book.key(), true).unwrap();
     // With content too, so the refusal's reason, which names the change,

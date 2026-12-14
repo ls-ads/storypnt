@@ -47,11 +47,11 @@ A model on your own machine or network is set up like any other, with `--api com
 storypnt install mcp-claude-code --allow content --run
 ```
 
-Run it once: each session's server serves the story in the folder the session starts in. `mcp-opencode` is the other host. Without powers an agent sees ids and counts, and what it asks for waits in Review. The flags are the most any story gets; on each story an agent holds only what you allowed for it with `storypnt config set STORY --allow`:
+Run it once: each session's server serves the story in the folder the session starts in. `mcp-opencode` is the other host. An agent holds two powers until you turn them off, at launch with `--deny-direct` or `--deny-spend`, or for a story with `storypnt config set STORY --deny`; the third, your text, is yours to grant, by `--allow-content` and `storypnt config set STORY --allow content`:
 
-- `content`: read the story's text and save prose as the agent's own versions.
+- `content`: read the story's text and save prose as the agent's own versions. Without it an agent sees ids and counts.
 - `direct`: make changes at once, still listed in Review and undone with `u`.
-- `spend`: send tasks to the person's models, within a budget.
+- `spend`: send tasks to the person's models, each one that costs money said yes to with `confirm: true`, within any budget you set.
 
 The command line and the MCP server offer the same operations. See [Agents](docs/agents.md).
 

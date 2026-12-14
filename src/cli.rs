@@ -53,8 +53,8 @@ Usage:
         [--budget-tokens N] [--no-extract] [--no-check] [--batch] [--new]
                           what run would send, to which model, and at what
                           cost, without starting it
-  storypnt mcp [STORY] [--allow-content] [--allow-direct]
-        [--allow-spend [--budget DOLLARS] [--budget-tokens N]]
+  storypnt mcp [STORY] [--allow-content] [--deny-direct] [--deny-spend]
+        [--budget DOLLARS] [--budget-tokens N]
                           serve a story to an agent over MCP, on stdio: the
                           one named, or the one at or above the folder it
                           starts in, with what you allowed for that story
@@ -708,13 +708,15 @@ fn parse_run(args: &[OsString]) -> Option<Run> {
     story.map(|story| Run { story, ..run })
 }
 
-/// What follows `mcp`: the story, and the powers granted to the agent.
-/// Spending needs a budget, in dollars, in tokens or both, and a budget
-/// means nothing without it.
+/// What follows `mcp`: the story, and the powers the agent may hold at
+/// most. Direct and spend are on unless denied; content only when asked
+/// for. A budget is a ceiling on spending, and none means none; a budget
+/// on spending denied means nothing, so it is refused. (Convention A20)
 fn parse_mcp(args: &[OsString]) -> Option<(Option<PathBuf>, Powers)> {
     let mut story = None;
     let mut powers = Powers::default();
-    let mut spend = false;
+    let (mut allow_direct, mut allow_spend) = (false, false);
+    let (mut deny_direct, mut deny_spend) = (false, false);
     let mut budget = None;
     let mut tokens = None;
     let mut args = args.iter();
@@ -722,8 +724,11 @@ fn parse_mcp(args: &[OsString]) -> Option<(Option<PathBuf>, Powers)> {
         let (flag, given) = flag_and_value(arg);
         match flag.to_str().unwrap_or_default() {
             "--allow-content" if given.is_none() && !powers.content => powers.content = true,
-            "--allow-direct" if given.is_none() && !powers.direct => powers.direct = true,
-            "--allow-spend" if given.is_none() && !spend => spend = true,
+            // Already on: accepted, and it changes nothing.
+            "--allow-direct" if given.is_none() && !allow_direct => allow_direct = true,
+            "--allow-spend" if given.is_none() && !allow_spend => allow_spend = true,
+            "--deny-direct" if given.is_none() && !deny_direct => deny_direct = true,
+            "--deny-spend" if given.is_none() && !deny_spend => deny_spend = true,
             "--budget" if budget.is_none() => {
                 let dollars = given.or_else(|| args.next().cloned())?;
                 let cost = crate::provider::prices::read_dollars(dollars.to_str()?).filter(|cost| *cost > 0)?;
@@ -738,9 +743,14 @@ fn parse_mcp(args: &[OsString]) -> Option<(Option<PathBuf>, Powers)> {
             _ => story = Some(PathBuf::from(arg)),
         }
     }
-    if spend != (budget.is_some() || tokens.is_some()) {
+    if (allow_direct && deny_direct) || (allow_spend && deny_spend) {
         return None;
     }
+    if deny_spend && (budget.is_some() || tokens.is_some()) {
+        return None;
+    }
+    powers.direct = !deny_direct;
+    powers.spending = !deny_spend;
     powers.spend = budget;
     powers.spend_tokens = tokens;
     // No story named: the server serves the one at or above the folder it
@@ -1075,41 +1085,42 @@ mod tests {
     fn mcp_serves_a_story_as_it_is_named() {
         assert_eq!(
             parsed(&["mcp", "mybook.storypnt"]),
-            mcp("mybook.storypnt", Powers::default())
+            mcp("mybook.storypnt", Powers::agent_default())
         );
         // No ending is added: it serves a story, it does not make one.
-        assert_eq!(parsed(&["mcp", "mybook"]), mcp("mybook", Powers::default()));
+        assert_eq!(parsed(&["mcp", "mybook"]), mcp("mybook", Powers::agent_default()));
         assert_eq!(parsed(&["./mcp"]), Command::Open(PathBuf::from("./mcp")));
         // With none, it serves the story where it starts. (AGENT-026)
         assert_eq!(
             parsed(&["mcp"]),
             Command::Mcp {
                 story: None,
-                powers: Powers::default()
+                powers: Powers::agent_default()
             }
         );
         assert_eq!(parsed(&["mcp", "--stdio"]), Command::Usage);
     }
 
-    /// Powers are granted by name when the server starts, and spending
-    /// only with a budget. (AGENT-017)
+    /// Direct and spend are on with no flag, and are turned off by name;
+    /// content is granted by name. A budget is a ceiling, and none is
+    /// none. (AGENT-017, convention A20)
     #[test]
     fn mcp_takes_the_powers_it_is_granted() {
-        let granted = parsed(&["mcp", "--allow-content", "tides", "--allow-direct"]);
-        let both = Powers {
-            content: true,
-            direct: true,
-            ..Powers::default()
-        };
-        assert_eq!(granted, mcp("tides", both));
-        let spending = parsed(&["mcp", "tides", "--allow-spend", "--budget", "2.50"]);
+        let on = Powers::agent_default();
+        assert_eq!(parsed(&["mcp", "tides"]), mcp("tides", on));
+        // Asking for what is on already changes nothing.
+        let granted = parsed(&["mcp", "--allow-content", "tides", "--allow-direct", "--allow-spend"]);
+        assert_eq!(granted, mcp("tides", Powers { content: true, ..on }));
+        let denied = parsed(&["mcp", "tides", "--deny-direct", "--deny-spend"]);
+        assert_eq!(denied, mcp("tides", Powers::default()));
+        let spending = parsed(&["mcp", "tides", "--budget", "2.50"]);
         assert_eq!(
             spending,
             mcp(
                 "tides",
                 Powers {
                     spend: Some(2_500_000),
-                    ..Powers::default()
+                    ..on
                 }
             )
         );
@@ -1120,16 +1131,17 @@ mod tests {
                 "tides",
                 Powers {
                     spend_tokens: Some(200_000),
-                    ..Powers::default()
+                    ..on
                 }
             )
         );
         for wrong in [
-            &["mcp", "tides", "--allow-spend"][..],
-            &["mcp", "tides", "--budget", "5"],
-            &["mcp", "tides", "--budget-tokens", "5000"],
+            &["mcp", "tides", "--deny-spend", "--budget", "5"][..],
+            &["mcp", "tides", "--allow-direct", "--deny-direct"],
+            &["mcp", "tides", "--allow-spend", "--deny-spend"],
             &["mcp", "tides", "--allow-spend", "--budget-tokens", "many"],
             &["mcp", "tides", "--allow-content", "--allow-content"],
+            &["mcp", "tides", "--deny-content"],
             &["mcp", "tides", "--allow-everything"],
             &["mcp", "tides", "--allow-content=yes"],
         ] {

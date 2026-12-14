@@ -710,10 +710,16 @@ fn mcp_stops_for_a_grant_this_machine_withholds() {
         said.contains("--allow-content") && said.contains("storypnt config set") && said.contains("allow.ini"),
         "{said}"
     );
+    // Spending is on with nothing set, so asking for it starts the
+    // server; a budget on spending turned off means nothing. (Convention
+    // A20)
     let output = storypnt(&["mcp", path, "--allow-spend", "--budget", "2"]);
-    assert_eq!(output.status.code(), Some(1));
-    assert!(text(&output.stderr).contains("--allow-spend"));
-    assert_eq!(storypnt(&["mcp", path, "--allow-spend"]).status.code(), Some(2));
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(storypnt(&["mcp", path, "--allow-spend"]).status.code(), Some(0));
+    assert_eq!(
+        storypnt(&["mcp", path, "--deny-spend", "--budget", "2"]).status.code(),
+        Some(2)
+    );
 }
 
 /// A budget storypnt cannot read is an error of usage, said in a line.
@@ -907,9 +913,10 @@ fn config_sets_and_shows_a_storys_powers() {
             .output()
             .unwrap()
     };
+    // With nothing set, what is on by default. (Convention A20)
     let shown = run(&["config", "show", "tides.storypnt"]);
     assert!(
-        text(&shown.stdout).trim_end().ends_with("allow nothing"),
+        text(&shown.stdout).trim_end().ends_with("allow direct spend"),
         "{}",
         text(&shown.stderr)
     );
@@ -918,6 +925,10 @@ fn config_sets_and_shows_a_storys_powers() {
     assert_eq!(granted.status.code(), Some(1));
     assert!(text(&granted.stderr).contains("terminal"), "{}", text(&granted.stderr));
     assert!(!own.join("allow.ini").exists());
+    // Turning on a power that is on already asks nothing. (Convention A20)
+    let on = run(&["config", "set", "tides.storypnt", "--allow", "direct"]);
+    assert!(on.status.success(), "{}", text(&on.stderr));
+    assert!(text(&on.stdout).trim_end().ends_with("allow direct spend"));
     // What a person granted at a terminal shows, and none takes it away.
     let key = {
         let opened = storypnt::tools::Story::open(&story).unwrap();
@@ -1019,7 +1030,8 @@ fn the_standard_commands_status_settings_and_install_answer() {
     .unwrap();
     let launch = &powered["register"]["config"]["mcp"]["storypnt-tides"]["command"];
     assert_eq!(launch[3], "--allow-content");
-    assert_eq!(powered["allowance"]["command"][5], "content,direct");
+    // Only content is granted; direct is on with no grant. (Convention A20)
+    assert_eq!(powered["allowance"]["command"][5], "content");
     assert!(!folder.path().join("opencode.json").exists());
     assert_one_line_error(&storypnt(&["install", "mcp-nowhere", story]), "no install target");
 }

@@ -1,7 +1,8 @@
-//! `storypnt config set STORY --allow POWERS` and `config show STORY`:
-//! which powers this machine lets an agent hold for a story, kept in
-//! `allow.ini`. An agent started with a power gets it only where this
-//! allows it too. (AGENT-017)
+//! `storypnt config set STORY --allow POWERS`, `--deny POWERS`, and
+//! `config show STORY`: which powers this machine lets an agent hold for
+//! a story, kept in `allow.ini`. An agent gets a power only where this
+//! allows it too (AGENT-017); with nothing set, a story allows direct and
+//! spend, and not content (convention A20).
 //!
 //! Granting is trust, so a person does it, at a terminal, by typing the
 //! story's name: never with `--yes`, never from an agent. Taking a power
@@ -13,11 +14,19 @@ use std::path::Path;
 use crate::policy::{Power, StoryKey, Trust};
 use crate::tools::Story;
 
-/// Show, or set, the powers this machine allows agents for the story at
-/// `path`. `powers` replaces what was allowed; `None` shows it.
+/// What `config set` changes: powers turned on, every power turned off
+/// (`--allow none`), or powers turned off.
+pub enum Change {
+    Allow(Vec<Power>),
+    Nothing,
+    Deny(Vec<Power>),
+}
+
+/// Show, or change, the powers this machine allows agents for the story
+/// at `path`; `None` shows them.
 /// `input` is standard input, already held by the caller; it is read
 /// only when a person is at a terminal to answer.
-pub fn run(path: &Path, powers: Option<&[Power]>, input: &mut dyn BufRead) -> Result<(), String> {
+pub fn run(path: &Path, change: Option<Change>, input: &mut dyn BufRead) -> Result<(), String> {
     use std::io::IsTerminal;
     let at_terminal = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
     let trust = Trust::here();
@@ -26,7 +35,7 @@ pub fn run(path: &Path, powers: Option<&[Power]>, input: &mut dyn BufRead) -> Re
     trust.file()?;
     allow(
         path,
-        powers,
+        change,
         &trust,
         at_terminal.then_some(input),
         &mut std::io::stdout(),
@@ -38,7 +47,7 @@ pub fn run(path: &Path, powers: Option<&[Power]>, input: &mut dyn BufRead) -> Re
 /// a terminal, if there is one.
 pub fn allow(
     path: &Path,
-    powers: Option<&[Power]>,
+    change: Option<Change>,
     trust: &Trust,
     input: Option<&mut dyn BufRead>,
     out: &mut dyn std::io::Write,
@@ -51,10 +60,23 @@ pub fn allow(
     let shown = |error: std::io::Error| format!("cannot write to the terminal: {error}");
     // A file that cannot be read is said, naming it, not taken as empty.
     let allowed = trust.allowed_or_why(&key)?;
-    let Some(wanted) = powers else {
+    let Some(change) = change else {
         writeln!(out, "{}", allowed_line(&key, &allowed)).map_err(shown)?;
         return Ok(());
     };
+    let wanted: Vec<Power> = match &change {
+        Change::Allow(powers) => Power::ALL
+            .into_iter()
+            .filter(|power| allowed.contains(power) || powers.contains(power))
+            .collect(),
+        Change::Nothing => Vec::new(),
+        Change::Deny(powers) => allowed
+            .iter()
+            .copied()
+            .filter(|power| !powers.contains(power))
+            .collect(),
+    };
+    let wanted = &wanted;
     let granting: Vec<Power> = wanted
         .iter()
         .copied()
@@ -67,8 +89,7 @@ pub fn allow(
         let names: Vec<&str> = granting.iter().map(|power| power.name()).collect();
         writeln!(
             ask,
-            "Agents started with {} on {} will be able to {}.",
-            granting.iter().map(|power| power.flag()).collect::<Vec<_>>().join(" "),
+            "Agents on {} will be able to {}.",
             path.display(),
             names
                 .iter()

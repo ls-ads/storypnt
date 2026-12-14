@@ -46,6 +46,11 @@ impl Setting {
             standin.url
         );
         let model = config::models(&config::parse(&ini)).unwrap().remove(0);
+        // Direct writes are on for a story with nothing set (convention
+        // A20); these talks are of a model whose changes wait, so the
+        // person turned them off.
+        let key = storypnt::policy::StoryKey::of(&story, &path).unwrap();
+        Trust::at(folder.file("state")).set_direct(&key, false).unwrap();
         Setting {
             story,
             path,

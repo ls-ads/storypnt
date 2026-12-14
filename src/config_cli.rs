@@ -94,9 +94,17 @@ pub fn run(
         ["add", ..] => Err(usage(
             "`config add` is now `config set`, as every datapnt tool names it",
         )),
-        ["set", story, "--allow", powers] => allowance(story, Some(powers), input),
-        ["set", story, flag] if flag.starts_with("--allow=") => allowance(story, flag.strip_prefix("--allow="), input),
+        ["set", story, "--allow", powers] => allowance(story, Some((true, powers)), input),
+        ["set", story, flag] if flag.starts_with("--allow=") => {
+            allowance(story, flag.strip_prefix("--allow=").map(|powers| (true, powers)), input)
+        }
         ["set", _, "--allow"] => Err(usage("--allow takes powers: content, direct, spend, or none")),
+        // Turning a power off narrows, so it asks nothing. (Convention A20)
+        ["set", story, "--deny", powers] => allowance(story, Some((false, powers)), input),
+        ["set", story, flag] if flag.starts_with("--deny=") => {
+            allowance(story, flag.strip_prefix("--deny=").map(|powers| (false, powers)), input)
+        }
+        ["set", _, "--deny"] => Err(usage("--deny takes powers: content, direct, spend")),
         ["show", story] if is_story(story) => allowance(story, None, input),
         ["show", name] => {
             let sections = config::parse(&read(&path)?);
@@ -206,13 +214,22 @@ fn is_story(name: &str) -> bool {
         .is_some_and(|ending| ending.eq_ignore_ascii_case("storypnt"))
 }
 
-/// Show what a story allows, or set it: `none` for nothing.
-fn allowance(story: &str, powers: Option<&str>, input: &mut dyn BufRead) -> Result<(), String> {
-    let powers = match powers {
+/// Show what a story allows, or change it: `--allow` turns powers on,
+/// `--allow none` turns every one off, and `--deny` turns those named off.
+fn allowance(story: &str, change: Option<(bool, &str)>, input: &mut dyn BufRead) -> Result<(), String> {
+    use crate::allow_cli::Change;
+    let change = match change {
         None => None,
-        Some(given) => Some(crate::policy::Power::parse_list(given)?),
+        Some((true, "none")) => Some(Change::Nothing),
+        Some((on, given)) => {
+            let powers = crate::policy::Power::parse_list(given)?;
+            Some(match on {
+                true => Change::Allow(powers),
+                false => Change::Deny(powers),
+            })
+        }
     };
-    crate::allow_cli::run(Path::new(story), powers.as_deref(), input)
+    crate::allow_cli::run(Path::new(story), change, input)
 }
 
 fn read(path: &Path) -> Result<String, String> {

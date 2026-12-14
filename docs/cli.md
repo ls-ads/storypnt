@@ -28,8 +28,8 @@ storypnt run STORY [WHAT] [--model NAME] [--budget DOLLARS] [--budget-tokens N]
              [--no-extract] [--no-check] [--batch] [--yes] [--new]
 storypnt plan STORY [WHAT] [the flags of run but --yes]
 storypnt lsp STORY
-storypnt mcp [STORY] [--allow-content] [--allow-direct]
-             [--allow-spend [--budget DOLLARS] [--budget-tokens N]]
+storypnt mcp [STORY] [--allow-content] [--deny-direct] [--deny-spend]
+             [--budget DOLLARS] [--budget-tokens N]
 storypnt tools
 storypnt outline STORY [--cursor CURSOR] [--limit N]
 storypnt kinds STORY [--kind KIND]
@@ -372,19 +372,24 @@ storypnt plan tides.storypnt stale --budget 5
 
 ## storypnt mcp
 
-`storypnt mcp` STORY serves the story to an AI agent over the Model Context
-Protocol, on standard input and output. An agent proposes changes, which
-wait in Review for you to apply. It holds no power unless you grant it
-when the server starts and allow it for the story on this machine:
+`storypnt mcp` [STORY] serves a story to an AI agent over the Model
+Context Protocol, on standard input and output: the one named, or the one
+at or above the folder it starts in. An agent's changes are made at once,
+listed in Review for you to take back, unless you turn that off. Of its three powers, content
+is granted, by its flag and the story's allowance on this machine, and the
+other two are on unless turned off, at launch or for the story:
 
-| Flag | The agent may |
+| Flag | What it does |
 |---|---|
-| `--allow-content` | Read the story's text: names, titles, values, briefs and prose. Without it, it gets ids, kinds, positions, counts and field keys, and `brief` and `prose` are refused. |
-| `--allow-direct` | Have its changes made at once, and apply and reject proposals. |
-| `--allow-spend` with `--budget` DOLLARS, `--budget-tokens` N or both | Send a task (`draft_scene`, `check_scene` and the rest) to one of your models when its estimate is within the budgets; the run stops at them whatever the estimate. For a model with no price only `--budget-tokens` counts; a priced one needs `--budget`. |
+| `--allow-content` | Lets the agent read the story's text: names, titles, values, briefs and prose. Without it, it gets ids, kinds, positions, counts and field keys, and `brief` and `prose` are refused. |
+| `--deny-direct` | Makes its changes wait in Review, and keeps it from applying and rejecting proposals. |
+| `--deny-spend` | Keeps it from sending a task (`draft_scene`, `check_scene` and the rest) to one of your models. Spending on, a run estimated to cost money starts only with `confirm: true` in the call. |
+| `--budget` DOLLARS, `--budget-tokens` N | A ceiling on what it spends, for the whole connection; with neither there is none. A run estimated at more than is left is refused, and stops at what is left whatever the estimate. With a budget in dollars, a model with no price needs `--budget-tokens` too. |
 
-A power granted but not allowed stops the server, and the message names
-both halves. An agent never replaces prose you wrote, whatever it holds:
+`--allow-direct` and `--allow-spend` are taken and change nothing.
+`--allow-content` that the story does not allow stops the server, and the
+message names both halves; a power the story turned off is withheld, and
+the server's instructions say so. An agent never replaces prose you wrote, whatever it holds:
 its version waits beside yours. Give an agent the MCP server, not a
 shell: the commands are yours and hold nothing back.
 [agents.md](agents.md) says how to connect one.
@@ -479,8 +484,8 @@ a reading beside the checks' findings.
 commands are the ones above, with the flags each has always had: the
 tool takes what the command does, a scene, chapter or part by id rather
 than by name, and gives what the command's `--json` prints. An agent's
-`run` does not ask for a yes, which the person gave in granting
-`--allow-spend`, and an agent's `export` is written beside the story.
+`run` estimated to cost money takes `confirm: true` where the command
+takes `--yes`, and an agent's `export` is written beside the story.
 
 These commands are for the person and have no tool:
 
@@ -543,7 +548,8 @@ keeps it nowhere. [models.md](models.md) says more.
 | `storypnt config set` NAME [FLAGS] | Add a model, or change one. At a terminal it asks for what the flags leave out. |
 | `storypnt config list` | List the models. |
 | `storypnt config show` NAME | Print one model's section, and a comment line saying what its `api` stands for: `compatible` is the Chat Completions format at the endpoint named, not OpenAI's own API. |
-| `storypnt config set` STORY `--allow` POWERS | Set the powers this machine lets an agent hold for a story: `content`, `direct` and `spend` with commas between, or `none`. Granting asks you to type the story's name at a terminal; taking away asks nothing. |
+| `storypnt config set` STORY `--allow` POWERS | Turn on powers this machine lets an agent hold for a story: `content`, `direct` and `spend` with commas between, keeping the rest; or `none`, which turns every one off. Turning one on asks you to type the story's name at a terminal. A story with nothing set has direct and spend. |
+| `storypnt config set` STORY `--deny` POWERS | Turn those powers off for the story, keeping the rest. It asks nothing. |
 | `storypnt config show` STORY | Print the powers allowed for a story, taking a name ending `.storypnt` as a story's. |
 | `storypnt config check` [NAME] | Check `providers.ini`. With a name, ask the vendor about the model, or start an agent program to see that it is signed in: neither sends any story, and neither costs anything. |
 | `storypnt config edit` | Edit a copy of `providers.ini` in `$VISUAL` or `$EDITOR`; it takes the file's place only once it checks out. |
@@ -555,11 +561,15 @@ The allowances are kept in `allow.ini`, in your own folder as the system
 reports it: asked of the system itself, never read from `APPDATA`,
 `HOME` or `XDG_CONFIG_HOME`, so a project's settings cannot point storypnt
 at a file of its own. If the system will not say, no power is allowed,
-and `storypnt mcp` says why. A story someone sends you allows nothing.
-`:direct` in the terminal view sets the same allowance for `direct`.
+and `storypnt mcp` says why. A story with nothing set, such as one
+someone sends you, has direct and spend and not content. `--allow`
+turns the powers it names on and leaves the rest; `--deny` turns them
+off, asking nothing; `--allow none` turns them all off. `:direct` in the
+terminal view sets the same allowance for `direct`.
 
 ```sh
-storypnt config set tides.storypnt --allow content,direct
+storypnt config set tides.storypnt --allow content
+storypnt config set tides.storypnt --deny spend
 storypnt mcp tides.storypnt --allow-content
 ```
 

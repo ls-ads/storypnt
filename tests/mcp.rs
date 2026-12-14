@@ -106,6 +106,11 @@ impl Fixture {
             .save_prose(&stair, "The stair gave way under her.", AUTHOR, "")
             .unwrap();
 
+        // Direct writes are on for a story with nothing set (convention
+        // A20); these tests are of an agent whose changes wait, so the
+        // person turned them off.
+        let key = storypnt::policy::StoryKey::of(&story, &path).unwrap();
+        Trust::at(folder.file("trust")).set_direct(&key, false).unwrap();
         let agent = Agent::open(&path, Trust::at(folder.file("trust")), Powers::person()).unwrap();
         Fixture {
             folder,
@@ -300,6 +305,7 @@ fn the_load_at_connection_is_small() {
     let all = Powers {
         content: true,
         direct: true,
+        spending: true,
         spend: Some(1_000_000),
         spend_tokens: Some(20_000),
         ..Powers::default()
@@ -1405,6 +1411,6 @@ fn an_agent_with_content_is_answered_as_the_person_is_but_proposes() {
         ("revert", json!({})),
     ] {
         let refused = fixture.refused(tool, arguments);
-        assert!(refused.contains("needs --allow-direct"), "{tool}: {refused}");
+        assert!(refused.contains("needs the direct power"), "{tool}: {refused}");
     }
 }

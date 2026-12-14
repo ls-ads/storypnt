@@ -196,10 +196,14 @@ environment, so that it cannot bill by the token.
 - A talk shows what its first call should cost before anything is sent,
   and stops at a million tokens or $2 unless `:talk` names another budget.
   Each call is held to what is left, as a run's is.
-- A budget you give an agent to spend (`--allow-spend`) covers everything
-  it spends while its `storypnt mcp` server runs, across all its calls. It
-  starts afresh each time the server starts, so grant what one session
-  may spend. See [agents](agents.md).
+- An agent may send work to your models unless you turn that off
+  (`--deny-spend`, or `storypnt config set STORY --deny spend`), and each
+  run it starts that is estimated to cost money waits for `confirm: true`
+  in its call. A budget you set at launch (`--budget`, `--budget-tokens`)
+  covers everything it spends while its `storypnt mcp` server runs, across
+  all its calls; with none there is no ceiling. It starts afresh each time
+  the server starts, so set what one session may spend. See
+  [agents](agents.md).
 - An estimate is only an estimate. Prices come from storypnt's own table,
   which you can override for any model in `providers.ini`.
 - A run on a subscription costs nothing storypnt can count, so a limit in

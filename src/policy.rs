@@ -176,6 +176,12 @@ impl Power {
     pub fn flag(self) -> String {
         format!("--allow-{}", self.name())
     }
+
+    /// Whether an agent holds it with nothing granted: all but content,
+    /// which is the person's text. (Convention A20)
+    pub fn is_on_by_default(self) -> bool {
+        self != Power::Content
+    }
 }
 
 /// The powers one agent holds, as granted when it was started.
@@ -183,6 +189,9 @@ impl Power {
 pub struct Powers {
     pub content: bool,
     pub direct: bool,
+    /// It may start runs that cost money. Its budgets, when the person set
+    /// any, are a ceiling; with none there is none. (Convention A20)
+    pub spending: bool,
     /// The most a run it starts may cost, in millionths of a dollar.
     pub spend: Option<i64>,
     /// The most tokens a run it starts may use: for a model with no price,
@@ -204,6 +213,7 @@ impl Powers {
         Powers {
             content: true,
             direct: true,
+            spending: true,
             spend: None,
             spend_tokens: None,
             person: true,
@@ -231,6 +241,8 @@ impl Powers {
     pub fn own_model() -> Powers {
         Powers {
             person: false,
+            // Its runs are the author's to start. (13.4)
+            spending: false,
             ..Powers::person()
         }
     }
@@ -239,7 +251,18 @@ impl Powers {
         match power {
             Power::Content => self.content,
             Power::Direct => self.direct,
-            Power::Spend => self.spend.is_some() || self.spend_tokens.is_some(),
+            Power::Spend => self.spending,
+        }
+    }
+
+    /// What an MCP agent holds with no flag at all: it may change the story
+    /// at once and start runs, but is not given the story's text, which is
+    /// the person's to grant. (Convention A20)
+    pub fn agent_default() -> Powers {
+        Powers {
+            direct: true,
+            spending: true,
+            ..Powers::default()
         }
     }
 
@@ -256,11 +279,18 @@ impl Powers {
 /// The family's one sentence for a tool called without a power it needs.
 /// (Convention A6)
 pub fn needs(tool: &str, power: Power) -> String {
-    format!(
-        "{tool} needs {}, which the person grants when starting storypnt mcp and allows for this story with \
-         storypnt config set",
-        power.flag()
-    )
+    match power.is_on_by_default() {
+        false => format!(
+            "{tool} needs {}, which the person grants when starting storypnt mcp and allows for this story with \
+             storypnt config set",
+            power.flag()
+        ),
+        true => format!(
+            "{tool} needs the {name} power, which the person turned off for this server (--deny-{name}) or for this \
+             story; they turn it on again, at a terminal, with: storypnt config set STORY --allow {name}",
+            name = power.name()
+        ),
+    }
 }
 
 /// Which stories on this machine allow each power: `allow.ini`, in the
@@ -271,12 +301,16 @@ pub fn needs(tool: &str, power: Power) -> String {
 /// ```ini
 /// [story 3fa8c1d2e4b5a697]
 /// path = /home/ana/books/tides.storypnt
-/// allow = content direct
+/// allow = content
+/// deny = spend
 /// ```
 ///
-/// A power granted when an agent is started is honoured only where this
-/// allows it too (AGENT-017); only a person changes it, at a terminal, by
-/// `storypnt config set STORY --allow`, or `:direct` in the viewer.
+/// Content is allowed only where `allow` names it. Direct and spend are
+/// on for a story unless `deny` names them, so a story with no section
+/// has those two (convention A20). A power an agent is started with is
+/// honoured only where this allows it too (AGENT-017); only a person
+/// changes it, at a terminal, by `storypnt config set STORY --allow` or
+/// `--deny`, or `:direct` in the viewer.
 #[derive(Clone, Debug)]
 pub struct Trust {
     /// The file, or why there is none to read.
@@ -331,15 +365,21 @@ impl Trust {
             .iter()
             .rev()
             .find(|section| section.name == story.section() && section.get("path") == story.path.to_str());
-        Ok(section
-            .and_then(|section| section.get("allow"))
-            .map(|allow| {
-                Power::ALL
-                    .into_iter()
-                    .filter(|power| allow.split([',', ' ']).any(|word| word.trim() == power.name()))
-                    .collect()
+        let names = |key: &str| -> Vec<Power> {
+            let words = section.and_then(|section| section.get(key)).unwrap_or_default();
+            Power::ALL
+                .into_iter()
+                .filter(|power| words.split([',', ' ']).any(|word| word.trim() == power.name()))
+                .collect()
+        };
+        let (allow, deny) = (names("allow"), names("deny"));
+        Ok(Power::ALL
+            .into_iter()
+            .filter(|power| match power.is_on_by_default() {
+                true => !deny.contains(power),
+                false => allow.contains(power),
             })
-            .unwrap_or_default())
+            .collect())
     }
 
     /// Whether this story allows `power`.
@@ -347,7 +387,9 @@ impl Trust {
         self.allowed(story).contains(&power)
     }
 
-    /// Allow exactly `powers` for this story; none takes its section away.
+    /// Allow exactly `powers` for this story: what is not among them and
+    /// is on by default is written down as denied. The defaults take the
+    /// section away. (Convention A20)
     pub fn set(&self, story: &StoryKey, powers: &[Power]) -> Result<(), String> {
         let file = self.file()?;
         let path = story
@@ -360,20 +402,27 @@ impl Trust {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
             Err(error) => return Err(format!("cannot read {}: {error}", file.display())),
         };
-        let lines: Vec<String> = if powers.is_empty() {
-            Vec::new()
-        } else {
-            let names: Vec<&str> = Power::ALL
-                .into_iter()
-                .filter(|power| powers.contains(power))
-                .map(Power::name)
-                .collect();
-            vec![
-                format!("[{}]", story.section()),
-                format!("path = {path}"),
-                format!("allow = {}", names.join(" ")),
-            ]
-        };
+        let allow: Vec<&str> = Power::ALL
+            .into_iter()
+            .filter(|power| !power.is_on_by_default() && powers.contains(power))
+            .map(Power::name)
+            .collect();
+        let deny: Vec<&str> = Power::ALL
+            .into_iter()
+            .filter(|power| power.is_on_by_default() && !powers.contains(power))
+            .map(Power::name)
+            .collect();
+        let mut lines = Vec::new();
+        if !allow.is_empty() || !deny.is_empty() {
+            lines.push(format!("[{}]", story.section()));
+            lines.push(format!("path = {path}"));
+            if !allow.is_empty() {
+                lines.push(format!("allow = {}", allow.join(" ")));
+            }
+            if !deny.is_empty() {
+                lines.push(format!("deny = {}", deny.join(" ")));
+            }
+        }
         let text = crate::config::with_section(&text, &story.section(), &lines);
         let lines: Vec<String> = text.lines().map(str::to_string).collect();
         crate::folders::write_lines(file, &lines)
@@ -605,6 +654,16 @@ fn granted(trust: &Trust, key: &StoryKey, powers: Powers, path: &Path) -> Result
     let story = crate::cli::shell_word(path);
     // A file that cannot be read grants nothing, and the refusal says
     // which file and why. (Family convention A12)
+    // Only content is granted: the powers on by default are withheld where
+    // the story denies them, and the server says so. (Convention A20)
+    if !powers.content {
+        return Ok(());
+    }
+    let powers = Powers {
+        direct: false,
+        spending: false,
+        ..powers
+    };
     let allowed = if Power::ALL.iter().any(|power| powers.has(*power)) {
         trust.allowed_or_why(key).map_err(|why| {
             format!(
@@ -638,29 +697,8 @@ fn granted(trust: &Trust, key: &StoryKey, powers: Powers, path: &Path) -> Result
 /// to say its id grants no power, as none can have been allowed for it.
 /// The check is made all the same, so flags the author never allowed are
 /// refused whether or not the story is upgraded yet. (AGENT-017)
-/// The powers an agent holds on the story at `path` when the server was
-/// not started for it (AGENT-026): what the launch flags in `ceiling`
-/// give and the person allowed for this story at a terminal, and no more.
-/// A story allowed nothing, or an allowance that cannot be read, gives
-/// none: the agent gets the no-power answers, never a refusal to start.
-pub fn within_allowance(path: &Path, trust: &Trust, ceiling: Powers) -> Result<Powers, String> {
-    let story = Story::open(path)?;
-    let key = StoryKey::of(&story, path)?;
-    story.close()?;
-    let allowed = trust.allowed_or_why(&key).unwrap_or_default();
-    let spend = allowed.contains(&Power::Spend);
-    Ok(Powers {
-        content: ceiling.content && allowed.contains(&Power::Content),
-        direct: ceiling.direct && allowed.contains(&Power::Direct),
-        spend: ceiling.spend.filter(|_| spend),
-        spend_tokens: ceiling.spend_tokens.filter(|_| spend),
-        person: false,
-        scripted: false,
-    })
-}
-
 pub fn granted_unopened(path: &Path, trust: &Trust, powers: Powers) -> Result<(), String> {
-    if !Power::ALL.iter().any(|power| powers.has(*power)) {
+    if !powers.content {
         return Ok(());
     }
     let id = Story::id_unopened(path).ok_or_else(|| {
@@ -673,6 +711,30 @@ pub fn granted_unopened(path: &Path, trust: &Trust, powers: Powers) -> Result<()
         .canonicalize()
         .map_err(|error| format!("cannot find where {} is: {error}", path.display()))?;
     granted(trust, &StoryKey { id, path: path_found }, powers, path)
+}
+
+/// The powers an agent holds on the story at `path`: what the launch
+/// flags in `ceiling` give and the person allows for this story, and no
+/// more. (AGENT-026, convention A20) A story with nothing set has the
+/// powers on by default; an allowance that cannot be read allows none.
+pub fn within_allowance(path: &Path, trust: &Trust, ceiling: Powers) -> Result<Powers, String> {
+    let story = Story::open(path)?;
+    let key = StoryKey::of(&story, path)?;
+    story.close()?;
+    Ok(within(&trust.allowed(&key), ceiling))
+}
+
+/// `ceiling` narrowed to `allowed`.
+fn within(allowed: &[Power], ceiling: Powers) -> Powers {
+    let spending = ceiling.spending && allowed.contains(&Power::Spend);
+    Powers {
+        content: ceiling.content && allowed.contains(&Power::Content),
+        direct: ceiling.direct && allowed.contains(&Power::Direct),
+        spending,
+        spend: ceiling.spend.filter(|_| spending),
+        spend_tokens: ceiling.spend_tokens.filter(|_| spending),
+        ..ceiling
+    }
 }
 
 pub fn waits_for_upgrade(path: &Path) -> Result<Option<String>, String> {
@@ -747,9 +809,16 @@ impl Agent {
     /// the agent is not started, and both halves are named. A grant is
     /// never quietly dropped. (AGENT-017)
     pub fn open_granted(path: &Path, trust: Trust, powers: Powers) -> Result<Agent, String> {
-        let agent = Agent::open(path, trust, powers)?;
+        let mut agent = Agent::open(path, trust, powers)?;
         granted(&agent.trust, &agent.key, powers, path)?;
+        // What the story denies is withheld, not refused. (Convention A20)
+        agent.powers = within(&agent.trust.allowed(&agent.key), powers);
         Ok(agent)
+    }
+
+    /// The powers the story allows here, as this machine has them now.
+    pub fn allowed_here(&self) -> Vec<Power> {
+        self.trust.allowed(&self.key)
     }
 
     /// The powers this agent was started with.

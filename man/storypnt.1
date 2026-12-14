@@ -430,26 +430,34 @@ Serve a story to an AI agent over the Model Context Protocol, on
 standard input and output: the
 .I story
 named, or else the one in the nearest folder at or above the folder the
-server starts in, with no more power than was allowed for that story and
-the flags give.
+server starts in, with no more power than that story allows on this
+machine and the flags give.
 With no story there, every tool says what to run.
-An agent proposes changes, which wait in Review for you to apply.
-It holds no power unless it is granted when the server starts and allowed
-for the story on this machine with
-.BR "storypnt config set" " story " \-\-allow ;
-a power granted but not allowed stops the server, naming both.
+An agent's changes are made at once, listed in Review for you to take
+back, and it may send tasks to your models; a run estimated to cost money
+waits for
+.B confirm: true
+in its call.
+.B \-\-deny\-direct
+makes its changes wait in Review instead, and
+.B \-\-deny\-spend
+keeps it from your models;
+.BR "storypnt config set" " story " \-\-deny
+does either for one story.
 .B \-\-allow\-content
-lets it read the story's text; without it, it gets ids, kinds, positions
-and counts, and no name, value or prose.
-.B \-\-allow\-direct
-makes its changes at once and lets it apply and reject proposals.
-.B \-\-allow\-spend
-lets it send a task to one of your models when the estimate is within
+lets it read the story's text, where
+.BR "storypnt config set" " story " "\-\-allow content"
+allows it too; without it, it gets ids, kinds, positions and counts, and
+no name, value or prose.
 .BI \-\-budget " dollars"
-or
-.BI \-\-budget\-tokens " n" ,
-or both, and the run stops at them; a model storypnt cannot price is held
-by the budget in tokens alone.
+and
+.BI \-\-budget\-tokens " n"
+are a ceiling on what it spends, and with neither there is none; a model
+storypnt cannot price is held by the budget in tokens alone.
+.B \-\-allow\-direct
+and
+.B \-\-allow\-spend
+are taken, and change nothing.
 An agent never replaces prose you wrote, whatever it holds: its version
 waits beside yours.
 Give an agent the MCP server, not a shell: the commands are yours and hold
@@ -688,16 +696,20 @@ List the models.
 Print one model's section.
 .TP
 .BI "storypnt config set" " story " "\-\-allow" " powers"
-Set the powers this machine lets an agent hold for a story:
+Turn on powers this machine lets an agent hold for a story:
 .BR content ,
 .B direct
 and
 .BR spend ,
-with commas between, or
+with commas between, keeping the rest; or
 .B none
-for none; they replace what was allowed.
-Before it allows a power, storypnt has you type the story's name at a
-terminal; taking powers away asks nothing.
+to turn every one off.
+A story with nothing set has direct and spend, and not content.
+Before it turns a power on, storypnt has you type the story's name at a
+terminal.
+.TP
+.BI "storypnt config set" " story " "\-\-deny" " powers"
+Turn those powers off for the story, keeping the rest; it asks nothing.
 The allowances are kept in
 .I allow.ini
 in your own folder as the system reports it, never in the story,

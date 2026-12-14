@@ -61,17 +61,41 @@ pub fn for_people(text: &str) -> &str {
 /// What the agent is told when it connects, with which powers there are
 /// and which it holds. (AGENT-017)
 pub fn instructions(powers: &Powers) -> String {
+    use crate::policy::Power;
     let held = powers.names();
     let held = if held.is_empty() {
         "none".to_string()
     } else {
         held.join(", ")
     };
+    // Each power withheld is named with what turns it on: nothing is
+    // dropped without a word. (Convention A20, 8.5)
+    let withheld: Vec<String> = Power::ALL
+        .into_iter()
+        .filter(|power| !powers.has(*power))
+        .map(|power| match power.is_on_by_default() {
+            false => format!(
+                "{} (the person grants it with {} at launch and storypnt config set STORY --allow {})",
+                power.name(),
+                power.flag(),
+                power.name()
+            ),
+            true => format!(
+                "{name} (turned off by --deny-{name} at launch or for this story; the person turns it on with storypnt config set STORY --allow {name})",
+                name = power.name()
+            ),
+        })
+        .collect();
+    let withheld = if withheld.is_empty() {
+        "none".to_string()
+    } else {
+        withheld.join("; ")
+    };
     format!(
-        "{INSTRUCTIONS}\n- Powers, which only the author grants, when starting this server: content (receive \
-         the story's text: names, titles, values, briefs and prose), direct (your changes are made at once \
-         rather than waiting in Review), spend (start runs that cost money). Without content you are given \
-         ids, kinds, positions, counts and field keys; brief and prose are refused. Granted here: {held}."
+        "{INSTRUCTIONS}\n- Powers: content (the story's text) is the author's to grant; direct (changes made at \
+         once) and spend (runs on the author's models; one that costs money takes confirm: true) are on unless \
+         turned off. Without content you get ids, kinds, counts and field keys. On here: {held}. Withheld: \
+         {withheld}."
     )
 }
 
@@ -1104,6 +1128,7 @@ fn in_storypnts_own_words(name: &str, error: &str) -> bool {
     error.starts_with(&format!("{name} is estimated at "))
         || error.starts_with(&format!("{name} has a step on a model with no price"))
         || error.starts_with(&format!("{name} needs --allow-"))
+        || error.starts_with(&format!("{name} needs the "))
         || error == tasks::SET_UP
 }
 

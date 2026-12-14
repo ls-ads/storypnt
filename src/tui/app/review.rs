@@ -232,7 +232,7 @@ impl App {
         let on = match word {
             "on" if typed.trim().is_empty() => {
                 return self.say(format!(
-                    "type :direct on {name}, the story's name, to let agents started with --allow-direct change it without waiting in Review"
+                    "type :direct on {name}, the story's name, to let agents change it without waiting in Review again"
                 ));
             }
             "on" if typed.trim() != name => {
@@ -242,7 +242,7 @@ impl App {
             "off" if typed.trim().is_empty() => false,
             "" => {
                 return self.say(if trust.is_direct(key) {
-                    "agents started with --allow-direct write to this story directly on this machine · :direct off makes them propose"
+                    "agents write to this story directly on this machine · :direct off makes them propose"
                 } else {
                     "agents propose: their changes wait in Review · :direct on NAME lets them write directly"
                 });
@@ -253,7 +253,7 @@ impl App {
             Ok(()) => {
                 self.refresh();
                 self.say(if on {
-                    "agents started with --allow-direct now write to this story directly, on this machine: each change is made at once, listed in Review, and taken back with u"
+                    "agents now write to this story directly, on this machine: each change is made at once, listed in Review, and taken back with u"
                 } else {
                     "agents now propose: their changes wait in Review"
                 });

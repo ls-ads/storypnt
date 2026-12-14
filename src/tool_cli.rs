@@ -141,7 +141,10 @@ fn arguments(tool: &Json) -> (Vec<String>, Map<String, Json>) {
         .as_array()
         .map(|names| names.iter().filter_map(Json::as_str).map(str::to_string).collect())
         .unwrap_or_default();
-    let properties = schema["properties"].as_object().cloned().unwrap_or_default();
+    let mut properties = schema["properties"].as_object().cloned().unwrap_or_default();
+    // A spend's yes is the command line's own --yes, or the plan it asks
+    // the person to confirm. (Convention 8.7)
+    properties.remove("confirm");
     (required, properties)
 }
 

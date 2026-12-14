@@ -80,6 +80,13 @@ impl Session {
     }
 
     fn start(story: Story, title: &str, path: PathBuf, size: (u16, u16), folder: Folder) -> Session {
+        // Direct writes are on for a story with nothing set (convention
+        // A20); these tests start with agents proposing, as the person who
+        // turned them off has it, and `:direct on` is tested as a choice.
+        if !folder.file("state").join("allow.ini").exists() {
+            let key = storypnt::policy::StoryKey::of(&story, &path).unwrap();
+            Session::trust(&folder).set_direct(&key, false).unwrap();
+        }
         let mut app = App::new(story, title.to_string(), Theme::catppuccin_mocha()).unwrap();
         app.trusting(Session::trust(&folder), &path);
         app.copying(Session::places(&folder), &path);
@@ -1654,9 +1661,7 @@ fn direct_on_lets_agents_write_at_once_on_this_machine_and_off_stops_them() {
     session.keys(":direct on\n");
     assert_eq!(
         session.status(),
-        format!(
-            "type :direct on {name}, the story's name, to let agents started with --allow-direct change it without waiting in Review"
-        )
+        format!("type :direct on {name}, the story's name, to let agents change it without waiting in Review again")
     );
     session.keys(":direct on another\n");
     assert_eq!(session.status(), format!("not allowed: what was typed is not {name}"));
@@ -1664,7 +1669,7 @@ fn direct_on_lets_agents_write_at_once_on_this_machine_and_off_stops_them() {
     session.keys(&format!(":direct on {}\n", story_name(&session)));
     assert_eq!(
         session.status(),
-        "agents started with --allow-direct now write to this story directly, on this machine: each change is made at once, listed in Review, and taken back with u"
+        "agents now write to this story directly, on this machine: each change is made at once, listed in Review, and taken back with u"
     );
 
     let mut agent = session.agent("claude-code");

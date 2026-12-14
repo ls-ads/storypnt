@@ -250,8 +250,8 @@ fn without_the_spend_power_a_task_is_not_sent_to_a_profile() {
     );
     assert_eq!(
         refused.unwrap_err(),
-        "draft_scene needs --allow-spend, which the person grants when starting storypnt mcp and allows for this \
-         story with storypnt config set"
+        "draft_scene needs the spend power, which the person turned off for this server (--deny-spend) or for this \
+         story; they turn it on again, at a terminal, with: storypnt config set STORY --allow spend"
     );
 }
 
@@ -1433,9 +1433,9 @@ fn status_plan_run_and_export_are_tools_giving_what_the_commands_give() {
     let after = told(&replies[3]).unwrap();
     assert_eq!(after["runs"]["done"], 1, "{after}");
 
-    // Export needs the direct power, which was not granted.
+    // Export needs the direct power, which this story turned off.
     let refused = told(&replies[4]).unwrap_err();
-    assert!(refused.contains("export needs --allow-direct"), "{refused}");
+    assert!(refused.contains("export needs the direct power"), "{refused}");
     // An object of the wrong kind is refused by its id alone.
     let refused = told(&replies[5]).unwrap_err();
     assert!(refused.contains("is not the id of a chapter"), "{refused}");
@@ -1476,7 +1476,7 @@ fn run_needs_spend_and_plan_without_content_gives_no_titles() {
         ],
     );
     let refused = told(&replies[0]).unwrap_err();
-    assert!(refused.contains("run needs --allow-spend"), "{refused}");
+    assert!(refused.contains("run needs the spend power"), "{refused}");
     let plan = told(&replies[1]).unwrap();
     assert!(plan["steps"].is_array(), "{plan}");
     assert!(!plan["steps"].as_array().unwrap().is_empty(), "{plan}");
@@ -1503,7 +1503,8 @@ fn a_priced_task_past_the_budget_is_refused_and_caller_mode_spends_nothing() {
     ini.push_str("price_in = 3\nprice_out = 15\n");
     std::fs::write(&config, ini).unwrap();
     let scene = book.letter.as_str().to_string();
-    let draft = json!({ "scene": scene, "model": "local" });
+    // Priced, so said yes to. (Convention A20)
+    let draft = json!({ "scene": scene, "model": "local", "confirm": true });
 
     let refused = over_mcp_spending(&book, &["--budget", "0.000001"], "draft_scene", draft.clone());
     assert_eq!(refused["result"]["isError"], true, "{refused}");

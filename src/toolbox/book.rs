@@ -45,7 +45,7 @@ pub fn manifest() -> Vec<Json> {
         json!({
             "name": "run",
             "description": "Work through what plan gives, taking the same arguments; needs the spend power.",
-            "inputSchema": { "type": "object", "properties": bare(&run_arguments) },
+            "inputSchema": { "type": "object", "properties": with_confirm(bare(&run_arguments)) },
             "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true },
         }),
         json!({
@@ -63,6 +63,13 @@ pub fn manifest() -> Vec<Json> {
 
 /// `schema`'s properties without their descriptions: `run` takes what
 /// `plan` takes, and says so once.
+/// `run`'s arguments, with the yes a run that costs money needs.
+/// (Convention A20, 8.7)
+fn with_confirm(mut schema: Json) -> Json {
+    schema["confirm"] = json!({ "type": "boolean" });
+    schema
+}
+
 fn bare(schema: &Json) -> Json {
     let mut bare = schema.clone();
     if let Some(properties) = bare.as_object_mut() {
@@ -160,7 +167,7 @@ fn run(agent: &mut Agent, args: &Json) -> Result<Answer, String> {
     if plan.steps.is_empty() {
         return Ok(Answer::plain("Nothing to do.", json!({ "status": "nothing to do" })));
     }
-    held_to_budget("run", &mut plan, agent)?;
+    held_to_budget("run", &mut plan, agent, args)?;
     let ended = agent.run_plan(&plan, &models)?;
     // No note is none on either face, not the state said again.
     let note = match (agent.powers().person, ended.note.is_empty()) {

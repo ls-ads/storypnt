@@ -8,11 +8,12 @@
 //! per-project form, a story on the launch line pinning the server.
 //! (AGENT-026)
 //!
-//! A launch that asks for powers needs two things, and both are printed:
-//! the flags, and the allowance on this machine, which only the person
-//! gives by typing the story's name at a terminal. The plain launch is
-//! printed beside them. Only `--run` registers anything, and even
-//! then the allowance stays the person's to give.
+//! Direct and spend are on with no flag (convention A20). Content needs
+//! two things, and both are printed: the flag, and the allowance on this
+//! machine, which only the person gives by typing the story's name at a
+//! terminal. The plain launch is printed beside them. Only `--run`
+//! registers anything, and even then the allowance stays the person's to
+//! give.
 
 use std::path::{Path, PathBuf};
 
@@ -153,24 +154,26 @@ pub fn snippet(target: &str, story: Option<&Path>, powers: &[String], scope: Opt
         "scope": if scope == Scope::Person { "user" } else { "project" },
         "register": registration(target, story, powers, scope),
     });
-    if powers.is_empty() {
-        out["with_powers"] = json!(
-            "install again with --allow content,direct,spend (or fewer) for the flags and the allowance they need"
+    // Direct and spend are on with no flag; only content is granted, by
+    // its flag and the person's allowance for each story. (Convention A20)
+    if !powers.iter().any(|name| name == "content") {
+        out["with_content"] = json!(
+            "agents may change a story and start runs with no flag; install again with --allow content to let them read its text"
         );
     } else {
         let (how, named) = match story {
             Some(story) => (
-                "once, at a terminal: it asks you to type the story's name, and --allow is the whole list",
+                "once, at a terminal: it asks you to type the story's name",
                 story.display().to_string(),
             ),
             None => (
-                "for each story an agent may work on, at a terminal: the flags are only the most any story gets, and a story you allow nothing for gets nothing",
+                "for each story an agent may read, at a terminal: the flag is only the most any story gets, and a story you have not allowed it for keeps its text from agents",
                 "STORY".to_string(),
             ),
         };
         out["allowance"] = json!({
             "how": how,
-            "command": ["storypnt", "config", "set", named, "--allow", powers.join(",")],
+            "command": ["storypnt", "config", "set", named, "--allow", "content"],
         });
         out["without_powers"] = registration(target, story, &[], scope);
     }
@@ -202,7 +205,7 @@ pub fn as_text(snippet: &Json) -> String {
     let mut text = String::new();
     match snippet.get("allowance") {
         Some(allowance) => text.push_str(&format!(
-            "# 1. Allow the powers ({}):\n{}\n# 2. Register the server ({}):\n",
+            "# 1. Allow content ({}):\n{}\n# 2. Register the server ({}):\n",
             how(allowance),
             command(&allowance["command"]),
             how(&snippet["register"])
@@ -212,13 +215,13 @@ pub fn as_text(snippet: &Json) -> String {
     text.push_str(&register(&snippet["register"]));
     text.push('\n');
     if let Some(plain) = snippet.get("without_powers") {
-        text.push_str("# Without powers the agent sees ids and counts only:\n");
+        text.push_str("# Without content the agent sees ids and counts, not the text:\n");
         for line in register(plain).lines() {
             text.push_str(&format!("#   {line}\n"));
         }
     }
-    if let Some(hint) = snippet.get("with_powers").and_then(Json::as_str) {
-        text.push_str(&format!("# To grant powers, {hint}.\n"));
+    if let Some(hint) = snippet.get("with_content").and_then(Json::as_str) {
+        text.push_str(&format!("# {hint}.\n"));
     }
     text
 }
