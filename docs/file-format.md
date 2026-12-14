@@ -652,8 +652,8 @@ Instead:
 
 - **For a program that changes a story,** serve the story over MCP with
   `storypnt mcp mybook.storypnt`. The program's changes then go through
-  storypnt's checks, carry its name, and wait for you in Review unless
-  `:direct` is on. See [Agents](agents.md).
+  storypnt's checks, carry its name, and are listed in Review, waiting
+  there for you when `:direct` is off. See [Agents](agents.md).
 - **For a story as text,** `storypnt dump mybook.storypnt` writes it as one
   plain text file, `mybook.storypnt.txt`, that diffs and merges in git, and
   `storypnt load mybook.storypnt.txt --out again.storypnt` makes a new

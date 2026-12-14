@@ -29,9 +29,14 @@ what it cannot. In short:
   your own: that request carries no key and nothing of the story.
   storypnt contacts nothing else: there is no telemetry, update check or
   crash reporting.
-- An AI agent working through `storypnt mcp` proposes changes, which wait
-  for you in Review, and cannot replace prose you wrote. Its other tools,
-  such as a shell, are outside storypnt's reach.
+- An AI agent working through `storypnt mcp` changes the story at once
+  unless you turn that off (`--deny-direct`), each change listed in Review
+  and taken back with `u`, and cannot replace prose you wrote. It may send
+  tasks to your models unless you turn that off (`--deny-spend`); each run
+  estimated to cost money waits for `confirm: true` in its call, and with
+  no budget set (`--budget`) there is no ceiling. It is not given your
+  text until you grant content for the story. Its other tools, such as a
+  shell, are outside storypnt's reach.
 - A scene you route to a model of your own (a content level past what
   your default model may take) is kept from agents: its prose, its
   brief, what a model found or offered from reading it until you accept

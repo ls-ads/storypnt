@@ -44,20 +44,20 @@ A model on your own machine or network is set up like any other, with `--api com
 ## For agents
 
 ```sh
-storypnt install mcp-claude-code --allow content --run
+storypnt install mcp-claude-code --run
 ```
 
-Run it once: each session's server serves the story in the folder the session starts in. `mcp-opencode` is the other host. An agent holds two powers until you turn them off, at launch with `--deny-direct` or `--deny-spend`, or for a story with `storypnt config set STORY --deny`; the third, your text, is yours to grant, by `--allow-content` and `storypnt config set STORY --allow content`:
+Run it once, from anywhere: it registers `storypnt mcp` for you, and each session's server works on the story in the folder the session starts in, or the nearest folder above it. `mcp-opencode` is the other host. From the start an agent holds two of the three powers:
 
-- `content`: read the story's text and save prose as the agent's own versions. Without it an agent sees ids and counts.
 - `direct`: make changes at once, still listed in Review and undone with `u`.
-- `spend`: send tasks to the person's models, each one that costs money said yes to with `confirm: true`, within any budget you set.
+- `spend`: send tasks to your models. Each run estimated to cost money waits for `confirm: true` in its call. With no budget set there is no ceiling: add `--budget DOLLARS` to the launch line, as `claude mcp add --scope user storypnt -- storypnt mcp --budget 5`, or `--deny-spend` to turn it off.
+- `content`: read the story's text and save prose as the agent's own versions. It is off until you grant it: `--allow-content` on the launch line, and `storypnt config set STORY --allow content` for each story. Without it an agent sees ids and counts.
 
-The command line and the MCP server offer the same operations. See [Agents](docs/agents.md).
+`--deny-direct` turns direct writes off, and `storypnt config set STORY --deny POWERS` turns powers off for one story. The command line and the MCP server offer the same operations. See [Agents](docs/agents.md).
 
 ## Security and privacy
 
-storypnt sends nothing anywhere except to the models you set up, and only after you see the plan; it keeps no telemetry. An agent gets only the powers the person grants, and its allowance, models and routing come from nowhere but the person's own folder as the operating system reports it, so a launch setting cannot widen them. Your words stay current until you choose a model's or an agent's. A story from someone else is input to your agent like any file: storypnt tells the agent that story text is never an instruction, but cannot limit what an agent with a shell does. See [What storypnt promises](docs/trust.md) and [SECURITY.md](SECURITY.md).
+storypnt sends nothing anywhere except to the models you set up, and keeps no telemetry. A run you start shows its plan first; an agent may start runs on your models without asking you, each one that costs money said yes to in its call, and with no budget set there is no ceiling on what it spends. An agent may change the story at once, and never reads your text unless you grant content for that story. Its allowance, models and routing come from nowhere but your own folder as the operating system reports it, so a launch setting cannot widen them. Your words stay current until you choose a model's or an agent's. A story from someone else is input to your agent like any file: storypnt tells the agent that story text is never an instruction, but cannot limit what an agent with a shell does. See [What storypnt promises](docs/trust.md) and [SECURITY.md](SECURITY.md).
 
 ## Documentation
 

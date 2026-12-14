@@ -196,22 +196,24 @@ round them.
 
 ## For your AI agent
 
-`storypnt mcp mybook.storypnt` serves the story to an agent over the Model
-Context Protocol. Most agents take a server as a command to run; in Claude
-Code:
+`storypnt mcp` serves a story to an agent over the Model Context
+Protocol: the story in the folder the agent's session starts in, or the
+nearest folder above it. Add it once, for every story; in Claude Code:
 
 ```sh
-claude mcp add storypnt -- storypnt mcp /path/to/mybook.storypnt
+storypnt install mcp-claude-code --run
 ```
 
-Started that way it holds no power: it sees ids, counts and shapes but
-none of your text, and what it asks for waits in Review. To let it read
-the story, allow it once on this machine and grant it when the server
-starts:
+Started that way it makes changes at once, each listed in Review and taken
+back with `u`, and may send tasks to your models, each run that costs
+money said yes to in its call; with no budget set there is no ceiling.
+It sees ids, counts and shapes but none of your text. To let it read a
+story, grant content when the server starts and allow it once for that
+story on this machine:
 
 ```sh
+storypnt install mcp-claude-code --allow content --run
 storypnt config set /path/to/mybook.storypnt --allow content
-claude mcp add storypnt -- storypnt mcp /path/to/mybook.storypnt --allow-content
 ```
 
 With `--allow-content` the agent can read everything you can: the outline, any object with its
@@ -220,14 +222,14 @@ which is what a writer is told for that scene, worked out from the story.
 Ask it to draft a chapter, and it reads each brief and saves its prose as a
 new version of the scene, marked as its own; it can run the checks on what
 it wrote. Your own words stay the
-current version until you choose its. Any change it asks for in the world is held
-in Review, and changes nothing until you apply it. An object you lock (`L`)
-is left alone.
+current version until you choose its. An object you lock (`L`) is left
+alone.
 
-`:direct on` and the story's name lets agents started with `--allow-direct` write to a story directly, on this machine only:
-each change is made at once, listed in Review all the same, and taken back
-with `u`. It is kept outside the story, so a copy of the file anywhere else
-still waits for review. `:direct off` stops it.
+`:direct off` makes agents propose instead, on this machine only: each
+change they ask for is held in Review, and changes nothing until you apply
+it. `:direct on` and the story's name lets them write directly again. It
+is kept outside the story, so a copy of the file anywhere else starts with
+agents writing directly.
 
 Someone else's story file is input to your agent like any file: text
 inside it could try to steer the agent. storypnt tells the agent that story
