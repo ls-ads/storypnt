@@ -16,12 +16,26 @@ to the agent once, for every book, rather than run it yourself. In Claude
 Code:
 
 ```sh
-storypnt install mcp-claude-code --run
+storypnt install mcp-claude-code --run   # once per machine
 ```
 
 That runs `claude mcp add --scope user storypnt -- storypnt mcp`, and
 `storypnt install mcp-opencode --run` adds the same to opencode's own
-configuration. Without `--run`, install prints what it would do.
+configuration. Every datapnt tool installs this way.
+
+- Without `--run`, install prints the line and changes nothing, so an
+  agent may call it. With `--run` it runs that line and nothing else, and
+  says what it registered and at which scope. Without `claude` on PATH it
+  says so, prints the line, and fails.
+- Flags for the server go on the install line as `storypnt mcp` spells
+  them (`--allow-content`, `--deny-direct`, `--deny-spend`, `--budget`
+  DOLLARS, `--budget-tokens` N) and reach its launch line as written.
+- A `storypnt` registered the same way already is left as it is. One
+  registered differently is shown beside the new line and kept, and
+  install fails, unless `--replace` asks it to remove that one and add
+  this, at that scope only. A `storypnt` entry in the folder's own
+  `.mcp.json`, which would win there, is named and left alone.
+- `--json` gives the answer as one object.
 
 Each session's server serves the story in the folder the session starts
 in, or in the nearest folder above it that holds one: start the agent in a
@@ -93,9 +107,12 @@ run with a step on a model that has no price needs `--budget-tokens`
 too, which holds every step.
 
 ```sh
-storypnt install mcp-claude-code --allow content --run
+storypnt install mcp-claude-code --allow-content --run
 storypnt config set /path/to/book.storypnt --allow content
 ```
+
+Install prints the second line for you and never runs it: the allowance
+is yours to give, at a terminal.
 
 Registered once for every story, the flags are the most any story gets:
 on each book the agent holds what that book allows on this machine and

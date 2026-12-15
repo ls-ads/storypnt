@@ -15,7 +15,7 @@ storypnt new STORY [--template NAME]
 storypnt status STORY
 storypnt settings show STORY
 storypnt settings set STORY KEY VALUE
-storypnt install TARGET [STORY] [--allow POWERS] [--scope user|project] [--run]
+storypnt install TARGET [STORY] [--scope user|project] [LAUNCH FLAGS] [--replace] [--run]
 storypnt check STORY [--scene SCENE]
 storypnt authorship STORY [--scene SCENE]
 storypnt export STORY [--format FORMAT] [--out PLACE] [--chapter NAME | --part NAME]
@@ -94,7 +94,7 @@ calls the model.
 | `storypnt status` STORY | The story at a glance, from the file alone: scenes written and stale, what waits in Review, and runs by how they stand. At a terminal it also says where agents' `providers.ini` must be, when it is missing and a scene may be kept for your own model. |
 | `storypnt settings show` STORY | The story's own settings: title, logline, genre, tense and the rest. |
 | `storypnt settings set` STORY KEY VALUE | Set one of them, as `settings show` names it; an empty VALUE clears it. Only typed at a terminal: from a script it is refused. |
-| `storypnt install` TARGET [STORY] | Print how to register `storypnt mcp` with `mcp-claude-code` or `mcp-opencode`. With no STORY, once for every story: the server serves the story in the folder each session starts in. With a STORY, or `--scope project`, for one project. `--allow` POWERS (`content,direct,spend`) adds the flags and the `storypnt config set` line each power needs; `--run` registers it. |
+| `storypnt install` TARGET [STORY] | Print how to register `storypnt mcp` with `mcp-claude-code` or `mcp-opencode`. With no STORY, once for every story: the server serves the story in the folder each session starts in. With a STORY, or `--scope project`, for one project. The launch flags are `storypnt mcp`'s own (`--allow-content`, `--deny-direct`, `--deny-spend`, `--budget` DOLLARS, `--budget-tokens` N) and go on its launch line as written; with `--allow-content` it also prints the `storypnt config set` line you run for each story. Without `--run` it changes nothing; `--run` runs the printed line and nothing else. A registration already there the same way is left alone; one there differently makes install fail unless `--replace`. |
 | `storypnt check` STORY | Check the plan and the drafts against the story, and print what it finds. |
 | `storypnt authorship` STORY | Print who wrote the book, or one scene: you, a model or an agent. |
 | `storypnt tools` | List the commands that are an agent's tools too, from `outline` to `task submit`. |

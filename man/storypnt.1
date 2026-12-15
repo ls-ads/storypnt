@@ -154,7 +154,7 @@ Set one of them; an empty
 clears it.
 Only typed at a terminal: from a script it is refused.
 .TP
-.BI "storypnt install" " target " \fR[\fIstory\fR] [\fB\-\-allow\fR \fIpowers\fR] [\fB\-\-scope\fR \fIuser|project\fR] [\fB\-\-run\fR]
+.BI "storypnt install" " target " \fR[\fIstory\fR] [\fB\-\-scope\fR \fIuser|project\fR] [\fIlaunch flags\fR] [\fB\-\-replace\fR] [\fB\-\-run\fR]
 Print how to register
 .B storypnt mcp
 with
@@ -169,13 +169,29 @@ session starts in; with a
 or
 .BR "\-\-scope project" ,
 for one project.
-.B \-\-allow
-.I content,direct,spend
-adds the flags and the
+The launch flags of
+.B storypnt mcp
+.RB ( \-\-allow\-content ,
+.BR \-\-deny\-direct ,
+.BR \-\-deny\-spend ,
+.B \-\-budget
+.IR dollars ,
+.B \-\-budget\-tokens
+.IR n )
+go on the launch line as written; with
+.BR \-\-allow\-content ,
+it also prints the
 .B storypnt config set
-line each power needs;
+line to run, at a terminal, for each story.
+Without
 .B \-\-run
-registers it.
+it changes nothing;
+.B \-\-run
+runs the printed line and nothing else, and never gives the allowance.
+A registration already there the same way is left alone; one there
+differently makes install fail, unless
+.B \-\-replace
+removes it and adds this one, at that scope alone.
 .TP
 .BI "storypnt new" " story"
 Make a new, empty story file, adding the

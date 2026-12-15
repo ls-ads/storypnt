@@ -24,10 +24,13 @@ Usage:
   storypnt settings show STORY
   storypnt settings set STORY KEY VALUE
                           the story's own settings: title, genre, tense...
-  storypnt install TARGET [STORY] [--allow POWERS] [--scope user|project]
-        [--run]           how to register storypnt mcp with mcp-claude-code
-                          or mcp-opencode: once for every story, or with a
-                          STORY for that one; --run registers it
+  storypnt install TARGET [STORY] [--scope user|project] [--allow-content]
+        [--deny-direct] [--deny-spend] [--budget DOLLARS] [--replace] [--run]
+                          print how to register storypnt mcp with
+                          mcp-claude-code or mcp-opencode, once for every
+                          story or with a STORY for that one; the flags go
+                          on its launch line; --run registers it, and
+                          --replace replaces one registered differently
   storypnt export STORY [-f|--format FORMAT] [-o|--out PLACE]
         [--chapter NAME | --part NAME]
                           write the book as markdown, chapters, text, html,
@@ -313,12 +316,14 @@ pub enum Standard {
         story: PathBuf,
         set: Option<(String, String)>,
     },
-    /// `install TARGET [STORY] [--allow POWERS] [--scope SCOPE] [--run]`.
+    /// `install TARGET [STORY] [--scope SCOPE] [LAUNCH FLAGS] [--replace]
+    /// [--run]`, the launch flags as `storypnt mcp` takes them.
     Install {
         target: String,
         story: Option<PathBuf>,
-        allow: Vec<String>,
+        flags: Vec<String>,
         scope: Option<String>,
+        replace: bool,
         run: bool,
     },
 }
@@ -360,27 +365,42 @@ fn parse_send(args: &[OsString]) -> Command {
 /// `--run` in any order.
 fn parse_install(args: &[OsString]) -> Option<Standard> {
     let mut words = Vec::new();
-    let mut allow = Vec::new();
-    let mut run = false;
+    let mut flags: Vec<String> = Vec::new();
+    let (mut run, mut replace) = (false, false);
     let mut scope = None;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         let arg = arg.to_str()?;
         match arg {
             "--run" => run = true,
+            "--replace" => replace = true,
             "--scope" if scope.is_none() => scope = Some(rest.next()?.to_str()?.to_string()),
             flag if flag.starts_with("--scope=") && scope.is_none() => {
                 scope = Some(flag["--scope=".len()..].to_string())
             }
-            "--allow" => allow = rest.next()?.to_str()?.split(',').map(str::to_string).collect(),
-            flag if flag.starts_with("--allow=") => {
-                allow = flag["--allow=".len()..].split(',').map(str::to_string).collect()
+            // The launch flags, as the server spells them, passed on as
+            // they are written. (AGENT-030; convention A21)
+            "--allow-content" | "--allow-direct" | "--allow-spend" | "--deny-direct" | "--deny-spend" => {
+                flags.push(arg.to_string())
             }
+            "--budget" | "--budget-tokens" => {
+                flags.push(arg.to_string());
+                flags.push(rest.next()?.to_str()?.to_string());
+            }
+            flag if flag.starts_with("--budget=") || flag.starts_with("--budget-tokens=") => {
+                flags.push(flag.to_string())
+            }
+            // The older list, still read: each power its own flag.
+            "--allow" => flags.extend(allow_list(rest.next()?.to_str()?)),
+            flag if flag.starts_with("--allow=") => flags.extend(allow_list(&flag["--allow=".len()..])),
             flag if flag.starts_with('-') => return None,
             word => words.push(word.to_string()),
         }
     }
-    allow.retain(|power| !power.is_empty() && power != "none");
+    // A launch the server would refuse is refused here, before it is
+    // printed or registered.
+    let launch: Vec<OsString> = flags.iter().map(OsString::from).collect();
+    parse_mcp(&launch)?;
     let (target, story) = match words.as_slice() {
         [target] => (target.clone(), None),
         [target, story] => (target.clone(), Some(PathBuf::from(story))),
@@ -389,10 +409,19 @@ fn parse_install(args: &[OsString]) -> Option<Standard> {
     Some(Standard::Install {
         target,
         story,
-        allow,
+        flags,
         scope,
+        replace,
         run,
     })
+}
+
+/// `--allow content,direct` as the flags `--allow-content --allow-direct`.
+fn allow_list(list: &str) -> Vec<String> {
+    list.split(',')
+        .filter(|power| !power.is_empty() && *power != "none")
+        .map(|power| format!("--allow-{power}"))
+        .collect()
 }
 
 /// Read the arguments that follow the program's name. They are taken as the

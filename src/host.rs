@@ -27,6 +27,40 @@ pub fn command(program: impl AsRef<OsStr>) -> Command {
     command
 }
 
+/// The program `name` as a shell finds it on PATH, by its whole path. On
+/// Windows a script counts as a program, as `claude.cmd` is when npm
+/// installs it, which `Command::new("claude")` alone would not find. In
+/// a test binary PATH is the sandbox's `bin`.
+pub fn find_program(name: &str) -> Option<PathBuf> {
+    #[cfg(debug_assertions)]
+    let path = match sandbox() {
+        Some(sandbox) => sandbox.join("bin").into_os_string(),
+        None => std::env::var_os("PATH")?,
+    };
+    #[cfg(not(debug_assertions))]
+    let path = std::env::var_os("PATH")?;
+    let endings: &[&str] = if cfg!(windows) {
+        &[".exe", ".cmd", ".bat"]
+    } else {
+        &[""]
+    };
+    std::env::split_paths(&path)
+        .flat_map(|folder| endings.iter().map(move |ending| folder.join(format!("{name}{ending}"))))
+        .find(|file| is_program(file))
+}
+
+#[cfg(unix)]
+fn is_program(file: &std::path::Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    file.metadata()
+        .is_ok_and(|data| data.is_file() && data.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(not(unix))]
+fn is_program(file: &std::path::Path) -> bool {
+    file.is_file()
+}
+
 /// The variable `name` that says where the person's own folders are
 /// (the home, the config and state folders, storypnt's own home), as
 /// storypnt reads it. In a test binary it names the sandbox's folder, and

@@ -212,7 +212,7 @@ story, grant content when the server starts and allow it once for that
 story on this machine:
 
 ```sh
-storypnt install mcp-claude-code --allow content --run
+storypnt install mcp-claude-code --allow-content --run
 storypnt config set /path/to/mybook.storypnt --allow content
 ```
 

@@ -124,24 +124,27 @@ fn standard_command(standard: cli::Standard, json: bool) -> Result<(), String> {
         cli::Standard::Install {
             target,
             story,
-            allow,
+            flags,
             scope,
+            replace,
             run,
         } => {
-            let snippet = storypnt::install::snippet(&target, story.as_deref(), &allow, scope.as_deref())?;
+            let folder = std::env::current_dir().map_err(|error| format!("cannot tell the folder: {error}"))?;
+            let request = storypnt::install::Request {
+                target: &target,
+                story: story.as_deref(),
+                flags: &flags,
+                scope: scope.as_deref(),
+                replace,
+            };
+            let snippet = storypnt::install::snippet(&request, &folder)?;
             match run {
                 true => {
-                    let folder = std::env::current_dir().map_err(|error| format!("cannot tell the folder: {error}"))?;
-                    let done = storypnt::install::run(&snippet, &folder)?;
-                    let text = format!(
-                        "registered {} with {}",
-                        done["registered"].as_str().unwrap_or_default(),
-                        done["target"].as_str().unwrap_or_default()
-                    );
-                    Told { text, json: done }
+                    let (text, json) = storypnt::install::run(&snippet, &folder)?;
+                    Told { text, json }
                 }
                 false => Told {
-                    text: storypnt::install::as_text(&snippet).trim_end().to_string(),
+                    text: storypnt::install::as_text(&snippet),
                     json: snippet,
                 },
             }

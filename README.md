@@ -44,14 +44,15 @@ A model on your own machine or network is set up like any other, with `--api com
 ## For agents
 
 ```sh
-storypnt install mcp-claude-code --run
+storypnt install mcp-claude-code --run   # once per machine
+storypnt install mcp-claude-code --allow-content --run
 ```
 
-Run it once, from anywhere: it registers `storypnt mcp` for you, and each session's server works on the story in the folder the session starts in, or the nearest folder above it. `mcp-opencode` is the other host. From the start an agent holds two of the three powers:
+Run one once, from anywhere: it registers `storypnt mcp` for you, and each session's server works on the story in the folder the session starts in, or the nearest folder above it. Without `--run` it prints the line and changes nothing; a registration already there stays unless you add `--replace`. `mcp-opencode` is the other host. From the start an agent holds two of the three powers:
 
 - `direct`: make changes at once, still listed in Review and undone with `u`.
-- `spend`: send tasks to your models. Each run estimated to cost money waits for `confirm: true` in its call. With no budget set there is no ceiling: add `--budget DOLLARS` to the launch line, as `claude mcp add --scope user storypnt -- storypnt mcp --budget 5`, or `--deny-spend` to turn it off.
-- `content`: read the story's text and save prose as the agent's own versions. It is off until you grant it: `--allow-content` on the launch line, and `storypnt config set STORY --allow content` for each story. Without it an agent sees ids and counts.
+- `spend`: send tasks to your models. Each run estimated to cost money waits for `confirm: true` in its call. With no budget set there is no ceiling: add `--budget DOLLARS` to the install line, or `--deny-spend` to turn it off.
+- `content`: read the story's text and save prose as the agent's own versions. It is off until you grant it: `--allow-content` on the install line, and `storypnt config set STORY --allow content` for each story. Without it an agent sees ids and counts.
 
 `--deny-direct` turns direct writes off, and `storypnt config set STORY --deny POWERS` turns powers off for one story. The command line and the MCP server offer the same operations. See [Agents](docs/agents.md).
 
