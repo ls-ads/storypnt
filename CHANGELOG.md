@@ -519,17 +519,23 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- `storypnt install` takes the form every datapnt tool shares. The
-  server's flags go on the install line as `storypnt mcp` spells them
-  (`--allow-content`, `--deny-direct`, `--deny-spend`, `--budget`,
-  `--budget-tokens`) and onto its launch line as written; `--allow LIST`
-  is still read. Without `--run` it prints the line, and for content the
-  `storypnt config set` line you run yourself, and changes nothing. With
-  `--run` it runs that line alone and says what it registered and where.
-  A registration already there the same way is left alone; one there
-  differently is shown and kept, and install fails, unless `--replace`.
-  An entry in the folder's `.mcp.json` that would win is named and left
-  alone. On Windows a `claude.cmd` on PATH is found as well.
+- `storypnt install` takes the form every datapnt tool shares, and
+  registers: `storypnt install mcp-claude-code` runs `claude mcp add`
+  and nothing else, and says what it registered and where. `--print`
+  shows it and changes nothing; `--run` is still taken and changes
+  nothing. The server's flags go on the install line as `storypnt mcp`
+  spells them (`--allow-content`, `--deny-direct`, `--deny-spend`,
+  `--budget`, `--budget-tokens`) and onto its launch line as written;
+  `--allow LIST` is still read. For content it prints the
+  `storypnt config set` line you run yourself. A registration already
+  there the same way is left alone; one there differently is shown and
+  kept, and install fails, unless `--replace`. An entry in the folder's
+  `.mcp.json` that would win is named and left alone. A STORY registers
+  for this folder, now with `--scope project`, unless `--scope user`.
+  The plain answer gives each line to paste alone and every other line
+  as a `#` comment; `--json` gives `target`, `scope`, `line`, `command`,
+  `allowance`, `status`, `existing` and `said`. On Windows a
+  `claude.cmd` on PATH is found as well.
 
 - An agent's `export` leaves out every scene that goes only to the
   author's model, and says how many it left out; the author's own export

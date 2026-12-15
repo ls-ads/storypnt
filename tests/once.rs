@@ -85,7 +85,7 @@ fn install(folder: &Path, args: &[&str]) -> Json {
     let output = common::storypnt()
         .arg("install")
         .args(args)
-        .arg("--json")
+        .args(["--print", "--json"])
         .current_dir(folder)
         .stdin(Stdio::null())
         .output()
@@ -102,7 +102,7 @@ fn one_registration_for_the_person_names_no_story() {
     let folder = Folder::new();
     let once = install(folder.path(), &["mcp-claude-code", "--allow", "content"]);
     assert_eq!(
-        once["register"]["command"],
+        once["command"],
         json!([
             "claude",
             "mcp",
@@ -119,14 +119,14 @@ fn one_registration_for_the_person_names_no_story() {
     );
     let opencode = install(folder.path(), &["mcp-opencode"]);
     assert_eq!(
-        opencode["register"]["config"]["mcp"]["storypnt"]["command"],
+        opencode["config"]["mcp"]["storypnt"]["command"],
         json!(["storypnt", "mcp"]),
         "{opencode}"
     );
     let story = folder.file("tides.storypnt");
     story_at(&story, "The stair gave way.");
     let pinned = install(folder.path(), &["mcp-claude-code", story.to_str().unwrap()]);
-    let command: Vec<String> = serde_json::from_value(pinned["register"]["command"].clone()).unwrap();
+    let command: Vec<String> = serde_json::from_value(pinned["command"].clone()).unwrap();
     assert!(
         !command.contains(&"--scope".to_string()) || command.contains(&"project".to_string()),
         "{pinned}"
@@ -134,7 +134,7 @@ fn one_registration_for_the_person_names_no_story() {
     assert!(command.iter().any(|word| word.ends_with("tides.storypnt")), "{pinned}");
     let project = install(folder.path(), &["mcp-claude-code", "--scope", "project"]);
     assert_eq!(
-        project["register"]["command"],
+        project["command"],
         json!([
             "claude", "mcp", "add", "--scope", "project", "storypnt", "--", "storypnt", "mcp"
         ]),

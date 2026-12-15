@@ -25,12 +25,13 @@ Usage:
   storypnt settings set STORY KEY VALUE
                           the story's own settings: title, genre, tense...
   storypnt install TARGET [STORY] [--scope user|project] [--allow-content]
-        [--deny-direct] [--deny-spend] [--budget DOLLARS] [--replace] [--run]
-                          print how to register storypnt mcp with
-                          mcp-claude-code or mcp-opencode, once for every
-                          story or with a STORY for that one; the flags go
-                          on its launch line; --run registers it, and
-                          --replace replaces one registered differently
+        [--deny-direct] [--deny-spend] [--budget DOLLARS] [--print] [--replace]
+                          register storypnt mcp with mcp-claude-code or
+                          mcp-opencode, once for every story, or with a
+                          STORY for that one in this folder; the flags go
+                          on its launch line; --print shows what it would
+                          do, and --replace replaces one registered
+                          differently
   storypnt export STORY [-f|--format FORMAT] [-o|--out PLACE]
         [--chapter NAME | --part NAME]
                           write the book as markdown, chapters, text, html,
@@ -316,15 +317,15 @@ pub enum Standard {
         story: PathBuf,
         set: Option<(String, String)>,
     },
-    /// `install TARGET [STORY] [--scope SCOPE] [LAUNCH FLAGS] [--replace]
-    /// [--run]`, the launch flags as `storypnt mcp` takes them.
+    /// `install TARGET [STORY] [--scope SCOPE] [LAUNCH FLAGS] [--print]
+    /// [--replace]`, the launch flags as `storypnt mcp` takes them.
     Install {
         target: String,
         story: Option<PathBuf>,
         flags: Vec<String>,
         scope: Option<String>,
         replace: bool,
-        run: bool,
+        print: bool,
     },
 }
 
@@ -366,13 +367,16 @@ fn parse_send(args: &[OsString]) -> Command {
 fn parse_install(args: &[OsString]) -> Option<Standard> {
     let mut words = Vec::new();
     let mut flags: Vec<String> = Vec::new();
-    let (mut run, mut replace) = (false, false);
+    let (mut print, mut replace) = (false, false);
     let mut scope = None;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         let arg = arg.to_str()?;
         match arg {
-            "--run" => run = true,
+            "--print" => print = true,
+            // Registering is what install does now; the --run of lines
+            // copied before is taken and changes nothing. (Convention A21)
+            "--run" => {}
             "--replace" => replace = true,
             "--scope" if scope.is_none() => scope = Some(rest.next()?.to_str()?.to_string()),
             flag if flag.starts_with("--scope=") && scope.is_none() => {
@@ -412,7 +416,7 @@ fn parse_install(args: &[OsString]) -> Option<Standard> {
         flags,
         scope,
         replace,
-        run,
+        print,
     })
 }
 

@@ -154,8 +154,8 @@ Set one of them; an empty
 clears it.
 Only typed at a terminal: from a script it is refused.
 .TP
-.BI "storypnt install" " target " \fR[\fIstory\fR] [\fB\-\-scope\fR \fIuser|project\fR] [\fIlaunch flags\fR] [\fB\-\-replace\fR] [\fB\-\-run\fR]
-Print how to register
+.BI "storypnt install" " target " \fR[\fIstory\fR] [\fB\-\-scope\fR \fIuser|project\fR] [\fIlaunch flags\fR] [\fB\-\-print\fR] [\fB\-\-replace\fR]
+Register
 .B storypnt mcp
 with
 .B mcp\-claude\-code
@@ -168,7 +168,11 @@ session starts in; with a
 .IR story ,
 or
 .BR "\-\-scope project" ,
-for one project.
+for this folder; a
+.I story
+with
+.B "\-\-scope user"
+pins every session to that story.
 The launch flags of
 .B storypnt mcp
 .RB ( \-\-allow\-content ,
@@ -183,11 +187,12 @@ go on the launch line as written; with
 it also prints the
 .B storypnt config set
 line to run, at a terminal, for each story.
-Without
-.B \-\-run
-it changes nothing;
-.B \-\-run
-runs the printed line and nothing else, and never gives the allowance.
+It runs the line it prints and nothing else, and never gives the
+allowance;
+.B \-\-print
+shows what it would do and changes nothing.
+Each line to paste stands alone, and every other line starts with
+.BR # .
 A registration already there the same way is left alone; one there
 differently makes install fail, unless
 .B \-\-replace

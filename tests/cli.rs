@@ -1018,22 +1018,37 @@ fn the_standard_commands_status_settings_and_install_answer() {
         "no setting called colour",
     );
 
-    let plain = text(&storypnt(&["install", "mcp-claude-code", story]).stdout);
+    let plain = text(&storypnt(&["install", "mcp-claude-code", story, "--print"]).stdout);
     assert!(
-        plain.contains("claude mcp add storypnt-tides -- storypnt mcp"),
+        plain.contains("claude mcp add --scope project storypnt-tides -- storypnt mcp"),
         "{plain}"
     );
     assert!(!plain.contains("--allow-"), "{plain}");
     let powered: serde_json::Value = serde_json::from_slice(
-        &storypnt(&["install", "mcp-opencode", story, "--allow", "content,direct", "--json"]).stdout,
+        &storypnt(&[
+            "install",
+            "mcp-opencode",
+            story,
+            "--allow",
+            "content,direct",
+            "--print",
+            "--json",
+        ])
+        .stdout,
     )
     .unwrap();
-    let launch = &powered["register"]["config"]["mcp"]["storypnt-tides"]["command"];
+    let launch = &powered["config"]["mcp"]["storypnt-tides"]["command"];
     assert_eq!(launch[3], "--allow-content");
     // Only content is granted; direct is on with no grant. (Convention A20)
-    assert_eq!(powered["allowance"]["command"][5], "content");
+    assert!(
+        powered["allowance"].as_str().unwrap().ends_with("--allow content"),
+        "{powered}"
+    );
     assert!(!folder.path().join("opencode.json").exists());
-    assert_one_line_error(&storypnt(&["install", "mcp-nowhere", story]), "no install target");
+    assert_one_line_error(
+        &storypnt(&["install", "mcp-nowhere", story, "--print"]),
+        "no install target",
+    );
 }
 
 /// With --json the commands that make or write a file say what they did

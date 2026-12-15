@@ -201,7 +201,7 @@ Protocol: the story in the folder the agent's session starts in, or the
 nearest folder above it. Add it once, for every story; in Claude Code:
 
 ```sh
-storypnt install mcp-claude-code --run
+storypnt install mcp-claude-code
 ```
 
 Started that way it makes changes at once, each listed in Review and taken
@@ -212,7 +212,7 @@ story, grant content when the server starts and allow it once for that
 story on this machine:
 
 ```sh
-storypnt install mcp-claude-code --allow-content --run
+storypnt install mcp-claude-code --allow-content
 storypnt config set /path/to/mybook.storypnt --allow content
 ```
 

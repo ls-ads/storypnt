@@ -127,7 +127,7 @@ fn standard_command(standard: cli::Standard, json: bool) -> Result<(), String> {
             flags,
             scope,
             replace,
-            run,
+            print,
         } => {
             let folder = std::env::current_dir().map_err(|error| format!("cannot tell the folder: {error}"))?;
             let request = storypnt::install::Request {
@@ -138,16 +138,17 @@ fn standard_command(standard: cli::Standard, json: bool) -> Result<(), String> {
                 replace,
             };
             let snippet = storypnt::install::snippet(&request, &folder)?;
-            match run {
-                true => {
-                    let (text, json) = storypnt::install::run(&snippet, &folder)?;
-                    Told { text, json }
-                }
-                false => Told {
-                    text: storypnt::install::as_text(&snippet),
-                    json: snippet,
-                },
+            let done = storypnt::install::run(snippet, &folder, print)?;
+            // Said first, then the failure's one sentence: a refusal, or
+            // no claude to run. (Convention A21)
+            match json {
+                true => println!("{}", storypnt::install::as_json(&done)),
+                false => println!("{}", storypnt::install::as_text(&done)),
             }
+            return match done["failed"] == true {
+                true => Err(done["said"].as_str().unwrap_or_default().to_string()),
+                false => Ok(()),
+            };
         }
     };
     match json {

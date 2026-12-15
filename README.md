@@ -44,11 +44,11 @@ A model on your own machine or network is set up like any other, with `--api com
 ## For agents
 
 ```sh
-storypnt install mcp-claude-code --run   # once per machine
-storypnt install mcp-claude-code --allow-content --run
+storypnt install mcp-claude-code   # once per machine
+storypnt install mcp-claude-code --allow-content
 ```
 
-Run one once, from anywhere: it registers `storypnt mcp` for you, and each session's server works on the story in the folder the session starts in, or the nearest folder above it. Without `--run` it prints the line and changes nothing; a registration already there stays unless you add `--replace`. `mcp-opencode` is the other host. From the start an agent holds two of the three powers:
+Run one once, from anywhere: it registers `storypnt mcp` for you, and each session's server works on the story in the folder the session starts in, or the nearest folder above it. `--print` shows the line and changes nothing; a registration already there stays unless you add `--replace`. `mcp-opencode` is the other host. From the start an agent holds two of the three powers:
 
 - `direct`: make changes at once, still listed in Review and undone with `u`.
 - `spend`: send tasks to your models. Each run estimated to cost money waits for `confirm: true` in its call. With no budget set there is no ceiling: add `--budget DOLLARS` to the install line, or `--deny-spend` to turn it off.

@@ -16,17 +16,19 @@ to the agent once, for every book, rather than run it yourself. In Claude
 Code:
 
 ```sh
-storypnt install mcp-claude-code --run   # once per machine
+storypnt install mcp-claude-code   # once per machine
 ```
 
 That runs `claude mcp add --scope user storypnt -- storypnt mcp`, and
-`storypnt install mcp-opencode --run` adds the same to opencode's own
+`storypnt install mcp-opencode` adds the same to opencode's own
 configuration. Every datapnt tool installs this way.
 
-- Without `--run`, install prints the line and changes nothing, so an
-  agent may call it. With `--run` it runs that line and nothing else, and
-  says what it registered and at which scope. Without `claude` on PATH it
-  says so, prints the line, and fails.
+- Install runs that line and nothing else, and says what it registered
+  and at which scope. Without `claude` on PATH it says so, prints the
+  line, and fails. `--print` shows what it would do and changes nothing,
+  so an agent may call it.
+- What it prints is a line to paste, alone on its line, or a comment
+  starting with `#`.
 - Flags for the server go on the install line as `storypnt mcp` spells
   them (`--allow-content`, `--deny-direct`, `--deny-spend`, `--budget`
   DOLLARS, `--budget-tokens` N) and reach its launch line as written.
@@ -35,7 +37,10 @@ configuration. Every datapnt tool installs this way.
   install fails, unless `--replace` asks it to remove that one and add
   this, at that scope only. A `storypnt` entry in the folder's own
   `.mcp.json`, which would win there, is named and left alone.
-- `--json` gives the answer as one object.
+- `--json` gives the answer as one object, with the fields every datapnt
+  tool gives: `target`, `scope`, `line`, `command`, `allowance`, `status`
+  (`printed`, `registered`, `unchanged`, `replaced` or `refused`),
+  `existing` and `said`.
 
 Each session's server serves the story in the folder the session starts
 in, or in the nearest folder above it that holds one: start the agent in a
@@ -65,9 +70,9 @@ documentation says where its list is.
 ```
 
 To pin a server to one story instead, name it on the launch line,
-`storypnt mcp /path/to/book.storypnt`, or have install print that form,
-for one project, with `storypnt install mcp-claude-code STORY` or
-`--scope project`.
+`storypnt mcp /path/to/book.storypnt`, or install that form for this
+folder with `storypnt install mcp-claude-code STORY`. With `--scope user`
+as well, every session serves that one story.
 
 - A story named must exist already: make it with `storypnt new` first.
   Otherwise the server stops, saying `there is no story at` and the path.
@@ -107,7 +112,7 @@ run with a step on a model that has no price needs `--budget-tokens`
 too, which holds every step.
 
 ```sh
-storypnt install mcp-claude-code --allow-content --run
+storypnt install mcp-claude-code --allow-content
 storypnt config set /path/to/book.storypnt --allow content
 ```
 

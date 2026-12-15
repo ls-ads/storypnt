@@ -1,6 +1,8 @@
 //! One install command, the same in every datapnt tool: launch flags as
-//! `storypnt mcp` spells them, a printed line that changes nothing, and
-//! `--run` doing that line and no more. (AGENT-030; family convention A21)
+//! `storypnt mcp` spells them; with no other flag it registers, doing the
+//! line and no more; `--print` shows the line and changes nothing; and
+//! the same plain and JSON shapes in every tool. (AGENT-030; family
+//! convention A21)
 //!
 //! No test here registers anything on the person's machine: `claude` is a
 //! stand-in script that writes down how it was called, in a home made for
@@ -8,7 +10,7 @@
 
 mod common;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Output, Stdio};
 
 use common::Folder;
@@ -107,33 +109,46 @@ fn json_of(output: &Output) -> Json {
     serde_json::from_slice(&output.stdout).unwrap_or_else(|_| panic!("not JSON: {}", out(output)))
 }
 
+/// The lines a person pastes: every plain line that is not a comment.
+fn pasted(output: &Output) -> Vec<String> {
+    out(output)
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .map(str::to_string)
+        .collect()
+}
+
+const PLAIN: &str = "claude mcp add --scope user storypnt -- storypnt mcp";
+
 /// The launch flags are written as `storypnt mcp` writes them and reach
 /// the launch line as given; the older `--allow LIST` is still read.
 #[test]
 fn launch_flags_are_spelled_as_the_server_spells_them() {
     let home = Home::new();
     let line = |args: &[&str]| -> String {
-        let output = home.install(args);
+        let mut args = args.to_vec();
+        args.extend(["--print", "--json"]);
+        let output = home.install(&args);
         assert!(output.status.success(), "{args:?}: {}", err(&output));
-        out(&output).lines().next().unwrap_or_default().to_string()
+        json_of(&output)["line"].as_str().unwrap_or_default().to_string()
     };
     assert_eq!(
         line(&["mcp-claude-code", "--allow-content", "--deny-spend"]),
-        "claude mcp add --scope user storypnt -- storypnt mcp --allow-content --deny-spend"
+        format!("{PLAIN} --allow-content --deny-spend")
     );
     assert_eq!(
         line(&["mcp-claude-code", "--deny-direct", "--budget", "5"]),
-        "claude mcp add --scope user storypnt -- storypnt mcp --deny-direct --budget 5"
+        format!("{PLAIN} --deny-direct --budget 5")
     );
     assert_eq!(
         line(&["mcp-claude-code", "--allow", "content"]),
-        "claude mcp add --scope user storypnt -- storypnt mcp --allow-content"
+        format!("{PLAIN} --allow-content")
     );
     // A launch the server would refuse is refused here.
     for refused in [
-        &["mcp-claude-code", "--deny-spend", "--budget", "5"][..],
-        &["mcp-claude-code", "--allow-everything"],
-        &["mcp-claude-code", "--budget", "nothing"],
+        &["mcp-claude-code", "--deny-spend", "--budget", "5", "--print"][..],
+        &["mcp-claude-code", "--allow-everything", "--print"],
+        &["mcp-claude-code", "--budget", "nothing", "--print"],
     ] {
         assert!(!home.install(refused).status.success(), "{refused:?}");
     }
@@ -144,106 +159,144 @@ fn launch_flags_are_spelled_as_the_server_spells_them() {
         "--deny-spend",
         "--budget",
         "--replace",
-        "--run",
+        "--print",
     ] {
         assert!(help.contains(shown), "{shown}: {help}");
     }
+    assert!(!help.contains("--run"), "{help}");
     assert!(!help.contains("--allow POWERS"), "{help}");
 }
 
-/// Without `--run` install prints the line, then, for content, the line
-/// the person runs for each story, and changes nothing.
+/// `--print` shows the line, then for content the line the person runs
+/// for each story, each standing alone, and changes nothing.
 #[test]
-fn without_run_it_prints_the_line_and_changes_nothing() {
+fn print_shows_the_lines_and_changes_nothing() {
     let home = Home::new().with_claude();
-    let plain = home.install(&["mcp-claude-code"]);
+    let plain = home.install(&["mcp-claude-code", "--print"]);
     assert!(plain.status.success(), "{}", err(&plain));
-    assert_eq!(out(&plain), "claude mcp add --scope user storypnt -- storypnt mcp");
-    let content = home.install(&["mcp-claude-code", "--allow-content"]);
-    let lines: Vec<String> = out(&content).lines().map(str::to_string).collect();
-    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert_eq!(pasted(&plain), [PLAIN]);
+    let content = home.install(&["mcp-claude-code", "--allow-content", "--print"]);
     assert_eq!(
-        lines[0],
-        "claude mcp add --scope user storypnt -- storypnt mcp --allow-content"
+        pasted(&content),
+        [
+            format!("{PLAIN} --allow-content"),
+            "storypnt config set STORY --allow content".to_string()
+        ]
     );
-    assert!(
-        lines[1].starts_with("storypnt config set STORY --allow content"),
-        "{lines:?}"
+    let json = json_of(&home.install(&["mcp-claude-code", "--allow-content", "--print", "--json"]));
+    assert_eq!(json["target"], "mcp-claude-code", "{json}");
+    assert_eq!(json["scope"], "user", "{json}");
+    assert_eq!(json["status"], "printed", "{json}");
+    assert_eq!(json["line"], format!("{PLAIN} --allow-content"), "{json}");
+    assert_eq!(
+        json["command"],
+        json!([
+            "claude",
+            "mcp",
+            "add",
+            "--scope",
+            "user",
+            "storypnt",
+            "--",
+            "storypnt",
+            "mcp",
+            "--allow-content"
+        ]),
+        "{json}"
     );
+    assert_eq!(json["allowance"], "storypnt config set STORY --allow content", "{json}");
+    assert_eq!(json["existing"], Json::Null, "{json}");
+    assert_eq!(json["said"], Json::Null, "{json}");
     assert_eq!(home.calls(), Vec::<String>::new());
     assert!(!common::sandbox().join("own").join("allow.ini").exists());
 }
 
-/// With `--run` it does the printed line, says in one sentence what it
-/// registered and where, and gives no allowance.
+/// With no other flag install registers: it does the line, says in one
+/// sentence what it registered and where, and gives no allowance. The
+/// `--run` of before is taken and changes nothing.
 #[test]
-fn run_does_the_line_and_says_what_it_registered() {
+fn install_registers_and_says_what_it_registered() {
     let home = Home::new().with_claude();
-    let done = home.install(&["mcp-claude-code", "--allow-content", "--run"]);
+    let done = home.install(&["mcp-claude-code", "--allow-content"]);
     assert!(done.status.success(), "{}", err(&done));
+    assert_eq!(home.calls(), [format!("{} --allow-content", &PLAIN["claude ".len()..])]);
     assert_eq!(
-        home.calls(),
-        ["mcp add --scope user storypnt -- storypnt mcp --allow-content"]
+        pasted(&done),
+        [
+            format!("{PLAIN} --allow-content"),
+            "storypnt config set STORY --allow content".to_string()
+        ]
     );
     let said = out(&done);
-    let first = said.lines().next().unwrap_or_default();
-    assert!(first.contains("storypnt") && first.contains("user scope"), "{said}");
-    // The allowance is printed for the person, never given.
-    assert!(said.contains("storypnt config set STORY --allow content"), "{said}");
-    let json = json_of(
-        &Home::new()
-            .with_claude()
-            .install(&["mcp-claude-code", "--run", "--json"]),
-    );
-    assert_eq!(json["registered"], "storypnt", "{json}");
-    assert_eq!(json["scope"], "user", "{json}");
-}
-
-/// With no `claude` on PATH, `--run` says so, prints the line, and fails.
-#[test]
-fn run_without_claude_says_so_and_fails() {
-    let home = Home::new();
-    let output = home.install(&["mcp-claude-code", "--run"]);
-    assert!(!output.status.success());
-    let said = format!("{}\n{}", out(&output), err(&output));
-    assert!(said.contains("claude"), "{said}");
     assert!(
-        said.contains("claude mcp add --scope user storypnt -- storypnt mcp"),
+        said.lines()
+            .any(|line| line.starts_with('#') && line.contains("user scope")),
         "{said}"
     );
+    let again = Home::new().with_claude();
+    let json = json_of(&again.install(&["mcp-claude-code", "--run", "--json"]));
+    assert_eq!(json["status"], "registered", "{json}");
+    assert_eq!(json["scope"], "user", "{json}");
+    assert_eq!(json["line"], PLAIN, "{json}");
+    assert_eq!(json["allowance"], Json::Null, "{json}");
+    assert!(
+        json["said"].as_str().unwrap_or_default().contains("user scope"),
+        "{json}"
+    );
+    assert_eq!(again.calls(), [&PLAIN["claude ".len()..]]);
+}
+
+/// With no `claude` on PATH, install says so, prints the line, and fails.
+#[test]
+fn without_claude_it_says_so_and_fails() {
+    let home = Home::new();
+    let output = home.install(&["mcp-claude-code"]);
+    assert!(!output.status.success());
+    assert_eq!(pasted(&output), [PLAIN]);
+    assert!(err(&output).contains("claude"), "{}", err(&output));
 }
 
 /// The same registration already there: nothing is done. A different
-/// one: both are shown and install refuses, unless `--replace`.
+/// one: both are shown and install refuses, unless `--replace`; with
+/// `--print` it is only noted.
 #[test]
 fn an_existing_registration_is_kept_unless_replaced() {
     let home = Home::new().with_claude();
     home.registered_for_the_person(json!({
         "storypnt": { "type": "stdio", "command": "storypnt", "args": ["mcp"], "env": {} }
     }));
-    let same = home.install(&["mcp-claude-code", "--run"]);
+    let same = home.install(&["mcp-claude-code", "--json"]);
     assert!(same.status.success(), "{}", err(&same));
-    assert!(out(&same).contains("already"), "{}", out(&same));
+    assert_eq!(json_of(&same)["status"], "unchanged");
     assert_eq!(home.calls(), Vec::<String>::new());
 
-    let different = home.install(&["mcp-claude-code", "--allow-content", "--run"]);
+    let different = home.install(&["mcp-claude-code", "--allow-content", "--json"]);
     assert!(!different.status.success());
-    let said = err(&different);
+    let json = json_of(&different);
+    assert_eq!(json["status"], "refused", "{json}");
+    assert_eq!(json["existing"], PLAIN, "{json}");
+    assert_eq!(json["line"], format!("{PLAIN} --allow-content"), "{json}");
     assert!(
-        said.contains("storypnt -- storypnt mcp\n") || said.contains("storypnt -- storypnt mcp`"),
-        "{said}"
+        json["said"].as_str().unwrap_or_default().contains("--replace"),
+        "{json}"
     );
-    assert!(said.contains("storypnt mcp --allow-content"), "{said}");
-    assert!(said.contains("--replace"), "{said}");
+    let plain = home.install(&["mcp-claude-code", "--allow-content"]);
+    assert!(!plain.status.success());
+    assert!(out(&plain).contains(&format!("# {PLAIN}\n")), "{}", out(&plain));
     assert_eq!(home.calls(), Vec::<String>::new());
 
-    let replaced = home.install(&["mcp-claude-code", "--allow-content", "--replace", "--run"]);
+    let looked = home.install(&["mcp-claude-code", "--allow-content", "--print", "--json"]);
+    assert!(looked.status.success(), "{}", err(&looked));
+    assert_eq!(json_of(&looked)["existing"], PLAIN);
+
+    let replaced = home.install(&["mcp-claude-code", "--allow-content", "--replace", "--json"]);
     assert!(replaced.status.success(), "{}", err(&replaced));
+    assert_eq!(json_of(&replaced)["status"], "replaced");
     assert_eq!(
         home.calls(),
         [
-            "mcp remove --scope user storypnt",
-            "mcp add --scope user storypnt -- storypnt mcp --allow-content"
+            "mcp remove --scope user storypnt".to_string(),
+            format!("{} --allow-content", &PLAIN["claude ".len()..])
         ]
     );
 }
@@ -257,27 +310,60 @@ fn a_project_entry_that_would_win_is_named_and_left_alone() {
     let held = json!({ "mcpServers": { "storypnt": { "command": "storypnt", "args": ["mcp", "--deny-direct"] } } })
         .to_string();
     std::fs::write(&project, &held).unwrap();
-    let done = home.install(&["mcp-claude-code", "--run"]);
+    let done = home.install(&["mcp-claude-code"]);
     assert!(done.status.success(), "{}", err(&done));
-    assert!(out(&done).contains(".mcp.json"), "{}", out(&done));
+    assert!(
+        out(&done)
+            .lines()
+            .any(|line| line.starts_with('#') && line.contains(".mcp.json")),
+        "{}",
+        out(&done)
+    );
     assert_eq!(std::fs::read_to_string(&project).unwrap(), held);
-    assert_eq!(home.calls(), ["mcp add --scope user storypnt -- storypnt mcp"]);
+    assert_eq!(home.calls(), [&PLAIN["claude ".len()..]]);
 }
 
-/// `--scope project` gives the per-project form; a story still pins.
+/// A story without `--scope` registers for this folder and pins the
+/// server to it; with `--scope user` every session serves that story.
 #[test]
-fn project_scope_and_a_pinned_story_keep_their_forms() {
+fn a_story_registers_for_this_folder_unless_told_otherwise() {
     let home = Home::new().with_claude();
-    let project = home.install(&["mcp-claude-code", "--scope", "project", "--deny-spend"]);
+    let project = json_of(&home.install(&[
+        "mcp-claude-code",
+        "--scope",
+        "project",
+        "--deny-spend",
+        "--print",
+        "--json",
+    ]));
     assert_eq!(
-        out(&project),
+        project["line"],
         "claude mcp add --scope project storypnt -- storypnt mcp --deny-spend"
     );
-    let story: &Path = Path::new("tides.storypnt");
-    let pinned = out(&home.install(&["mcp-claude-code", story.to_str().unwrap()]));
+    let story = home.work().join("tides.storypnt");
+    let pinned = json_of(&home.install(&["mcp-claude-code", "tides.storypnt", "--print", "--json"]));
+    assert_eq!(pinned["scope"], "project", "{pinned}");
+    let line = pinned["line"].as_str().unwrap_or_default();
     assert!(
-        pinned.starts_with("claude mcp add storypnt-tides -- storypnt mcp "),
-        "{pinned}"
+        line.starts_with("claude mcp add --scope project storypnt-tides -- storypnt mcp "),
+        "{line}"
     );
-    assert!(pinned.contains("tides.storypnt"), "{pinned}");
+    assert!(
+        line.contains(&story.display().to_string()) || line.contains("tides.storypnt"),
+        "{line}"
+    );
+    let everywhere = home.install(&["mcp-claude-code", "tides.storypnt", "--scope", "user", "--print"]);
+    assert!(everywhere.status.success(), "{}", err(&everywhere));
+    assert!(
+        pasted(&everywhere)[0].starts_with("claude mcp add --scope user storypnt-tides -- storypnt mcp "),
+        "{}",
+        out(&everywhere)
+    );
+    assert!(
+        out(&everywhere)
+            .lines()
+            .any(|line| line.starts_with('#') && line.contains("every session")),
+        "{}",
+        out(&everywhere)
+    );
 }
