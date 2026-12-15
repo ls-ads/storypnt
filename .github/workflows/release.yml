@@ -109,11 +109,15 @@ jobs:
             # The C runtime is linked in, so storypnt.exe needs no VC++
             # redistributable. /Brepro stops the linker from stamping the
             # time into the program, so two builds can match.
-            rustflags: -C target-feature=+crt-static -C link-arg=/Brepro
+            # /emittoolversioninfo:no leaves out the header that counts
+            # the Microsoft tools' objects by version: two runners of one
+            # image can hold different patches, and the builds differed
+            # there alone.
+            rustflags: -C target-feature=+crt-static -C link-arg=/Brepro -C link-arg=/emittoolversioninfo:no
           - target: windows-arm64
             os: windows-11-arm
             exe: .exe
-            rustflags: -C target-feature=+crt-static -C link-arg=/Brepro
+            rustflags: -C target-feature=+crt-static -C link-arg=/Brepro -C link-arg=/emittoolversioninfo:no
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
