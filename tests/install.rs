@@ -212,8 +212,7 @@ fn print_shows_the_lines_and_changes_nothing() {
 }
 
 /// With no other flag install registers: it does the line, says in one
-/// sentence what it registered and where, and gives no allowance. The
-/// `--run` of before is taken and changes nothing.
+/// sentence what it registered and where, and gives no allowance.
 #[test]
 fn install_registers_and_says_what_it_registered() {
     let home = Home::new().with_claude();
@@ -234,7 +233,7 @@ fn install_registers_and_says_what_it_registered() {
         "{said}"
     );
     let again = Home::new().with_claude();
-    let json = json_of(&again.install(&["mcp-claude-code", "--run", "--json"]));
+    let json = json_of(&again.install(&["mcp-claude-code", "--json"]));
     assert_eq!(json["status"], "registered", "{json}");
     assert_eq!(json["scope"], "user", "{json}");
     assert_eq!(json["line"], PLAIN, "{json}");
@@ -366,4 +365,22 @@ fn a_story_registers_for_this_folder_unless_told_otherwise() {
         "{}",
         out(&everywhere)
     );
+}
+
+/// `--run` is gone: refused as any flag install does not know is, with
+/// the usage, and nothing registered. (Convention A21)
+#[test]
+fn run_is_refused_as_an_unknown_flag() {
+    let home = Home::new().with_claude();
+    for args in [
+        &["mcp-claude-code", "--run"][..],
+        &["mcp-opencode", "--run"],
+        &["mcp-claude-code", "--print", "--run"],
+    ] {
+        let output = home.install(args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {}", out(&output));
+        assert!(err(&output).contains("Usage:"), "{args:?}: {}", err(&output));
+        assert_eq!(out(&output), "", "{args:?}");
+    }
+    assert_eq!(home.calls(), Vec::<String>::new());
 }

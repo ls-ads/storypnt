@@ -988,9 +988,9 @@ fn an_old_command_name_is_refused_naming_the_new() {
 }
 
 /// The family's standard commands: `status` and `settings` read the story
-/// file alone, `--json` gives one object, and `install` prints the
-/// registration and the allowance its powers need, registering nothing
-/// without `--run`. (CLI-016)
+/// file alone, `--json` gives one object, and `install --print` shows the
+/// registration and the allowance its powers need, registering nothing.
+/// (CLI-016)
 #[test]
 fn the_standard_commands_status_settings_and_install_answer() {
     let folder = Folder::new();

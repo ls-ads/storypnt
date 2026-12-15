@@ -522,8 +522,8 @@ This project follows [Semantic Versioning](https://semver.org/).
 - `storypnt install` takes the form every datapnt tool shares, and
   registers: `storypnt install mcp-claude-code` runs `claude mcp add`
   and nothing else, and says what it registered and where. `--print`
-  shows it and changes nothing; `--run` is still taken and changes
-  nothing. The server's flags go on the install line as `storypnt mcp`
+  shows it and changes nothing, and `--run` is refused as an unknown
+  flag. The server's flags go on the install line as `storypnt mcp`
   spells them (`--allow-content`, `--deny-direct`, `--deny-spend`,
   `--budget`, `--budget-tokens`) and onto its launch line as written;
   `--allow LIST` is still read. For content it prints the

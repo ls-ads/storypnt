@@ -362,8 +362,8 @@ fn parse_send(args: &[OsString]) -> Command {
     crate::send::Asked::read(verb, &target).map_or(Command::Usage, |asked| Command::Send { asked, to })
 }
 
-/// What follows `install`: the target and the story, then `--allow` and
-/// `--run` in any order.
+/// What follows `install`: the target and the story, then the launch
+/// flags, `--scope`, `--print` and `--replace` in any order.
 fn parse_install(args: &[OsString]) -> Option<Standard> {
     let mut words = Vec::new();
     let mut flags: Vec<String> = Vec::new();
@@ -374,9 +374,6 @@ fn parse_install(args: &[OsString]) -> Option<Standard> {
         let arg = arg.to_str()?;
         match arg {
             "--print" => print = true,
-            // Registering is what install does now; the --run of lines
-            // copied before is taken and changes nothing. (Convention A21)
-            "--run" => {}
             "--replace" => replace = true,
             "--scope" if scope.is_none() => scope = Some(rest.next()?.to_str()?.to_string()),
             flag if flag.starts_with("--scope=") && scope.is_none() => {
