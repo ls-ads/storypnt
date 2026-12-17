@@ -4120,6 +4120,10 @@ fn slash_while_reading_searches_the_prose_being_read() {
     );
     assert!(session.shows("Paragraph 45."));
     assert!(!session.shows("Paragraph 1."));
+    session.keys("G");
+    assert!(session.shows("Paragraph 60."));
+    session.keys("gg");
+    assert!(session.shows("Paragraph 1."));
 }
 
 /// Keys that arrive together with `y` are acted on after the copy.

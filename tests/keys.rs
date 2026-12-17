@@ -19,7 +19,7 @@ const PANES: &[(&str, &str, &[&str])] = &[
     ("tui/app/world.rs", "on_sheet_key", &["HELP_SHEET"]),
     ("tui/app/plot.rs", "on_plot_key", &["HELP_PLOT"]),
     ("tui/app/plot.rs", "on_impact_key", &["HELP_IMPACTS"]),
-    ("tui/app/draft.rs", "on_draft_key", &["HELP_DRAFT"]),
+    ("tui/app/draft_keys.rs", "on_draft_key", &["HELP_DRAFT"]),
     ("tui/app/review.rs", "on_review_key", &["HELP_REVIEW"]),
     ("tui/app/run.rs", "on_run_key", &["HELP_RUN"]),
 ];
