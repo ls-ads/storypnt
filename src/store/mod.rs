@@ -6,6 +6,7 @@
 //! writes.
 
 mod builtin;
+pub(crate) mod daily;
 mod define;
 mod dump;
 mod proposals;

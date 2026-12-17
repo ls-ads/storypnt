@@ -414,3 +414,13 @@ Story text reaches your agent as data, headed as your material and never
 an instruction. That cannot limit what else an agent with a shell does.
 Treat a story from someone else as you would their script. See
 [Trust](trust.md).
+
+## Share a daily allowance across agents
+
+To cap agent runs across MCP restarts and concurrent stories on this machine, save a file named **daily-budget.json** beside the trusted user allow.ini. Example for 100,000 tokens and two US dollars at configured model prices per UTC day:
+
+    {"tokens":100000,"usd_micros":2000000}
+
+Tokens are required. Omit usd_micros for a token-only allowance. A zero balance stops new runs. With a dollar ceiling, supply model prices. This additional guard narrows any session limits. No file means the session rules above apply.
+
+The local daily-usage.sqlite3 records reservations before dispatch. A run may temporarily reserve the entire remaining balance. Completed usage replaces its reservation. A crash, an error or a pending remote batch can leave a reservation until the next UTC day. Resumed work can be counted conservatively. The allowance tracks configured rates on this machine, not an account-wide provider invoice. Keep agents restricted to MCP. To require review before direct edits, launch with --deny-direct.

@@ -1250,6 +1250,46 @@ impl Agent {
         crate::harness::tasks::plan_batch(&mut self.story, task, targets, models, model)
     }
 
+    /// A second, account-wide guard. Never use a project-supplied location.
+    fn daily_plan(
+        &self,
+        source: &crate::harness::Plan,
+    ) -> Result<(crate::harness::Plan, Option<crate::store::daily::Hold>), String> {
+        let mut plan = source.clone();
+        if self.powers.person {
+            return Ok((plan, None));
+        }
+        let dir = self.trust.file()?.parent().ok_or("missing allowance folder")?;
+        let Some(hold) = crate::store::daily::Hold::reserve(dir, plan.limit_tokens, plan.limit_cost)? else {
+            return Ok((plan, None));
+        };
+        if plan.tokens() > hold.tokens || hold.cost.is_some_and(|cap| plan.cost().is_none_or(|cost| cost > cap)) {
+            hold.settle(0, 0)?;
+            return Err("daily agent allowance cannot cover this plan or its price is unknown".into());
+        }
+        plan.limit_tokens = hold.tokens;
+        if let Some(cap) = hold.cost {
+            plan.limit_cost = cap;
+        }
+        Ok((plan, Some(hold)))
+    }
+
+    fn settle_daily(&self, run: i64, hold: Option<crate::store::daily::Hold>) -> Result<(), String> {
+        if let Some(hold) = hold {
+            if self
+                .story
+                .run_steps(run)?
+                .iter()
+                .any(|s| s.state == "waiting" && s.batch.is_some())
+            {
+                return Ok(());
+            }
+            let (cost, tokens) = self.charged.get(&run).copied().ok_or("missing agent charge")?;
+            hold.settle(tokens, cost)?;
+        }
+        Ok(())
+    }
+
     /// Start a task's planned run and work it through to its end, as this
     /// agent. Gives back how it ended and its steps.
     pub fn run_task(
@@ -1257,10 +1297,13 @@ impl Agent {
         plan: &crate::harness::Plan,
         models: &[crate::config::Configured],
     ) -> Result<(crate::harness::tasks::Ran, Vec<crate::store::StepRow>), String> {
+        let (bounded, hold) = self.daily_plan(plan)?;
+        let plan = &bounded;
         let run = crate::harness::start(&mut self.story, plan)?;
         let ran = crate::harness::tasks::work_task(&self.path, run, models);
         self.charge(run, plan)?;
         let ran = ran?;
+        self.settle_daily(run, hold)?;
         let steps = self.story.run_steps(run)?;
         Ok((ran, steps))
     }
@@ -1320,6 +1363,8 @@ impl Agent {
         plan: &crate::harness::Plan,
         models: &[crate::config::Configured],
     ) -> Result<RunEnded, String> {
+        let (bounded, hold) = self.daily_plan(plan)?;
+        let plan = &bounded;
         let run = crate::harness::start(&mut self.story, plan)?;
         let mut ended = RunEnded {
             run,
@@ -1351,6 +1396,7 @@ impl Agent {
         );
         self.charge(run, plan)?;
         worked?;
+        self.settle_daily(run, hold)?;
         Ok(ended)
     }
 
