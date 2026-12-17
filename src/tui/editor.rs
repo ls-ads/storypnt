@@ -255,6 +255,25 @@ mod tests {
             .count()
     }
 
+    // VS Code on Windows installs a cmd shim. Exercise the quoted program,
+    // flag and file together without launching an installed editor.
+    #[cfg(windows)]
+    #[test]
+    fn code_wait_as_editor_starts_on_windows() {
+        let folder = Folder::new("code wait");
+        let script = folder.0.join("code.cmd");
+        fs::write(
+            &script,
+            "@if not \"%~1\"==\"--wait\" exit /b 1\r\n@if not exist \"%~2\" exit /b 2\r\n@echo Saved.>\"%~2\"\r\n",
+        )
+        .unwrap();
+        let editor = format!("\"{}\" --wait", script.display());
+        assert_eq!(
+            edit_with(&editor, "Waiting.", ".wait"),
+            Outcome::Saved("Saved.\r\n".into())
+        );
+    }
+
     #[test]
     fn what_the_editor_saves_comes_back_and_the_file_goes() {
         let folder = Folder::new("saves");

@@ -589,3 +589,57 @@ fn what_the_command_line_did_before_it_told_a_script_apart_is_the_authors() {
         ("storypnt cli", "author")
     );
 }
+
+/// Check the complete original rows and edit history in addition to the interactive upgrade checks.
+#[test]
+fn the_upgrade_keeps_every_row_of_format_1() {
+    let folder = Folder::new();
+    let path = folder.file("carried.storypnt");
+    std::fs::copy(FORMAT_1, &path).unwrap();
+    let rows = |conn: &Connection, sql: &str| -> Vec<String> {
+        let mut statement = conn.prepare(sql).unwrap();
+        let mut found: Vec<String> = statement
+            .query_map([], |row| row.get::<_, String>(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        found.sort();
+        found
+    };
+    let queries = [
+        "SELECT id || '|' || key || '|' || label || '|' || plural FROM kind",
+        "SELECT id || '|' || kind_id || '|' || key || '|' || label || '|' || hint || '|' || type || '|' || \
+         COALESCE(low, '') || '|' || COALESCE(high, '') || '|' || COALESCE(step, '') FROM field",
+        "SELECT field_id || '|' || low || '|' || high || '|' || words FROM band",
+        "SELECT id || '|' || field_id || '|' || label FROM choice",
+        "SELECT id || '|' || kind_id || '|' || position || '|' || created || '|' || deleted FROM object",
+        "SELECT object_id || '|' || field_id || '|' || typeof(value) || '|' || value FROM value",
+        "SELECT value FROM meta WHERE key = 'story_id'",
+    ];
+    let before: Vec<Vec<String>> = {
+        let conn = Connection::open(&path).unwrap();
+        queries.iter().map(|sql| rows(&conn, sql)).collect()
+    };
+    let old_changes = {
+        let conn = Connection::open(&path).unwrap();
+        rows(
+            &conn,
+            "SELECT seq || '|' || id || '|' || at || '|' || who || '|' || what || '|' || object_id || '|' || \
+             COALESCE(field_id, '') || '|' || COALESCE(quote(before), '') || '|' || COALESCE(quote(after), '') FROM change",
+        )
+    };
+    Story::open(&path).unwrap().close().unwrap();
+    let conn = Connection::open(&path).unwrap();
+    for (sql, old) in queries.iter().zip(&before) {
+        let new = rows(&conn, sql);
+        let lost: Vec<&String> = old.iter().filter(|row| !new.contains(row)).collect();
+        assert!(lost.is_empty(), "{sql}: lost {lost:?}");
+    }
+    let new_changes = rows(
+        &conn,
+        "SELECT change.seq || '|' || change.id || '|' || change.at || '|' || change.who || '|' || edit.what || '|' || \
+         edit.object_id || '|' || COALESCE(edit.field_id, '') || '|' || COALESCE(quote(edit.before), '') || '|' || \
+         COALESCE(quote(edit.after), '') FROM change JOIN edit ON edit.change_seq = change.seq",
+    );
+    assert_eq!(old_changes, new_changes);
+}

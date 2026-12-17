@@ -687,3 +687,37 @@ fn word_targets_at_the_top_of_the_range_do_not_crash_the_shares() {
     let scenes = plot::scenes(&world, &told);
     let _ = storypnt::targets::targets(&world, scenes.iter());
 }
+
+#[test]
+fn renaming_the_on_the_page_option_keeps_events_in_the_book() {
+    let mut book = Book::new();
+    let event = book.story.add_event_near(None, true, "The stair gives way").unwrap();
+    let target = DefinitionTarget::Field(book.field(&event, "shown"));
+    let text = book.story.definition_text(&target).unwrap();
+    let renamed = text.replace("  - on the page\n", "  - in full\n");
+    assert_ne!(text, renamed);
+    let refused = book.story.define(&target, &renamed).unwrap_err();
+    assert!(refused.contains("by their words"), "{refused}");
+    assert_eq!(book.story.definition_text(&target).unwrap(), text);
+    let world = book.story.world().unwrap();
+    let scenes = plot::scenes(&world, &plot::telling(&world));
+    assert_eq!(scenes.len(), 1);
+    assert_eq!(scenes[0].events, [event]);
+}
+
+/// A state picture covers the object's values. The history cursor used by
+/// revert --to also recovers a custom kind that was removed afterwards.
+#[test]
+fn reverting_to_the_state_head_restores_a_removed_kind_and_its_objects() {
+    let mut book = Book::new();
+    let ship = book.story.add_kind("ship").unwrap();
+    let kestrel = book.story.add_object(&ship, "The Kestrel").unwrap();
+    let state = book.story.make_state_version("with ships").unwrap().unwrap();
+    book.story.remove_kind(&ship).unwrap();
+    assert!(!book.story.world().unwrap().contains(&kestrel));
+    let head = book.story.state_head(state).unwrap().unwrap();
+    book.story.go_to_change(head).unwrap();
+    let world = book.story.world().unwrap();
+    assert_eq!(world.kind(&ship).unwrap().label, "ship");
+    assert_eq!(world.name(&kestrel), "The Kestrel");
+}
