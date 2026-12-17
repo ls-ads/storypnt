@@ -4,7 +4,7 @@ A writing adapter for people and MCP agents. Connect story plans, drafts and con
 
 **Built for humans and agents.** Follow work in the Run view and review proposed edits alongside the draft. Set a budget for model calls. The goal is any writing environment, model and agent working on the same story.
 
-**Open by default.** Datapnt lets agents act while you monitor the work. Restrict permissions, private content and spending as needed. Paid operations can be enabled by default on tools that support them. Check permissions and set a budget before starting. Content protections and required confirmations still apply.
+**Open by default.** Follow generation in Run and inspect changes in Review. Edits may already be applied unless you start with --deny-direct. Model calls may incur charges. Use session limits or daily-budget.json for a shared daily allowance across sessions. Private prose requires a separate grant.
 
 **One Rust stack.** We aim to reach every operating system and architecture, including the web through WebAssembly. See the [release assets](https://github.com/ls-ads/storypnt/releases) for current builds.
 
