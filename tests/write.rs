@@ -758,3 +758,155 @@ fn a_starting_state_is_offered_in_review_from_the_premise() {
     );
     assert!(story.world().unwrap().called("Ada").is_empty());
 }
+
+// ---- review: reaching models ----
+
+/// A model on this machine is reached directly: HTTPS_PROXY is for https
+/// addresses, and the plan has just told the author that the text stays
+/// on this machine. (SAFE-003, SAFE-007, DIST-005)
+#[test]
+fn a_model_on_this_machine_is_not_reached_through_the_https_proxy() {
+    let standin = Standin::start(vec![written("the quay")]);
+    let proxy = Standin::start(vec![written("the quay")]);
+    let bench = Bench::new(&["The storm"], &standin, "");
+    let mut command = bench.command(&["--yes", ALONE[0], ALONE[1]]);
+    command
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy")
+        .env("HTTPS_PROXY", &proxy.url);
+    let shown = ok(&command.output().unwrap());
+    assert!(shown.contains("which stay on this machine"), "{shown}");
+    let through: Vec<String> = proxy
+        .requests()
+        .iter()
+        .map(|seen| format!("{} {} ({} bytes)", seen.method, seen.path, seen.body.len()))
+        .collect();
+    assert!(through.is_empty(), "sent through the proxy: {through:?}");
+}
+
+/// An answer that breaks off after its words have come was worked on, and
+/// is charged for, as one stopped part way is: its step counts at least
+/// what came. (SAFE-004)
+#[test]
+fn an_answer_that_breaks_off_still_counts_what_it_used() {
+    // About 400 words: well within the run's limit.
+    let long: Vec<String> = (0..5).map(|_| "The tide came in again. ".repeat(20)).collect();
+    let pieces: Vec<Piece> = long
+        .iter()
+        .map(|text| {
+            let chunk = serde_json::json!({"id": "c1", "choices": [{"index": 0, "delta": {"content": text}, "finish_reason": null}]});
+            data(&chunk.to_string())
+        })
+        .collect();
+    // Then the connection closes, with no word on how the answer ended.
+    let standin = Standin::start(vec![Reply::Stream(pieces)]);
+    let bench = Bench::new(&["The storm"], &standin, "");
+    let failed = error(&bench.draft(&["--yes"]));
+    assert!(
+        failed.contains("the connection closed before the answer ended"),
+        "{failed}"
+    );
+    let steps = bench.open().run_steps(1).unwrap();
+    assert!(steps[0].tokens_in > 0 && steps[0].tokens_out > 0, "{:?}", steps[0]);
+}
+
+/// Gemini sends an answer's last words with how it ended and what it used.
+/// A limit those pass is said to be the limit, not the author's stop.
+/// (SAFE-004)
+#[test]
+fn a_limit_passed_by_an_answers_last_words_is_said_to_be_the_limit() {
+    let gemini = |thoughts: u64| {
+        let last = serde_json::json!({
+            "candidates": [{"content": {"parts": [{"text": "Nobody came."}], "role": "model"}, "finishReason": "STOP"}],
+            "usageMetadata": {"promptTokenCount": 1200, "candidatesTokenCount": 300, "thoughtsTokenCount": thoughts},
+        });
+        Reply::Stream(vec![
+            data(r#"{"candidates":[{"content":{"parts":[{"text":"The tide came in. "}],"role":"model"}}]}"#),
+            data(&last.to_string()),
+        ])
+    };
+    let standin = Standin::start(vec![gemini(60_000), gemini(0)]);
+    let bench = Bench::new(
+        &["The storm", "The bell"],
+        &standin,
+        "api = gemini\nkey_env = STORYPNT_TEST_KEY\n",
+    );
+    let run = |args: &[&str]| {
+        let mut command = bench.command(args);
+        command.env("STORYPNT_TEST_KEY", "not-a-real-key").output().unwrap()
+    };
+    let plan = text(&run(&["--limit-tokens", "1", ALONE[0], ALONE[1]]).stdout);
+    // Room for both scenes as planned; the first then thinks far longer.
+    let room = planned_tokens(&plan, "The storm") + planned_tokens(&plan, "The bell") + 1_000;
+    let failed = error(&run(&[
+        "--yes",
+        "--limit-tokens",
+        &room.to_string(),
+        ALONE[0],
+        ALONE[1],
+    ]));
+    assert!(!failed.contains("you stopped it"), "{failed}");
+}
+
+/// A server behind basic auth is named with its password in the address,
+/// which ureq sends as the login. The password stays out of the story:
+/// each version records who sold it, and a story travels. (FILE-004,
+/// SAFE-006, TEXT-003)
+#[test]
+fn a_password_in_a_models_address_is_not_written_into_the_story() {
+    let standin = Standin::start(vec![written("the quay")]);
+    let port = standin.url.rsplit(':').next().unwrap();
+    let address = format!("url = http://writer:hunter2-not-real@127.0.0.1:{port}/v1\n");
+    let bench = Bench::new(&["The storm"], &standin, &address);
+    let shown = ok(&bench.draft(&["--yes"]));
+    let (version, _) = bench.open().prose(&bench.events[0]).unwrap().unwrap();
+    let mut kept = Vec::new();
+    if version.name.contains("hunter2-not-real") {
+        kept.push(format!("in the story, as who wrote it: {}", version.name));
+    }
+    if let Some(line) = shown.lines().find(|line| line.contains("hunter2-not-real")) {
+        kept.push(format!("on the screen: {line}"));
+    }
+    assert!(kept.is_empty(), "{kept:#?}");
+}
+
+/// A model whose vendor says its price, as OpenRouter does, is planned and
+/// held to a limit at that price, the one `storypnt config check` shows.
+/// (MODEL-004, SAFE-003, SAFE-004)
+#[test]
+fn a_run_is_priced_at_the_vendors_own_price_where_it_says_one() {
+    let listed = r#"{"data":[{"id":"acme/novelist-9","pricing":{"prompt":"0.000002","completion":"0.00001"}}]}"#;
+    let router = Standin::start(vec![Reply::Whole(200, listed.to_string())]);
+    let far = "model = acme/novelist-9\nurl = http://router.invalid/api/v1\n";
+    let bench = Bench::new(&["The storm"], &router, far);
+    // The vendor is reached through the proxy the environment names.
+    let mut check = Command::new(env!("CARGO_BIN_EXE_storypnt"));
+    check.args(["config", "check", "local"]);
+    for name in [
+        "ALL_PROXY",
+        "all_proxy",
+        "HTTPS_PROXY",
+        "https_proxy",
+        "NO_PROXY",
+        "no_proxy",
+    ] {
+        check.env_remove(name);
+    }
+    check
+        .env("APPDATA", bench.folder.path())
+        .env("XDG_CONFIG_HOME", bench.folder.path());
+    let checked = ok(&check.env("HTTP_PROXY", &router.url).output().unwrap());
+    assert!(
+        checked.contains("costs $2 in and $10 out a million tokens, at the vendor's price"),
+        "{checked}"
+    );
+    let mut plan = bench.command(&[ALONE[0], ALONE[1]]);
+    plan.env("HTTP_PROXY", &router.url)
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy");
+    let shown = text(&plan.output().unwrap().stdout);
+    assert!(
+        shown.contains("$2 in, $10 out a million tokens, at the vendor's price"),
+        "{shown}"
+    );
+}
