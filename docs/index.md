@@ -1,6 +1,12 @@
 # storypnt
 
-Plan a novel, track what each character knows and draft scenes with your editor or MCP agent.
+A writing adapter for people and MCP agents. Connect story plans, drafts and continuity checks across editors and models.
+
+**Built for humans and agents.** Follow work in the Run view and review proposed edits alongside the draft. Set a budget for model calls. The goal is any writing environment, model and agent working on the same story.
+
+**Open by default.** Datapnt lets agents act while you monitor the work. Restrict permissions, private content and spending as needed. Paid operations can be enabled by default on tools that support them. Check permissions and set a budget before starting. Content protections and required confirmations still apply.
+
+**One Rust stack.** We aim to reach every operating system and architecture, including the web through WebAssembly. See the [release assets](https://github.com/ls-ads/storypnt/releases) for current builds.
 
 **First run** · [Check a scene before drafting](first-run.md)
 
