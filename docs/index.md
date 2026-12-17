@@ -8,7 +8,7 @@ A writing adapter for people and MCP agents. Connect story plans, drafts and con
 
 **One Rust stack.** We aim to reach every operating system and architecture, including the web through WebAssembly. See the [release assets](https://github.com/ls-ads/storypnt/releases) for current builds.
 
-**First run** · [Check a scene before drafting](first-run.md)
+**First run** · [Try a scene in the browser or check a desktop draft](first-run.md)
 
 [Installation](install.md) · [Releases](https://github.com/ls-ads/storypnt/releases) · [Changes](../CHANGELOG.md)
 
