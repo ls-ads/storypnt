@@ -1,8 +1,8 @@
-# storypnt
+# <img src="docs/icon.svg" width="36" height="36" alt=""> storypnt
 
-storypnt is a harness for writing a novel from the terminal: hold the story as data, arrange its plot, write in your own editor, and have a model or an agent draft scenes from it.
+Plan a novel, track what each character knows and draft scenes with your editor or MCP agent.
 
-Part of datapnt, with [modelpnt](https://github.com/ls-ads/modelpnt), [specpnt](https://github.com/ls-ads/specpnt), [filepnt](https://github.com/ls-ads/filepnt) and [gridpnt](https://github.com/ls-ads/gridpnt).
+Part of [datapnt](https://datapnt.com/tools/), with [gridpnt](https://github.com/ls-ads/gridpnt), [specpnt](https://github.com/ls-ads/specpnt), [filepnt](https://github.com/ls-ads/filepnt), [webpnt](https://github.com/ls-ads/webpnt), [modelpnt](https://github.com/ls-ads/modelpnt).
 
 ![storypnt's Plot view of a short novel: nine events in three chapters, its arcs as lanes, magnitude and tension as dials, and below them what the event under the cursor does to whom](docs/images/plot.svg)
 

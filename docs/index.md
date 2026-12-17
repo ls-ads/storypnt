@@ -1,9 +1,10 @@
 # storypnt
 
-storypnt is a harness for writing a novel with AI models. You keep the
-story as data and arrange its plot; a model you choose drafts the prose
-from it; you revise in your own editor. It runs in a terminal, and your AI
-agent can work on the story too.
+Plan a novel, track what each character knows and draft scenes with your editor or MCP agent.
+
+**First run** · [Check a scene before drafting](first-run.md)
+
+[Installation](install.md) · [Releases](https://github.com/ls-ads/storypnt/releases) · [Changes](../CHANGELOG.md)
 
 A story is one file. In it are the people, places, groups, objects and
 lore of your world, the arcs and events of its plot, what each character
