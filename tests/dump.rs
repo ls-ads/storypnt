@@ -301,6 +301,41 @@ fn text_edited_by_hand_reads_back_or_is_refused_with_its_line() {
     assert!(load(&text, "tides.storypnt").unwrap_err().contains("already exists"));
 }
 
+/// An option label its field does not have is refused with its line, as a
+/// field key its kind does not have is; it is not stored as the option.
+#[test]
+fn an_option_named_wrongly_by_hand_is_refused_with_its_line() {
+    let folder = Folder::new();
+    let story = varied_story(&folder.file("tides.storypnt"));
+    let text = story
+        .dump()
+        .unwrap()
+        .replace("  over_time: dynamic", "  over_time: Dynamic");
+    story.close().unwrap();
+    let Ok(mut story) = Story::load(&text, &folder.file("edited.storypnt")) else {
+        return;
+    };
+    let world = story.world().unwrap();
+    let mira = world.called("Mira Castellan")[0].clone();
+    let (held, dynamic) = (world.choice(&mira, "over_time"), world.is_dynamic(&mira));
+    panic!("loaded: over_time holds {held:?}, and Mira is dynamic: {dynamic}");
+}
+
+/// Prose edited in the text loads with its own word count, not the count
+/// written beside the prose it replaced.
+#[test]
+fn prose_edited_in_the_text_loads_with_its_own_word_count() {
+    let folder = Folder::new();
+    let story = varied_story(&folder.file("tides.storypnt"));
+    let (old, new) = ("under the bills.", "under the bills and the rent of three winters.");
+    let text = story.dump().unwrap().replace(old, new);
+    story.close().unwrap();
+    let mut again = Story::load(&text, &folder.file("edited.storypnt")).unwrap();
+    let finds = again.world().unwrap().called("Mira finds the letter")[0].clone();
+    let (version, prose) = again.prose(&finds).unwrap().unwrap();
+    assert_eq!(version.words, storypnt::tools::count_words(&prose), "{prose}");
+}
+
 /// Two options of one field may share a label (only by an edit outside
 /// storypnt): an option is then written by its id, and still reads back.
 #[test]

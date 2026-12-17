@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use common::Folder;
 use storypnt::export::Format;
 use storypnt::model::{Id, Side};
-use storypnt::tools::{AUTHOR, Exported, Files, Story, export_place, write_export};
+use storypnt::tools::{AUTHOR, Exported, Files, Story, export_place, ready_to_write, write_export};
 
 struct Book {
     story: Story,
@@ -205,6 +205,71 @@ fn a_book_goes_beside_its_story_unless_sent_elsewhere() {
             "1 scene with no prose yet is left out".to_string()
         ]
     );
+}
+
+/// A chapter renamed and a scene moved make a different book: it is not
+/// stamped as the earlier draft and sent to that draft's place. (TEXT-008)
+#[test]
+fn a_book_set_out_differently_is_not_exported_as_the_same_draft() {
+    let mut book = Book::new();
+    let first = book.export(Format::Markdown);
+    let letter = book.story.world().unwrap().called("The Letter")[0].clone();
+    book.set(&letter, "name", "The First Letter");
+    let tide = book.story.world().unwrap().called("The tide turns")[0].clone();
+    book.set(&tide, "chapter", "The First Letter");
+    let again = book.export(Format::Markdown);
+    assert_ne!(one(&again), one(&first));
+    assert_ne!(again.draft, first.draft);
+}
+
+/// A chapter in no part comes after the parts; its heading is not a level
+/// below theirs, which puts it inside the last part.
+#[test]
+fn a_chapter_in_no_part_is_not_set_out_inside_the_last_part() {
+    let folder = Folder::new();
+    let story = Story::create(&folder.file("stair.storypnt")).unwrap();
+    let mut book = Book { story, folder };
+    book.add("part", "Part One");
+    let letter = book.add("chapter", "The Letter");
+    book.set(&letter, "part", "Part One");
+    book.add("chapter", "Epilogue");
+    book.event("The stair gives way", Some("The Letter"), Some("She fell."));
+    book.event("Years later", Some("Epilogue"), Some("The tide turned."));
+    let markdown = one(&book.export(Format::Markdown)).to_string();
+    let html = one(&book.export(Format::Html)).to_string();
+    assert!(!markdown.contains("\n## Epilogue\n"), "{markdown}");
+    assert!(!html.contains(">Epilogue</h3>"), "{html}");
+}
+
+/// An export does not write over a file storypnt did not make: the
+/// author's own `stair-draft-1.md`, or notes in a folder named for chapters.
+#[test]
+fn an_export_does_not_write_over_a_file_storypnt_did_not_make() {
+    let mut book = Book::new();
+    let notes = book.folder.file("notes");
+    std::fs::create_dir(&notes).unwrap();
+    let own = [book.folder.file("stair-draft-1.md"), notes.join("01-the-letter.md")];
+    for file in &own {
+        std::fs::write(file, "Mine.\n").unwrap();
+    }
+    for (format, named) in [(Format::Markdown, None), (Format::Chapters, Some(notes.as_path()))] {
+        let exported = book.export(format);
+        let _ = write_export(&export_place(&book.path(), named, &exported), &exported);
+    }
+    let kept: Vec<String> = own.iter().map(|file| std::fs::read_to_string(file).unwrap()).collect();
+    assert_eq!(kept, ["Mine.\n", "Mine.\n"]);
+}
+
+/// `--out books/`, with no folder `books`, is refused and nothing is made.
+#[test]
+fn a_place_named_as_a_folder_that_is_not_there_is_refused_alike_everywhere() {
+    let mut book = Book::new();
+    let exported = book.export(Format::Markdown);
+    let named = book.folder.file("books").join(""); // ends in a separator
+    let before = book.folder.names();
+    let refused = ready_to_write(Some(&named), Format::Markdown).is_err()
+        || write_export(&export_place(&book.path(), Some(&named), &exported), &exported).is_err();
+    assert_eq!((refused, book.folder.names()), (true, before));
 }
 
 #[test]
