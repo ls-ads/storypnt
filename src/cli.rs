@@ -15,7 +15,6 @@ storypnt — a story-writing harness for the terminal
 
 Usage:
   storypnt STORY          open a story
-  storypnt view STORY     the same, for a story named as a command is
   storypnt new STORY [--template NAME]
                           make a new story file, empty or with its plot
                           started from three-act, five-act, mystery or
@@ -194,7 +193,7 @@ replaces a file. Neither carries the history, the older versions of the
 prose, or the numbered states and drafts.
 
 A story file whose name is a command word or starts with a dash is opened
-with its folder in front, storypnt ./new, or with view: storypnt view new";
+by its path, with its folder in front: storypnt ./new";
 
 /// The format `export` takes for the story bible, which is no book.
 pub const BIBLE: &str = "bible";
@@ -307,9 +306,6 @@ pub struct Run {
 /// The family's standard commands. (CLI-016; convention 4)
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Standard {
-    /// `view STORY`: open the story in the terminal view, as `storypnt
-    /// STORY` does, for a story whose name is a command's.
-    View(PathBuf),
     /// `status STORY`: the story at a glance, from local state.
     Status(PathBuf),
     /// `settings show STORY`, or `settings set STORY KEY VALUE`.
@@ -496,9 +492,6 @@ pub fn parse(args: &[OsString]) -> Command {
             parse_mcp(rest).map_or(Command::Usage, |(story, powers)| Command::Mcp { story, powers })
         }
         [word] if word == "tools" => Command::Tools,
-        [word, story] if word == "view" && !is_flag(story) => {
-            Command::Standard(Standard::View(PathBuf::from(story)), false)
-        }
         [word, story] if word == "status" && !is_flag(story) => {
             Command::Standard(Standard::Status(PathBuf::from(story)), false)
         }
@@ -559,6 +552,13 @@ pub fn parse(args: &[OsString]) -> Command {
             None => Command::Usage,
         },
         [target] if !is_command(target) && !is_flag(target) => Command::Open(PathBuf::from(target)),
+        // A command word alone may be a story's name: say how to open it.
+        [word] if is_command(word) => {
+            let word = word.to_string_lossy();
+            Command::Misused(format!(
+                "`{word}` is a command that needs more after it; a story file named {word} opens by its path, storypnt ./{word}"
+            ))
+        }
         _ => Command::Usage,
     }
 }
@@ -612,8 +612,8 @@ fn is_group_command(group: &OsStr, what: &OsStr) -> bool {
 /// `./new`, as the usage says.
 fn is_command(arg: &OsStr) -> bool {
     [
-        "new", "mcp", "view", "status", "settings", "install", "proposal", "version", "review", "propose", "read",
-        "versions", "task", "scene", "tools", "import", "export", "dump", "load", "config", "run", "plan", "upgrade",
+        "new", "mcp", "status", "settings", "install", "proposal", "version", "review", "propose", "read", "versions",
+        "task", "scene", "tools", "import", "export", "dump", "load", "config", "run", "plan", "upgrade",
     ]
     .iter()
     .any(|word| arg == *word)
@@ -1017,6 +1017,23 @@ mod tests {
         assert_eq!(parsed(&["./export"]), Command::Open(PathBuf::from("./export")));
     }
 
+    /// There is no `view`: it is refused as any unknown command is, and a
+    /// story named as a command is opened by its path. A command word
+    /// alone says so in one sentence. (CLI-016; convention 3.2)
+    #[test]
+    fn there_is_no_view_and_a_story_named_as_a_command_opens_by_its_path() {
+        assert_eq!(parsed(&["view", "tides.storypnt"]), Command::Usage);
+        assert_eq!(parsed(&["view", "--help"]), Command::Usage);
+        assert!(!USAGE.contains("storypnt view"), "{USAGE}");
+        assert_eq!(parsed(&["./status"]), Command::Open(PathBuf::from("./status")));
+        // A file called view is a story like any other now.
+        assert_eq!(parsed(&["view"]), Command::Open(PathBuf::from("view")));
+        let Command::Misused(said) = parsed(&["status"]) else {
+            panic!("a command word alone is told what to do");
+        };
+        assert!(said.contains("./status") && !said.contains('\n'), "{said}");
+    }
+
     #[test]
     fn dump_and_load_take_a_path_and_where_to_write() {
         let dump = |story: &str, out: Option<&str>| Command::Dump {
@@ -1024,7 +1041,7 @@ mod tests {
             out: out.map(PathBuf::from),
         };
         assert_eq!(parsed(&["upgrade", "tides"]), Command::Upgrade(PathBuf::from("tides")));
-        assert_eq!(parsed(&["upgrade"]), Command::Usage);
+        assert!(matches!(parsed(&["upgrade"]), Command::Misused(_)));
         assert_eq!(parsed(&["dump", "tides"]), dump("tides", None));
         assert_eq!(parsed(&["dump", "-o", "t.txt", "tides"]), dump("tides", Some("t.txt")));
         assert_eq!(parsed(&["dump", "tides", "--out=t.txt"]), dump("tides", Some("t.txt")));

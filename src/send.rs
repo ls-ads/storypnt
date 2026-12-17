@@ -320,7 +320,7 @@ fn choose(mut found: Vec<View>, to: Option<&str>) -> Result<View, String> {
         0 => {
             return Err(match to {
                 Some(to) => format!("no running storypnt shows {to}"),
-                None => "no running storypnt was found: open a story with storypnt view first".to_string(),
+                None => "no running storypnt was found: open a story with storypnt STORY first".to_string(),
             });
         }
         1 => return Ok(found.remove(0)),

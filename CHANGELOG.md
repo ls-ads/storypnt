@@ -519,6 +519,11 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- There is no `storypnt view`: `storypnt STORY` opens a story, and one
+  whose name is a command word opens by its path, `storypnt ./status`.
+  `view` is refused as any unknown command is, and a command word given
+  alone says in one sentence how to open a story of that name.
+
 - `storypnt install` takes the form every datapnt tool shares, and
   registers: `storypnt install mcp-claude-code` runs `claude mcp add`
   and nothing else, and says what it registered and where. `--print`

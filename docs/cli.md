@@ -10,7 +10,6 @@ the terminal view are in [keys.md](keys.md).
 
 ```sh
 storypnt STORY
-storypnt view STORY
 storypnt new STORY [--template NAME]
 storypnt status STORY
 storypnt settings show STORY
@@ -89,7 +88,6 @@ calls the model.
 | Command | What it does |
 |---|---|
 | `storypnt` STORY | Open the story in the terminal view. |
-| `storypnt view` STORY | Open the story in the terminal view, as `storypnt` STORY does. |
 | `storypnt new` STORY | Make a new, empty story file. |
 | `storypnt status` STORY | The story at a glance, from the file alone: scenes written and stale, what waits in Review, and runs by how they stand. At a terminal it also says where agents' `providers.ini` must be, when it is missing and a scene may be kept for your own model. |
 | `storypnt settings show` STORY | The story's own settings: title, logline, genre, tense and the rest. |
@@ -128,8 +126,9 @@ elsewhere, storypnt stops and says "showing a story needs a terminal, and
 this is not one".
 
 A story file whose name is a command word, such as `new` or `export`, or
-starts with a dash, is opened with its folder in front, `storypnt ./new`,
-or with `storypnt view new`.
+starts with a dash, is opened by its path, with its folder in front:
+`storypnt ./new`. A command word alone says so. There is no `view`
+command.
 
 A story an older storypnt made is upgraded as it opens, once a copy of it
 is saved: docs/file-format.md says how. `storypnt upgrade` STORY does only

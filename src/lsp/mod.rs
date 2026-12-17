@@ -311,7 +311,7 @@ impl<W: Write> Server<W> {
                 let to = self.path.display().to_string();
                 let said = match send::send(&Asked::Draft(scene.0.clone()), Some(&to)) {
                     Ok(said) => said,
-                    Err(why) => format!("storypnt view {to} plans redrafts: {why}"),
+                    Err(why) => format!("the storypnt viewer of {to} plans redrafts: {why}"),
                 };
                 self.tell(&said)?;
             }
