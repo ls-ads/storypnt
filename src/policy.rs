@@ -1260,11 +1260,17 @@ impl Agent {
             return Ok((plan, None));
         }
         let dir = self.trust.file()?.parent().ok_or("missing allowance folder")?;
-        let Some(hold) = crate::store::daily::Hold::reserve(dir, plan.limit_tokens, plan.limit_cost)? else {
+        let Some(hold) = crate::store::daily::Hold::reserve(
+            dir,
+            plan.limit_tokens,
+            plan.limit_cost,
+            plan.resumes.map(|id| (self.key.id.as_str(), id)),
+        )?
+        else {
             return Ok((plan, None));
         };
         if plan.tokens() > hold.tokens || hold.cost.is_some_and(|cap| plan.cost().is_none_or(|cost| cost > cap)) {
-            hold.settle(0, 0)?;
+            hold.before_dispatch_failed()?;
             return Err("daily agent allowance cannot cover this plan or its price is unknown".into());
         }
         plan.limit_tokens = hold.tokens;
@@ -1282,7 +1288,7 @@ impl Agent {
                 .iter()
                 .any(|s| s.state == "waiting" && s.batch.is_some())
             {
-                return Ok(());
+                return hold.waiting(&self.key.id, run);
             }
             let (cost, tokens) = self.charged.get(&run).copied().ok_or("missing agent charge")?;
             hold.settle(tokens, cost)?;
@@ -1299,7 +1305,15 @@ impl Agent {
     ) -> Result<(crate::harness::tasks::Ran, Vec<crate::store::StepRow>), String> {
         let (bounded, hold) = self.daily_plan(plan)?;
         let plan = &bounded;
-        let run = crate::harness::start(&mut self.story, plan)?;
+        let run = match crate::harness::start(&mut self.story, plan) {
+            Ok(run) => run,
+            Err(e) => {
+                if let Some(h) = hold {
+                    h.before_dispatch_failed()?;
+                }
+                return Err(e);
+            }
+        };
         let ran = crate::harness::tasks::work_task(&self.path, run, models);
         self.charge(run, plan)?;
         let ran = ran?;
@@ -1365,7 +1379,15 @@ impl Agent {
     ) -> Result<RunEnded, String> {
         let (bounded, hold) = self.daily_plan(plan)?;
         let plan = &bounded;
-        let run = crate::harness::start(&mut self.story, plan)?;
+        let run = match crate::harness::start(&mut self.story, plan) {
+            Ok(run) => run,
+            Err(e) => {
+                if let Some(h) = hold {
+                    h.before_dispatch_failed()?;
+                }
+                return Err(e);
+            }
+        };
         let mut ended = RunEnded {
             run,
             ..RunEnded::default()
