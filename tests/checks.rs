@@ -623,3 +623,105 @@ fn review_a_huge_word_target_does_not_break_the_length_check() {
     let length = found(&mut book, Check::Length);
     assert_eq!(length.len(), 1, "{length:#?}");
 }
+
+// ---- review of M3: defects found, each shown by a test that fails ----
+
+/// A scene told in close third at a coal mine: "the mine" is a place, not
+/// the narrator saying "mine". (CHECK-001)
+#[test]
+fn review_a_mine_in_the_narration_is_not_the_first_person() {
+    let mut book = Book::new();
+    let story = book.story.world().unwrap().story().unwrap().id.clone();
+    book.set(&story, "pov", "close third");
+    book.event("Oswin goes down the pit", &[]);
+    book.scene(
+        "The pit",
+        &[("tells", "Oswin goes down the pit")],
+        Some(
+            "Oswin walked up the hill to the mine before dawn. The mine had been shut for ten years, and the \
+             fence round the mine had rusted through. He stood at the mouth of the mine and listened. \
+             Somewhere inside the mine water was dripping.",
+        ),
+    );
+    let person = found(&mut book, Check::Person);
+    assert!(person.is_empty(), "{person:#?}");
+}
+
+/// The crew's song comes back to its refrain, as songs do. Verse is a song
+/// in the story, not its telling, and the draft is not coming back to a
+/// phrase of its own. (CHECK-001)
+#[test]
+fn review_a_refrain_in_verse_is_not_a_phrase_the_draft_keeps_coming_back_to() {
+    let mut book = Book::new();
+    book.event("The crew hauls the boat", &[]);
+    book.scene(
+        "The haul",
+        &[("tells", "The crew hauls the boat")],
+        Some(
+            "The men sang as they hauled the boat up the shingle.\n\n\
+             | Haul away, my bonny boys,\n| The tide is on the turn;\n\
+             | Haul away, my bonny boys,\n| And none of us will learn.\n|\n\
+             | Haul away, my bonny boys,\n| The sea will have her due.\n",
+        ),
+    );
+    let repeated = found(&mut book, Check::Repeated);
+    assert!(repeated.is_empty(), "{repeated:#?}");
+}
+
+/// The scene is seen through AJ's eyes, and names AJ twice: a name
+/// written in capitals is still the name. (CHECK-001)
+#[test]
+fn review_a_point_of_view_named_in_capitals_is_named() {
+    let mut book = Book::new();
+    let story = book.story.world().unwrap().story().unwrap().id.clone();
+    book.set(&story, "pov", "close third");
+    book.add("character", "AJ");
+    book.event("AJ counts the boats", &[("who", "AJ")]);
+    book.scene(
+        "The count",
+        &[("tells", "AJ counts the boats"), ("pov", "AJ")],
+        Some("AJ waited at the end of the quay. The boats came in one by one, and AJ counted them."),
+    );
+    let viewpoint = found(&mut book, Check::Viewpoint);
+    assert!(viewpoint.is_empty(), "{viewpoint:#?}");
+}
+
+/// The story is told in the present. Cora remembers a day at sea, and the
+/// memory is told in the past, as a flashback is. (CHECK-001)
+#[test]
+fn review_a_flashback_in_a_book_told_in_the_present_is_not_the_wrong_tense() {
+    let mut book = Book::new();
+    let story = book.story.world().unwrap().story().unwrap().id.clone();
+    book.set(&story, "tense", "present");
+    book.event("Cora sails", &[]);
+    book.scene(
+        "The rail",
+        &[("tells", "Cora sails")],
+        Some(
+            "Cora stands at the rail and looks back at the town. It is smaller than she remembers.\n\n\
+             The last time she sailed, she was nine. Her father had a boat then, and he took her out past \
+             the bar on a morning like this one. The wind came up from the south. She was sick over the \
+             side, and he said nothing; he stood behind her and held her coat until it was over. They came \
+             home at dark. Her mother was on the quay, and she knew at once what had happened. Nobody said \
+             a word about it again.\n\nThe rope is wet under her hand.",
+        ),
+    );
+    let tense = found(&mut book, Check::Tense);
+    assert!(tense.is_empty(), "{tense:#?}");
+}
+
+/// Zoë's name written with a combining diaeresis, as text from some
+/// editors and file systems has it, is the name the story has. (CHECK-001)
+#[test]
+fn review_a_name_with_a_combining_accent_is_the_name_the_story_has() {
+    let mut book = Book::new();
+    book.add("character", "Zoë Hale");
+    book.event("Zoë waits", &[("who", "Zoë Hale")]);
+    book.scene(
+        "The wait",
+        &[("tells", "Zoë waits")],
+        Some("At dawn Zoe\u{308} walked down to the quay."),
+    );
+    let names = found(&mut book, Check::Name);
+    assert!(names.is_empty(), "{names:#?}");
+}
